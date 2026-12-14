@@ -18,6 +18,7 @@ from app.engine.meta_labeling import (
     score_candidate_with_meta_model,
 )
 from app.engine.news_fetcher import fetch_news_headlines
+from app.engine.proximity_radar import compute_proximity_candidates
 from app.engine.regime_gate import evaluate_macro_regime
 from app.engine.risk_gate import validate_trade_plan
 from app.engine.rules.ema_pullback import (
@@ -26,6 +27,7 @@ from app.engine.rules.ema_pullback import (
     compute_rsi,
     evaluate_ema_pullback,
 )
+from app.engine.rules.strategist import evaluate_strategist_candidates
 from app.engine.sniper_watch import evaluate_pick_live_status
 from app.engine.telemetry import (
     AgentId,
@@ -48,11 +50,22 @@ from app.services.market_data import (
     DEFAULT_US_WATCHLIST,
     fetch_benchmark_candles,
     fetch_crypto_candles,
+    fetch_crypto_candles_batch,
     fetch_latest_price,
     fetch_latest_prices_batch,
     fetch_us_candles,
+    fetch_us_candles_batch,
+    get_watchlist,
 )
+from app.services.model_cache import (
+    load_cached_meta_model,
+    save_cached_meta_model,
+)
+from app.services.proximity_store import persist_proximity_radar
 from app.services.settlement import SettlementSummary, settle_open_paper_trades
+
+_DEFAULT_FETCH_US_CANDLES = fetch_us_candles
+_DEFAULT_FETCH_CRYPTO_CANDLES = fetch_crypto_candles
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -62,6 +75,7 @@ class ScanRequest(BaseModel):
     demo_mode: bool = False
     symbols: list[str] | None = None
     bypass_regime: bool = False
+    force_retrain: bool = False
 
 
 def verify_cron_secret(
@@ -418,7 +432,48 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             )
 
             if regime_blocked:
+                radar_count = 0
                 if db is not None:
+                    raw_symbols = (
+                        body.symbols
+                        if body.symbols
+                        else get_watchlist(body.market, settings)
+                    )
+                    bear_watchlist = [s.upper().strip() for s in raw_symbols if s.strip()]
+                    if body.market == "US":
+                        single_us = (
+                            fetch_us_candles
+                            if fetch_us_candles is not _DEFAULT_FETCH_US_CANDLES
+                            else None
+                        )
+                        bear_universe, _bear_errs, _bear_elapsed = fetch_us_candles_batch(
+                            bear_watchlist,
+                            single_fetcher=single_us,
+                        )
+                    else:
+                        single_crypto = (
+                            fetch_crypto_candles
+                            if fetch_crypto_candles is not _DEFAULT_FETCH_CRYPTO_CANDLES
+                            else None
+                        )
+                        bear_universe, _bear_errs, _bear_elapsed = fetch_crypto_candles_batch(
+                            bear_watchlist,
+                            single_fetcher=single_crypto,
+                        )
+                    bear_candidates = compute_proximity_candidates(
+                        bear_universe,
+                        body.market,
+                        regime_aligned=False,
+                    )
+                    persisted_radar = persist_proximity_radar(
+                        db,
+                        run_id=run_id,
+                        market=body.market,
+                        candidates=bear_candidates,
+                        limit=5,
+                    )
+                    radar_count = len(persisted_radar)
+
                     settlement_summary = settle_open_paper_trades(
                         db, market=body.market
                     )
@@ -453,6 +508,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "risk_rejected": 0,
                     "fetch_errors": 0,
                     "regime_blocked": True,
+                    "proximity_radar_count": radar_count,
                     "regime": regime_info,
                     "settlement": (
                         settlement_summary.model_dump()
@@ -477,15 +533,11 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "picks": [],
                 }
 
-            # Step 2: Fetch real candles for watchlist symbols
+            # Step 2: Fetch real candles for watchlist symbols (batched / bounded parallel)
             raw_symbols = (
                 body.symbols
                 if body.symbols
-                else (
-                    DEFAULT_US_WATCHLIST
-                    if body.market == "US"
-                    else DEFAULT_CRYPTO_WATCHLIST
-                )
+                else get_watchlist(body.market, settings)
             )
             watchlist = [s.upper().strip() for s in raw_symbols if s.strip()]
             _write_log(
@@ -497,41 +549,43 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 {"symbols": watchlist},
             )
 
-            for symbol in watchlist:
-                try:
-                    candles = (
-                        fetch_us_candles(symbol)
-                        if body.market == "US"
-                        else fetch_crypto_candles(symbol)
-                    )
-                    if not candles:
-                        fetch_errors += 1
-                        _write_log(
-                            db,
-                            run_id,
-                            "WARN",
-                            "fetch_candles",
-                            f"{symbol}: empty candle series returned; skipping.",
-                            {"symbol": symbol},
-                        )
-                        continue
-                    universe[symbol] = candles
-                except Exception as sym_exc:
-                    fetch_errors += 1
-                    _write_telemetry_log(
-                        db,
-                        run_id,
-                        stage="fetch_candles",
-                        agent_id="scout",
-                        state="ERROR",
-                        market=body.market,
-                        ticker=symbol,
-                        formula="bars_loaded >= 55",
-                        summary=f"{symbol}: fetch failed ({sym_exc}); skipping.",
-                        metrics={"bars_loaded": 0},
-                        extra_meta={"symbol": symbol, "error": str(sym_exc)},
-                        level="WARN",
-                    )
+            if body.market == "US":
+                single_us = (
+                    fetch_us_candles
+                    if fetch_us_candles is not _DEFAULT_FETCH_US_CANDLES
+                    else None
+                )
+                universe, sym_errors, fetch_elapsed_sec = fetch_us_candles_batch(
+                    watchlist,
+                    single_fetcher=single_us,
+                )
+            else:
+                single_crypto = (
+                    fetch_crypto_candles
+                    if fetch_crypto_candles is not _DEFAULT_FETCH_CRYPTO_CANDLES
+                    else None
+                )
+                universe, sym_errors, fetch_elapsed_sec = fetch_crypto_candles_batch(
+                    watchlist,
+                    single_fetcher=single_crypto,
+                )
+
+            fetch_errors = len(sym_errors)
+            for symbol, err_msg in sym_errors.items():
+                _write_telemetry_log(
+                    db,
+                    run_id,
+                    stage="fetch_candles",
+                    agent_id="scout",
+                    state="ERROR",
+                    market=body.market,
+                    ticker=symbol,
+                    formula="bars_loaded >= 55",
+                    summary=f"{symbol}: fetch failed ({err_msg}); skipping.",
+                    metrics={"bars_loaded": 0},
+                    extra_meta={"symbol": symbol, "error": err_msg},
+                    level="WARN",
+                )
 
             _write_telemetry_log(
                 db,
@@ -543,12 +597,13 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 formula="loaded_symbols >= 1 AND fetch_errors < watchlist_size",
                 summary=(
                     f"Scout loaded {len(universe)}/{len(watchlist)} {body.market} symbols "
-                    f"({fetch_errors} fetch error(s))."
+                    f"in {fetch_elapsed_sec:.2f}s ({fetch_errors} fetch error(s))."
                 ),
                 metrics={
                     "watchlist_size": len(watchlist),
                     "loaded_symbols": len(universe),
                     "fetch_errors": fetch_errors,
+                    "fetch_elapsed_sec": fetch_elapsed_sec,
                 },
                 extra_meta={"symbols": list(universe.keys())},
                 level="INFO" if universe else "ERROR",
@@ -588,31 +643,16 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
         # Lazily fit one pooled multi-ticker LightGBM model for the scan universe
         pooled_meta_model: MetaLabelingModel | None = None
         pooled_meta_fitted = False
+        model_source: Literal["cache", "retrained", "none"] = "none"
         macro_bull_flag: bool | None = (
             bool(regime_info["allow_longs"]) if regime_info is not None else None
         )
 
         for symbol, candles in universe.items():
-            plan = evaluate_ema_pullback(symbol, body.market, candles)
-            if plan is None:
-                _write_telemetry_log(
-                    db,
-                    run_id,
-                    stage="evaluate_rule",
-                    agent_id="strategist",
-                    state="REJECT",
-                    market=body.market,
-                    ticker=symbol,
-                    formula="close > EMA20 > EMA50 AND 42.0 <= RSI14 <= 65.0",
-                    summary=f"{symbol}: no EMA20/50 pullback setup.",
-                    metrics=_snapshot_indicator_metrics(candles),
-                    extra_meta={"symbol": symbol},
-                    level="INFO",
-                )
-                continue
-
-            passed, reason = validate_trade_plan(plan, min_rr=2.0)
-            if not passed:
+            plan, rejected_plans = evaluate_strategist_candidates(
+                symbol, body.market, candles, min_rr=2.0
+            )
+            for rej_plan, rej_reason in rejected_plans:
                 rejected_count += 1
                 _write_telemetry_log(
                     db,
@@ -623,18 +663,36 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     market=body.market,
                     ticker=symbol,
                     formula="rr_ratio >= 2.0 AND stop_loss < entry_low <= entry_high < target_price",
-                    summary=f"{symbol}: rejected by risk gate ({reason}).",
+                    summary=f"{symbol}: {rej_plan.get('strategy', 'RULE')} rejected by risk gate ({rej_reason}).",
                     metrics={
-                        "rr_ratio": plan.get("rr_ratio"),
-                        "entry_high": plan.get("entry_high"),
-                        "stop_loss": plan.get("stop_loss"),
-                        "target_price": plan.get("target_price"),
+                        "strategy": rej_plan.get("strategy"),
+                        "rr_ratio": rej_plan.get("rr_ratio"),
+                        "entry_high": rej_plan.get("entry_high"),
+                        "stop_loss": rej_plan.get("stop_loss"),
+                        "target_price": rej_plan.get("target_price"),
                     },
-                    extra_meta={"symbol": symbol, "reason": reason},
+                    extra_meta={"symbol": symbol, "reason": rej_reason},
                     level="WARN",
                 )
+            if plan is None:
+                if not rejected_plans:
+                    _write_telemetry_log(
+                        db,
+                        run_id,
+                        stage="evaluate_rule",
+                        agent_id="strategist",
+                        state="REJECT",
+                        market=body.market,
+                        ticker=symbol,
+                        formula="EMA_PULLBACK OR VOLATILITY_SQUEEZE",
+                        summary=f"{symbol}: no EMA20/50 pullback or Volatility Squeeze setup.",
+                        metrics=_snapshot_indicator_metrics(candles),
+                        extra_meta={"symbol": symbol},
+                        level="INFO",
+                    )
                 continue
 
+            strategy_code = str(plan.get("strategy") or "EMA_PULLBACK")
             _write_telemetry_log(
                 db,
                 run_id,
@@ -643,9 +701,13 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 state="PASS",
                 market=body.market,
                 ticker=symbol,
-                formula="close > EMA20 > EMA50 AND 42.0 <= RSI14 <= 65.0 AND rr_ratio >= 2.0",
+                formula=(
+                    "close > EMA20 > EMA50 AND 42.0 <= RSI14 <= 65.0 AND rr_ratio >= 2.0"
+                    if strategy_code == "EMA_PULLBACK"
+                    else "squeeze(BBW/KC) AND close > Donchian20 AND vol >= 1.2x AND rr_ratio >= 2.0"
+                ),
                 summary=(
-                    f"{symbol}: EMA20/50 pullback setup passed risk gate "
+                    f"{symbol}: {strategy_code} setup passed risk gate "
                     f"(R:R 1:{plan['rr_ratio']}, entry_high={plan['entry_high']})."
                 ),
                 metrics={
@@ -759,16 +821,37 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             )
 
             if not pooled_meta_fitted:
-                bench_map = (
-                    {body.market: benchmark_candles}
-                    if benchmark_candles is not None
-                    else None
-                )
-                pooled_meta_model = fit_pooled_meta_model(
-                    universe,
-                    market=body.market,
-                    benchmark_candles_by_market=bench_map,
-                )
+                if not body.demo_mode:
+                    cached_model, _cache_reason, _meta = load_cached_meta_model(
+                        db,
+                        body.market,
+                        ttl_hours=settings.kairo_model_cache_ttl_hours,
+                        force_retrain=body.force_retrain,
+                        bucket=settings.kairo_model_cache_bucket,
+                    )
+                    if cached_model is not None and cached_model.is_fitted:
+                        pooled_meta_model = cached_model
+                        model_source = "cache"
+                if pooled_meta_model is None:
+                    bench_map = (
+                        {body.market: benchmark_candles}
+                        if benchmark_candles is not None
+                        else None
+                    )
+                    pooled_meta_model = fit_pooled_meta_model(
+                        universe,
+                        market=body.market,
+                        benchmark_candles_by_market=bench_map,
+                    )
+                    model_source = "retrained"
+                    if not body.demo_mode and pooled_meta_model.is_fitted:
+                        save_cached_meta_model(
+                            db,
+                            body.market,
+                            pooled_meta_model,
+                            watchlist_size=len(universe),
+                            bucket=settings.kairo_model_cache_bucket,
+                        )
                 pooled_meta_fitted = True
 
             meta_pred = score_candidate_with_meta_model(
@@ -828,6 +911,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 metrics={
                     "meta_prob": meta_pred.meta_prob,
                     "threshold": meta_pred.threshold,
+                    "model_source": model_source,
                     "pooled_samples": meta_pred.pooled_samples,
                     "pooled_tickers": meta_pred.pooled_tickers,
                     "shap_base_value": meta_pred.shap_base_value,
@@ -950,6 +1034,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             catalyst_payload["calculation_trace"] = {
                 "regime": regime_info,
                 "technical": {
+                    "strategy": strategy_code,
                     "strategy_name": plan["strategy_name"],
                     "indicators": plan.get("indicators") or {},
                     "planned_rr": plan["rr_ratio"],
@@ -975,6 +1060,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "meta_prob": meta_pred.meta_prob,
                     "meta_tier": meta_pred.meta_tier,
                     "threshold": meta_pred.threshold,
+                    "model_source": model_source,
                     "status": meta_pred.status,
                     "pooled_samples": meta_pred.pooled_samples,
                     "pooled_tickers": meta_pred.pooled_tickers,
@@ -988,6 +1074,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 "run_id": run_id,
                 "symbol": plan["symbol"],
                 "market": plan["market"],
+                "strategy": strategy_code,
                 "strategy_name": plan["strategy_name"],
                 "win_prob": plan["win_prob"],
                 "entry_low": plan["entry_low"],
@@ -1066,6 +1153,25 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 ),
             )
 
+        radar_count = 0
+        if db is not None and universe:
+            radar_aligned = (
+                bool(regime_info["allow_longs"]) if regime_info is not None else True
+            )
+            radar_candidates = compute_proximity_candidates(
+                universe,
+                body.market,
+                regime_aligned=radar_aligned,
+            )
+            persisted_radar = persist_proximity_radar(
+                db,
+                run_id=run_id,
+                market=body.market,
+                candidates=radar_candidates,
+                limit=5,
+            )
+            radar_count = len(persisted_radar)
+
         summary = {
             "market": body.market,
             "demo_mode": body.demo_mode,
@@ -1074,6 +1180,8 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             "risk_rejected": rejected_count,
             "fetch_errors": fetch_errors,
             "regime_blocked": False,
+            "model_source": model_source,
+            "proximity_radar_count": radar_count,
             "regime": regime_info,
             "settlement": (
                 settlement_summary.model_dump()

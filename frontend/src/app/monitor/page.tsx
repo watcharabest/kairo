@@ -15,7 +15,12 @@ import { useBinanceTicker } from "@/hooks/useBinanceTicker";
 import { useLiveTelemetry } from "@/hooks/useLiveTelemetry";
 import { usePatrolReplay } from "@/hooks/usePatrolReplay";
 import { copyTextToClipboard, formatMonitorBriefForKen } from "@/lib/kenBrief";
-import { deriveProximityFromSignals } from "@/lib/proximityRadar";
+import {
+  applyLivePricesToRadarItems,
+  deriveProximityFromSignals,
+  mapRadarRowToItem,
+  type ProximityRadarItem,
+} from "@/lib/proximityRadar";
 import { getSupabaseClient } from "@/lib/supabase";
 import type {
   AgentId,
@@ -23,6 +28,7 @@ import type {
   BotLog,
   BotRun,
   Market,
+  ProximityRadarRow,
   ScanResponse,
   TradePick,
 } from "@/lib/types";
@@ -37,8 +43,19 @@ const STAGE_INDEX: Record<AgentId, number> = {
 };
 
 export default function MonitorPage() {
-  const { tickers: cryptoTickers, connectionState: wsState } =
-    useBinanceTicker();
+  const [dbRadarItems, setDbRadarItems] = useState<ProximityRadarItem[]>([]);
+  const extraCryptoSymbols = useMemo(
+    () =>
+      dbRadarItems
+        .filter((item) => item.market === "CRYPTO")
+        .map((item) => item.symbol),
+    [dbRadarItems]
+  );
+  const {
+    tickers: cryptoTickers,
+    pricesBySymbol: cryptoPricesBySymbol,
+    connectionState: wsState,
+  } = useBinanceTicker(extraCryptoSymbols);
   const {
     data: telemetry,
     agents: liveAgents,
@@ -91,7 +108,7 @@ export default function MonitorPage() {
       return;
     }
 
-    const [runsRes, logsRes, picksRes] = await Promise.all([
+    const [runsRes, logsRes, picksRes, radarRes] = await Promise.all([
       supabase
         .from("kairo_bot_runs")
         .select("*")
@@ -105,12 +122,18 @@ export default function MonitorPage() {
       supabase
         .from("kairo_trade_picks")
         .select(
-          "id, symbol, market, strategy_name, entry_low, entry_high, stop_loss, target_price, current_price, last_watched_price, live_price_at_check, status, created_at, last_watched_at",
+          "id, symbol, market, strategy, strategy_name, entry_low, entry_high, stop_loss, target_price, current_price, last_watched_price, live_price_at_check, status, created_at, last_watched_at",
           { count: "exact" }
         )
         .in("status", ["pending", "approved"])
         .order("created_at", { ascending: false })
         .limit(20),
+      supabase
+        .from("kairo_proximity_radar")
+        .select("*")
+        .order("regime_aligned", { ascending: false })
+        .order("proximity_score", { ascending: false })
+        .limit(5),
     ]);
 
     if (runsRes.data && runsRes.data.length > 0) {
@@ -124,6 +147,11 @@ export default function MonitorPage() {
     }
     if (typeof picksRes.count === "number") {
       setActivePicksCount(picksRes.count);
+    }
+    if (radarRes.data) {
+      setDbRadarItems(
+        (radarRes.data as ProximityRadarRow[]).map(mapRadarRowToItem)
+      );
     }
   }, []);
 
@@ -152,6 +180,13 @@ export default function MonitorPage() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "kairo_trade_picks" },
+        () => {
+          void loadInitialState();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_proximity_radar" },
         () => {
           void loadInitialState();
         }
@@ -252,12 +287,9 @@ export default function MonitorPage() {
     : telemetry?.latest_run;
 
   const radarItems = useMemo(() => {
-    const livePricesBySymbol: Record<string, number> = {};
-    for (const [sym, ticker] of Object.entries(cryptoTickers)) {
-      if (typeof ticker?.price === "number" && Number.isFinite(ticker.price)) {
-        livePricesBySymbol[sym.toUpperCase()] = ticker.price;
-      }
-    }
+    const livePricesBySymbol: Record<string, number> = {
+      ...cryptoPricesBySymbol,
+    };
     for (const quote of telemetry?.quote_snapshot ?? []) {
       if (
         quote?.symbol &&
@@ -267,6 +299,9 @@ export default function MonitorPage() {
         livePricesBySymbol[quote.symbol.toUpperCase()] = quote.price;
       }
     }
+    if (dbRadarItems.length > 0) {
+      return applyLivePricesToRadarItems(dbRadarItems, livePricesBySymbol, 5);
+    }
     return deriveProximityFromSignals({
       picks: activePicks,
       livePricesBySymbol,
@@ -274,8 +309,9 @@ export default function MonitorPage() {
       limit: 5,
     });
   }, [
+    dbRadarItems,
     activePicks,
-    cryptoTickers,
+    cryptoPricesBySymbol,
     telemetry?.quote_snapshot,
     telemetry?.macro_regime,
   ]);
@@ -310,7 +346,10 @@ export default function MonitorPage() {
         nextPatrol={telemetry?.next_patrol}
         isSyncingEngine={isSyncingEngine}
         isRefreshing={isRefreshing}
-        onRefresh={() => void refreshTelemetry()}
+        onRefresh={() => {
+          void loadInitialState();
+          void refreshTelemetry();
+        }}
         onCopyBrief={() => void handleCopyMonitorBrief()}
         briefCopied={briefCopied}
       />

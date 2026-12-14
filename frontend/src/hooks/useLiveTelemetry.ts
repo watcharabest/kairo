@@ -546,30 +546,51 @@ export function useLiveTelemetry() {
   useEffect(() => {
     mountedRef.current = true;
 
-    // 1. Instant Supabase hydration (~150-200ms) in parallel with Railway fetch
-    void hydrateFromSupabase().then((hydrated) => {
-      if (!mountedRef.current || !hydrated) return;
-      if (!railwayLoadedRef.current) {
+    const syncFromSupabase = async () => {
+      const hydrated = await hydrateFromSupabase();
+      if (!mountedRef.current) return;
+      if (hydrated) {
         hasDataRef.current = true;
         setData(hydrated);
         setDataSource("supabase");
-        setIsLoading(false);
+        setError(null);
         setLastUpdatedAt(hydrated.generated_at);
       }
-    });
+      setIsLoading(false);
+    };
 
-    // 2. Live Railway engine fetch + 30s polling
-    void fetchRailwayTelemetry(false);
+    // Zero-Wakeup Railway Rule: hydrate strictly from Supabase on mount & interval.
+    void syncFromSupabase();
 
     const interval = setInterval(() => {
-      void fetchRailwayTelemetry(false);
+      void syncFromSupabase();
     }, POLL_INTERVAL_MS);
 
     return () => {
       mountedRef.current = false;
       clearInterval(interval);
     };
-  }, [fetchRailwayTelemetry]);
+  }, []);
+
+  const refreshFromSupabase = useCallback(async () => {
+    if (!mountedRef.current) return;
+    setIsRefreshing(true);
+    try {
+      const hydrated = await hydrateFromSupabase();
+      if (!mountedRef.current) return;
+      if (hydrated) {
+        hasDataRef.current = true;
+        setData(hydrated);
+        setDataSource("supabase");
+        setError(null);
+        setLastUpdatedAt(hydrated.generated_at);
+      }
+    } finally {
+      if (mountedRef.current) {
+        setIsRefreshing(false);
+      }
+    }
+  }, []);
 
   return {
     data,
@@ -581,6 +602,6 @@ export function useLiveTelemetry() {
     isSyncingEngine,
     error,
     lastUpdatedAt,
-    refresh: () => fetchRailwayTelemetry(true),
+    refresh: refreshFromSupabase,
   };
 }

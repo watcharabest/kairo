@@ -12,6 +12,7 @@ import httpx
 import pandas as pd
 import yfinance as yf
 
+from app.core.config import Settings, get_settings
 from app.services.finnhub_client import get_us_quote, is_finnhub_configured
 
 logger = logging.getLogger(__name__)
@@ -34,11 +35,38 @@ DEFAULT_US_WATCHLIST: list[str] = [
     "AAPL",
     "MSFT",
     "NVDA",
-    "META",
     "AMZN",
-    "AMD",
+    "GOOGL",
+    "META",
     "AVGO",
+    "AMD",
+    "TSM",
+    "ORCL",
+    "CRM",
     "NFLX",
+    "PLTR",
+    "JPM",
+    "V",
+    "MA",
+    "GS",
+    "BAC",
+    "LLY",
+    "UNH",
+    "JNJ",
+    "ABBV",
+    "TSLA",
+    "COST",
+    "WMT",
+    "HD",
+    "MCD",
+    "XOM",
+    "CVX",
+    "CAT",
+    "GE",
+    "UBER",
+    "LIN",
+    "NEE",
+    "DIS",
 ]
 
 DEFAULT_CRYPTO_WATCHLIST: list[str] = [
@@ -46,9 +74,49 @@ DEFAULT_CRYPTO_WATCHLIST: list[str] = [
     "ETHUSDT",
     "SOLUSDT",
     "BNBUSDT",
-    "LINKUSDT",
+    "XRPUSDT",
+    "ADAUSDT",
+    "DOGEUSDT",
     "AVAXUSDT",
+    "LINKUSDT",
+    "DOTUSDT",
+    "SUIUSDT",
+    "NEARUSDT",
+    "UNIUSDT",
+    "AAVEUSDT",
+    "LTCUSDT",
+    "BCHUSDT",
+    "APTUSDT",
+    "ARBUSDT",
+    "OPUSDT",
+    "ATOMUSDT",
 ]
+
+
+def _parse_watchlist_override(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in raw.split(","):
+        sym = item.strip().upper()
+        if sym and sym not in seen:
+            seen.add(sym)
+            out.append(sym)
+    return out
+
+
+def get_watchlist(
+    market: Literal["US", "CRYPTO"],
+    settings: Settings | None = None,
+) -> list[str]:
+    """Return configured watchlist for market, honoring optional env override."""
+    cfg = settings or get_settings()
+    raw = cfg.us_watchlist if market == "US" else cfg.crypto_watchlist
+    override = _parse_watchlist_override(raw)
+    if override:
+        return override
+    return list(DEFAULT_US_WATCHLIST if market == "US" else DEFAULT_CRYPTO_WATCHLIST)
 
 
 def _normalize_candles(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -93,6 +161,29 @@ def _index_to_iso(idx: Any) -> str:
     return str(idx)
 
 
+def _df_to_candles(df: pd.DataFrame) -> list[dict[str, Any]]:
+    """Convert a yfinance OHLCV DataFrame into normalized ascending candle dicts."""
+    if df is None or getattr(df, "empty", True):
+        return []
+    frame = df
+    if isinstance(frame.columns, pd.MultiIndex):
+        frame = frame.copy()
+        frame.columns = [col[0] for col in frame.columns]
+    rows: list[dict[str, Any]] = []
+    for idx, rec in frame.iterrows():
+        rows.append(
+            {
+                "timestamp": _index_to_iso(idx),
+                "open": rec.get("Open"),
+                "high": rec.get("High"),
+                "low": rec.get("Low"),
+                "close": rec.get("Close"),
+                "volume": rec.get("Volume", 0.0),
+            }
+        )
+    return _normalize_candles(rows)
+
+
 def fetch_us_candles(
     symbol: str,
     period: str = "6mo",
@@ -111,26 +202,165 @@ def fetch_us_candles(
     except TypeError:
         df = ticker.history(period=period, interval=interval, auto_adjust=True)
 
-    if df is None or getattr(df, "empty", True):
-        return []
+    return _df_to_candles(df)
 
-    if isinstance(df.columns, pd.MultiIndex):
-        df = df.copy()
-        df.columns = [col[0] for col in df.columns]
 
-    rows: list[dict[str, Any]] = []
-    for idx, rec in df.iterrows():
-        rows.append(
-            {
-                "timestamp": _index_to_iso(idx),
-                "open": rec.get("Open"),
-                "high": rec.get("High"),
-                "low": rec.get("Low"),
-                "close": rec.get("Close"),
-                "volume": rec.get("Volume", 0.0),
-            }
-        )
-    return _normalize_candles(rows)
+def fetch_us_candles_batch(
+    symbols: list[str],
+    *,
+    period: str = "6mo",
+    interval: str = "1d",
+    chunk_size: int = 12,
+    max_retries: int = 2,
+    timeout: float = 15.0,
+    single_fetcher: Callable[[str], list[dict[str, Any]]] | None = None,
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str], float]:
+    """Fetch US OHLCV candles in chunks with retry/backoff and per-symbol error isolation."""
+    started = time.monotonic()
+    clean_symbols = list(dict.fromkeys(s.upper().strip() for s in symbols if s and s.strip()))
+    if not clean_symbols:
+        return {}, {}, 0.0
+
+    universe: dict[str, list[dict[str, Any]]] = {}
+    errors: dict[str, str] = {}
+
+    if single_fetcher is not None:
+        workers = max(1, min(6, len(clean_symbols)))
+
+        def _run_one(sym: str) -> tuple[str, list[dict[str, Any]], str | None]:
+            try:
+                rows = single_fetcher(sym)
+                if not rows:
+                    return sym, [], "empty candle series returned"
+                return sym, rows, None
+            except Exception as exc:
+                return sym, [], str(exc)
+
+        if workers == 1:
+            results = [_run_one(s) for s in clean_symbols]
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                results = list(pool.map(_run_one, clean_symbols))
+        for sym, rows, err in results:
+            if err is not None:
+                errors[sym] = err
+            else:
+                universe[sym] = rows
+        elapsed = round(time.monotonic() - started, 3)
+        logger.info("fetched %d/%d US in %.2fs", len(universe), len(clean_symbols), elapsed)
+        return universe, errors, elapsed
+
+    step = max(1, int(chunk_size))
+    for i in range(0, len(clean_symbols), step):
+        chunk = clean_symbols[i : i + step]
+        df_chunk: pd.DataFrame | None = None
+        for attempt in range(max(1, int(max_retries))):
+            try:
+                df_chunk = yf.download(
+                    tickers=" ".join(chunk),
+                    period=period,
+                    interval=interval,
+                    auto_adjust=True,
+                    group_by="ticker",
+                    threads=True,
+                    progress=False,
+                    timeout=timeout,
+                )
+                if df_chunk is not None and not getattr(df_chunk, "empty", True):
+                    break
+            except Exception as exc:
+                logger.warning("US chunk download attempt %d failed (%s): %s", attempt + 1, chunk, exc)
+                if attempt + 1 < max_retries:
+                    time.sleep(0.5 * (attempt + 1))
+
+        missing_in_chunk: list[str] = []
+        if df_chunk is not None and not getattr(df_chunk, "empty", True):
+            is_multi = isinstance(df_chunk.columns, pd.MultiIndex)
+            for sym in chunk:
+                try:
+                    if is_multi and sym in df_chunk.columns.get_level_values(0):
+                        sub_df = df_chunk[sym].dropna(how="all")
+                        rows = _df_to_candles(sub_df)
+                    elif len(chunk) == 1 and not is_multi:
+                        rows = _df_to_candles(df_chunk)
+                    else:
+                        rows = []
+                    if rows:
+                        universe[sym] = rows
+                    else:
+                        missing_in_chunk.append(sym)
+                except Exception:
+                    missing_in_chunk.append(sym)
+        else:
+            missing_in_chunk = list(chunk)
+
+        for sym in missing_in_chunk:
+            try:
+                rows = fetch_us_candles(sym, period=period, interval=interval, timeout=timeout)
+                if rows:
+                    universe[sym] = rows
+                else:
+                    errors[sym] = "empty candle series returned"
+            except Exception as exc:
+                errors[sym] = str(exc)
+
+    elapsed = round(time.monotonic() - started, 3)
+    logger.info("fetched %d/%d US in %.2fs", len(universe), len(clean_symbols), elapsed)
+    return universe, errors, elapsed
+
+
+def fetch_crypto_candles_batch(
+    symbols: list[str],
+    *,
+    interval: str = "4h",
+    limit: int = 200,
+    max_workers: int = 6,
+    timeout: float = 10.0,
+    single_fetcher: Callable[[str], list[dict[str, Any]]] | None = None,
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str], float]:
+    """Fetch Crypto OHLCV candles in bounded parallel workers with per-symbol isolation."""
+    started = time.monotonic()
+    clean_symbols = list(dict.fromkeys(s.upper().strip() for s in symbols if s and s.strip()))
+    if not clean_symbols:
+        return {}, {}, 0.0
+
+    universe: dict[str, list[dict[str, Any]]] = {}
+    errors: dict[str, str] = {}
+    workers = max(1, min(int(max_workers), len(clean_symbols)))
+
+    def _run_one(sym: str) -> tuple[str, list[dict[str, Any]], str | None]:
+        last_err: str | None = None
+        for attempt in range(2):
+            try:
+                rows = (
+                    single_fetcher(sym)
+                    if single_fetcher is not None
+                    else fetch_crypto_candles(sym, interval=interval, limit=limit, timeout=timeout)
+                )
+                if rows:
+                    return sym, rows, None
+                last_err = "empty candle series returned"
+            except Exception as exc:
+                last_err = str(exc)
+            if attempt == 0:
+                time.sleep(0.25)
+        return sym, [], last_err or "unknown fetch error"
+
+    if workers == 1:
+        results = [_run_one(s) for s in clean_symbols]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(_run_one, clean_symbols))
+
+    for sym, rows, err in results:
+        if err is not None:
+            errors[sym] = err
+        else:
+            universe[sym] = rows
+
+    elapsed = round(time.monotonic() - started, 3)
+    logger.info("fetched %d/%d Crypto in %.2fs", len(universe), len(clean_symbols), elapsed)
+    return universe, errors, elapsed
 
 
 def fetch_crypto_candles(

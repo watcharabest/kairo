@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from datetime import date, datetime, timedelta, timezone
 import logging
 import math
@@ -15,6 +16,8 @@ logger = logging.getLogger(__name__)
 
 FINNHUB_BASE_URL = "https://finnhub.io/api/v1"
 FINNHUB_TIMEOUT_SECONDS = 5.0
+FINNHUB_RATE_LIMIT_MAX_CALLS = 45
+FINNHUB_RATE_LIMIT_WINDOW_SECONDS = 60.0
 
 QUOTE_CACHE_TTL_SECONDS = 45.0
 EARNINGS_CACHE_TTL_SECONDS = 6.0 * 3600.0  # 6 hours
@@ -29,6 +32,62 @@ _WARN_LOCK = threading.Lock()
 _WARNED_KEYS: set[str] = set()
 
 
+class _FinnhubRateLimiter:
+    """Thread-safe sliding-window rate limiter protecting Finnhub's 60 req/min free tier."""
+
+    def __init__(
+        self,
+        max_calls: int = FINNHUB_RATE_LIMIT_MAX_CALLS,
+        window_seconds: float = FINNHUB_RATE_LIMIT_WINDOW_SECONDS,
+    ) -> None:
+        self.max_calls = max(1, int(max_calls))
+        self.window_seconds = max(1.0, float(window_seconds))
+        self._lock = threading.Lock()
+        self._timestamps: deque[float] = deque()
+
+    def try_acquire(self, now: float | None = None) -> bool:
+        current = time.monotonic() if now is None else float(now)
+        cutoff = current - self.window_seconds
+        with self._lock:
+            while self._timestamps and self._timestamps[0] <= cutoff:
+                self._timestamps.popleft()
+            if len(self._timestamps) >= self.max_calls:
+                return False
+            self._timestamps.append(current)
+            return True
+
+    def reset(self) -> None:
+        with self._lock:
+            self._timestamps.clear()
+
+    def stats(self, now: float | None = None) -> dict[str, int | float]:
+        current = time.monotonic() if now is None else float(now)
+        cutoff = current - self.window_seconds
+        with self._lock:
+            while self._timestamps and self._timestamps[0] <= cutoff:
+                self._timestamps.popleft()
+            used = len(self._timestamps)
+        return {
+            "max_calls": self.max_calls,
+            "window_seconds": self.window_seconds,
+            "used": used,
+            "remaining": max(0, self.max_calls - used),
+        }
+
+
+_RATE_LIMITER = _FinnhubRateLimiter()
+
+
+def reset_finnhub_rate_limiter() -> None:
+    """Reset the Finnhub sliding-window rate limiter (for tests)."""
+    _RATE_LIMITER.reset()
+
+
+def get_finnhub_rate_limiter_stats() -> dict[str, int | float]:
+    """Return current Finnhub rate limiter usage stats."""
+    return _RATE_LIMITER.stats()
+
+
 def _warn_once(key: str, message: str, *args: Any) -> None:
     with _WARN_LOCK:
         if key in _WARNED_KEYS:
@@ -38,13 +97,14 @@ def _warn_once(key: str, message: str, *args: Any) -> None:
 
 
 def clear_finnhub_caches() -> None:
-    """Clear all in-memory Finnhub TTL caches and once-only warning state (for tests)."""
+    """Clear all in-memory Finnhub TTL caches, rate limiter, and warning state (for tests)."""
     with _CACHE_LOCK:
         _QUOTE_CACHE.clear()
         _EARNINGS_CACHE.clear()
         _NEWS_CACHE.clear()
     with _WARN_LOCK:
         _WARNED_KEYS.clear()
+    reset_finnhub_rate_limiter()
 
 
 def _resolve_api_key(api_key: str | None = None) -> str:
@@ -96,6 +156,14 @@ def _request_json(
     timeout: float = FINNHUB_TIMEOUT_SECONDS,
     transport: httpx.BaseTransport | None = None,
 ) -> Any:
+    if not _RATE_LIMITER.try_acquire():
+        _warn_once(
+            "rate_limit_guard",
+            "Finnhub client rate limit guard (%s req/%ss) reached; skipping uncached call cleanly.",
+            _RATE_LIMITER.max_calls,
+            int(_RATE_LIMITER.window_seconds),
+        )
+        return None
     clamped_timeout = max(0.5, min(float(timeout), FINNHUB_TIMEOUT_SECONDS))
     query = {**params, "token": api_key}
     url = f"{FINNHUB_BASE_URL}/{endpoint.lstrip('/')}"

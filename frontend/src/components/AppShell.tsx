@@ -70,7 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     KAIRO
                   </span>
                   <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[9px] font-medium text-[#71717A]">
-                    v0.3.0
+                    v0.4.0
                   </span>
                 </div>
                 <span className="hidden text-[10px] text-[#71717A] sm:block">

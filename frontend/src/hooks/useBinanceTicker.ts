@@ -21,21 +21,18 @@ export interface BinanceTickerItem {
   updatedAt: number | null;
 }
 
-const STREAM_SYMBOLS = [
+const CORE_STREAM_SYMBOLS = [
   { streamSymbol: "BTCUSDT", symbol: "BTC" },
   { streamSymbol: "ETHUSDT", symbol: "ETH" },
   { streamSymbol: "SOLUSDT", symbol: "SOL" },
   { streamSymbol: "BNBUSDT", symbol: "BNB" },
 ] as const;
 
-const BINANCE_WS_URL =
-  "wss://stream.binance.com:9443/stream?streams=btcusdt@miniTicker/ethusdt@miniTicker/solusdt@miniTicker/bnbusdt@miniTicker";
-
 const MAX_RECONNECT_ATTEMPTS = 6;
 
 function buildInitialMap(): Record<string, BinanceTickerItem> {
   const initial: Record<string, BinanceTickerItem> = {};
-  for (const item of STREAM_SYMBOLS) {
+  for (const item of CORE_STREAM_SYMBOLS) {
     initial[item.streamSymbol] = {
       streamSymbol: item.streamSymbol,
       symbol: item.symbol,
@@ -60,11 +57,22 @@ interface BinanceMiniTickerPayload {
   };
 }
 
-export function useBinanceTicker() {
+export function useBinanceTicker(extraSymbols: string[] = []) {
   const [tickersMap, setTickersMap] =
     useState<Record<string, BinanceTickerItem>>(buildInitialMap);
+  const [extraPrices, setExtraPrices] = useState<Record<string, number>>({});
   const [connectionState, setConnectionState] =
     useState<BinanceConnectionState>("connecting");
+
+  const extraKey = Array.from(
+    new Set(
+      extraSymbols
+        .map((s) => s.trim().toUpperCase())
+        .filter((s) => s.endsWith("USDT"))
+    )
+  )
+    .sort()
+    .join(",");
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -92,7 +100,19 @@ export function useBinanceTicker() {
           setConnectionState("reconnecting");
         }
 
-        const ws = new WebSocket(BINANCE_WS_URL);
+        const coreStreams = CORE_STREAM_SYMBOLS.map(
+          (s) => `${s.streamSymbol.toLowerCase()}@miniTicker`
+        );
+        const extraStreams = extraKey
+          ? extraKey
+              .split(",")
+              .filter(Boolean)
+              .map((s) => `${s.toLowerCase()}@miniTicker`)
+          : [];
+        const allStreams = Array.from(new Set([...coreStreams, ...extraStreams]));
+        const wsUrl = `wss://stream.binance.com:9443/stream?streams=${allStreams.join("/")}`;
+
+        const ws = new WebSocket(wsUrl);
         wsRef.current = ws;
 
         ws.onopen = () => {
@@ -122,6 +142,12 @@ export function useBinanceTicker() {
               Number.isFinite(openPrice) && openPrice > 0
                 ? ((nextPrice - openPrice) / openPrice) * 100
                 : null;
+
+            setExtraPrices((prev) =>
+              prev[streamSymbol] === nextPrice
+                ? prev
+                : { ...prev, [streamSymbol]: nextPrice }
+            );
 
             setTickersMap((prev) => {
               const current = prev[streamSymbol];
@@ -190,12 +216,20 @@ export function useBinanceTicker() {
         wsRef.current = null;
       }
     };
-  }, []);
+  }, [extraKey]);
 
-  const tickers = STREAM_SYMBOLS.map((item) => tickersMap[item.streamSymbol]);
+  const tickers = CORE_STREAM_SYMBOLS.map((item) => tickersMap[item.streamSymbol]);
+  const pricesBySymbol: Record<string, number> = { ...extraPrices };
+  for (const item of tickers) {
+    if (typeof item.price === "number" && Number.isFinite(item.price)) {
+      pricesBySymbol[item.streamSymbol] = item.price;
+      pricesBySymbol[item.symbol] = item.price;
+    }
+  }
 
   return {
     tickers,
+    pricesBySymbol,
     connectionState,
   };
 }

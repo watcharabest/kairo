@@ -174,6 +174,24 @@ function gapBadgeMeta(status: GapStatus): { label: string; className: string } {
   }
 }
 
+function strategyBadgeMeta(pick: TradePick): {
+  label: string;
+  className: string;
+} {
+  const code = (pick.strategy ?? "").toUpperCase();
+  const nameLower = (pick.strategy_name ?? "").toLowerCase();
+  if (code === "VOLATILITY_SQUEEZE" || nameLower.includes("squeeze")) {
+    return {
+      label: "VOL SQUEEZE",
+      className: "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#F59E0B]",
+    };
+  }
+  return {
+    label: "EMA PULLBACK",
+    className: "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#38BDF8]",
+  };
+}
+
 function metaBadgeClass(tier: MetaTier | null | undefined): string {
   switch (tier) {
     case "HIGH":
@@ -448,9 +466,44 @@ export default function PicksPage() {
     }
   }, []);
 
+  const loadSupabaseBaseline = useCallback(async () => {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    const [picksRes, runsRes] = await Promise.all([
+      supabase
+        .from("kairo_trade_picks")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(100),
+      supabase
+        .from("kairo_bot_runs")
+        .select("market, summary")
+        .order("started_at", { ascending: false })
+        .limit(10),
+    ]);
+    if (picksRes.error) {
+      setError(picksRes.error.message);
+    } else if (picksRes.data) {
+      setPicks(picksRes.data as TradePick[]);
+      setError(null);
+    }
+    if (runsRes.data) {
+      const nextRegime: MacroRegimeTelemetry = { us: null, crypto: null };
+      for (const r of runsRes.data as Array<{
+        market?: string;
+        summary?: Record<string, unknown>;
+      }>) {
+        const mkt = String(r.market ?? "").toUpperCase();
+        const reg = r.summary?.regime as MacroRegimeTelemetry["us"] | undefined;
+        if (mkt === "US" && !nextRegime.us && reg) nextRegime.us = reg;
+        if (mkt === "CRYPTO" && !nextRegime.crypto && reg) nextRegime.crypto = reg;
+      }
+      setMacroRegime(nextRegime);
+    }
+  }, []);
+
   useEffect(() => {
-    void loadPicks();
-    void loadMacroRegime();
+    void loadSupabaseBaseline();
 
     const supabase = getSupabaseClient();
     if (!supabase) return;
@@ -461,7 +514,7 @@ export default function PicksPage() {
         "postgres_changes",
         { event: "*", schema: "public", table: "kairo_trade_picks" },
         () => {
-          void loadPicks();
+          void loadSupabaseBaseline();
         }
       )
       .subscribe();
@@ -469,7 +522,7 @@ export default function PicksPage() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [loadPicks, loadMacroRegime]);
+  }, [loadSupabaseBaseline]);
 
   const filteredPicks = useMemo(() => {
     return picks.filter((pick) => {
@@ -789,6 +842,11 @@ export default function PicksPage() {
                         </h2>
                         <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#A1A1AA]">
                           {pick.market}
+                        </span>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium ${strategyBadgeMeta(pick).className}`}
+                        >
+                          {strategyBadgeMeta(pick).label}
                         </span>
                         <span className="inline-flex items-center gap-1 rounded-full border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-[10px] font-medium text-[#A1A1AA]">
                           <span

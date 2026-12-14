@@ -17,6 +17,7 @@ class CronScanRequest(BaseModel):
     dry_run: bool = False
     symbols: list[str] | None = None
     bypass_regime: bool = False
+    force_retrain: bool = False
 
 
 def verify_cron_header(
@@ -47,6 +48,7 @@ def trigger_cron_scan(
                 demo_mode=req.dry_run,
                 symbols=req.symbols,
                 bypass_regime=req.bypass_regime,
+                force_retrain=req.force_retrain,
             )
         )
 

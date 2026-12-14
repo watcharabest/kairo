@@ -57,6 +57,12 @@ class Settings(BaseSettings):
     # Phase 8: Finnhub Free API (Earnings Blackout, News & Live US Quotes)
     finnhub_api_key: str = ""
 
+    # Phase 9B: Watchlist Overrides & Supabase Storage Model Cache
+    us_watchlist: str = ""
+    crypto_watchlist: str = ""
+    kairo_model_cache_ttl_hours: float = 168.0
+    kairo_model_cache_bucket: str = "kairo-models"
+
     @property
     def FINNHUB_API_KEY(self) -> str:
         return self.finnhub_api_key.strip()

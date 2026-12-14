@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 import logging
 import math
 from typing import Any, Callable, Literal
@@ -18,6 +20,7 @@ from app.engine.rules.ema_pullback import (
     compute_rsi,
     evaluate_ema_pullback,
 )
+from app.engine.rules.strategist import evaluate_strategist_candidates
 
 logger = logging.getLogger(__name__)
 
@@ -37,9 +40,36 @@ FEATURE_NAMES: tuple[str, ...] = (
     "return_5bar_atr",
     "macro_regime_bull",
     "is_crypto",
+    "is_volatility_squeeze",
 )
 
 MIN_TOTAL_SIGNALS = 20
+MODEL_CACHE_VERSION = "2.0.0"
+
+DEFAULT_LGBM_HYPERPARAMS: dict[str, Any] = {
+    "objective": "binary",
+    "boosting_type": "gbdt",
+    "max_depth": 3,
+    "num_leaves": 7,
+    "learning_rate": 0.05,
+    "feature_fraction": 0.85,
+    "bagging_fraction": 0.85,
+    "bagging_freq": 1,
+    "lambda_l2": 1.0,
+    "num_boost_round": 40,
+}
+
+
+def compute_feature_schema_hash() -> str:
+    """Compute a deterministic SHA-256 hash of feature schema, hyperparams, and strategies."""
+    payload = {
+        "version": MODEL_CACHE_VERSION,
+        "features": list(FEATURE_NAMES),
+        "hyperparams": DEFAULT_LGBM_HYPERPARAMS,
+        "strategies": ["EMA_PULLBACK", "VOLATILITY_SQUEEZE"],
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 class FeatureContribution(BaseModel):
@@ -174,6 +204,13 @@ def extract_signal_features(
 
     resolved_market = normalize_asset_class(market or str(plan.get("market") or "US")) or "US"
     is_crypto = 1.0 if resolved_market == "CRYPTO" else 0.0
+    strategy_tag = str(plan.get("strategy") or "").upper().strip()
+    strategy_name_lower = str(plan.get("strategy_name") or "").lower()
+    is_vol_squeeze = (
+        1.0
+        if (strategy_tag == "VOLATILITY_SQUEEZE" or "squeeze" in strategy_name_lower)
+        else 0.0
+    )
 
     if macro_regime_bull is True:
         regime_flag = 1.0
@@ -196,6 +233,7 @@ def extract_signal_features(
         "return_5bar_atr": round(return_5bar_atr, 4),
         "macro_regime_bull": regime_flag,
         "is_crypto": is_crypto,
+        "is_volatility_squeeze": is_vol_squeeze,
     }
 
 
@@ -291,12 +329,19 @@ def build_meta_dataset(
 
     for t in range(54, len(candles) - 1):
         window = candles[: t + 1]
-        plan = eval_fn(symbol_norm, market_norm, window)
-        if plan is None:
-            continue
-        passed, _reason = validate_trade_plan(plan, min_rr=2.0)
-        if not passed:
-            continue
+        if evaluator is not None:
+            plan = eval_fn(symbol_norm, market_norm, window)
+            if plan is None:
+                continue
+            passed, _reason = validate_trade_plan(plan, min_rr=2.0)
+            if not passed:
+                continue
+        else:
+            plan, _rejected = evaluate_strategist_candidates(
+                symbol_norm, market_norm, window, min_rr=2.0
+            )
+            if plan is None:
+                continue
 
         outcome = _simulate_label_from_future(
             candles,
@@ -354,17 +399,22 @@ def build_pooled_meta_dataset(
     evaluator: Callable[[str, str, list[dict[str, Any]]], dict[str, Any] | None] | None = None,
     max_hold_bars: int = 20,
     exclude_last_bar: bool = False,
+    max_bars_per_symbol: int = 320,
+    max_total_samples: int = 4000,
 ) -> list[LabeledSignal]:
     """Pool zero-look-ahead labeled signals across all tickers in a universe.
 
     When `exclude_last_bar=True` (used for live inference), slices `candles[:-1]` for
     every ticker so no current-bar information can leak into training labels.
+    Caps per-symbol lookback bars and total pooled samples to keep Railway memory bounded.
     """
     pooled: list[LabeledSignal] = []
     for symbol, candles in universe.items():
         if not candles:
             continue
         series = candles[:-1] if exclude_last_bar else candles
+        if max_bars_per_symbol > 0 and len(series) > max_bars_per_symbol:
+            series = series[-max_bars_per_symbol:]
         if len(series) < 57:
             continue
         sym_market_raw = (market_map or {}).get(symbol, market)
@@ -390,6 +440,8 @@ def build_pooled_meta_dataset(
         )
     else:
         pooled.sort(key=lambda s: (s.entry_bar_idx, s.exit_bar_idx, s.symbol))
+    if max_total_samples > 0 and len(pooled) > max_total_samples:
+        pooled = pooled[-max_total_samples:]
     return pooled
 
 
@@ -464,7 +516,7 @@ def _compute_r_metrics(samples: list[LabeledSignal]) -> StrategyComparisonMetric
 
 
 def _samples_to_df(samples: list[LabeledSignal]) -> pd.DataFrame:
-    rows = [[s.features.get(col, 0.0) for col in FEATURE_NAMES] for s in samples]
+    rows = [[_safe_float(s.features.get(col, 0.0), 0.0) for col in FEATURE_NAMES] for s in samples]
     return pd.DataFrame(rows, columns=list(FEATURE_NAMES))
 
 
@@ -549,6 +601,30 @@ class MetaLabelingModel:
     @property
     def is_fitted(self) -> bool:
         return self._booster is not None
+
+    def to_model_string(self) -> str:
+        """Serialize the fitted LightGBM Booster to a portable text string."""
+        if self._booster is None:
+            raise ValueError("Cannot serialize an unfitted MetaLabelingModel")
+        return str(self._booster.model_to_string())
+
+    @classmethod
+    def from_model_string(
+        cls,
+        model_str: str,
+        *,
+        threshold: float = 0.55,
+        pooled_samples: int = 0,
+        pooled_tickers: int = 0,
+    ) -> MetaLabelingModel:
+        """Restore a fitted MetaLabelingModel from a LightGBM text model string."""
+        if not model_str or not model_str.strip():
+            raise ValueError("Empty LightGBM model string")
+        instance = cls(threshold=threshold)
+        instance._booster = lgb.Booster(model_str=model_str)
+        instance.pooled_samples = max(0, int(pooled_samples))
+        instance.pooled_tickers = max(0, int(pooled_tickers))
+        return instance
 
     def fit_for_inference(self, samples: list[LabeledSignal]) -> bool:
         """Fit on historical labeled signals if minimum sample & class diversity checks pass."""
@@ -923,15 +999,18 @@ def generate_synthetic_meta_candles(
 
 
 __all__ = [
+    "DEFAULT_LGBM_HYPERPARAMS",
     "FEATURE_NAMES",
     "LabeledSignal",
     "MIN_TOTAL_SIGNALS",
+    "MODEL_CACHE_VERSION",
     "MetaLabelingModel",
     "MetaPrediction",
     "StrategyComparisonMetrics",
     "WalkForwardEvalReport",
     "build_meta_dataset",
     "build_pooled_meta_dataset",
+    "compute_feature_schema_hash",
     "extract_signal_features",
     "fit_pooled_meta_model",
     "generate_synthetic_meta_candles",

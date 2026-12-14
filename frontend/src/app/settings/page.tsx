@@ -19,12 +19,15 @@ import {
 import {
   getApiBaseUrl,
   getCronSecret,
+  getSupabaseClient,
   isSupabaseConfigured,
 } from "@/lib/supabase";
 import type {
   HealthResponse,
   LedgerSummaryResponse,
+  PaperLedgerEvent,
   PaperLedgerEventType,
+  RiskState,
 } from "@/lib/types";
 
 function formatUsd(val: number): string {
@@ -113,10 +116,89 @@ export default function SettingsPage() {
     }
   }, []);
 
+  const loadLedgerFromSupabase = useCallback(async () => {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+    setLedgerLoading(true);
+    setLedgerError(null);
+    try {
+      const [riskRes, ledgerRes] = await Promise.all([
+        supabase.from("kairo_risk_state").select("*").limit(1),
+        supabase
+          .from("kairo_paper_ledger")
+          .select("*")
+          .order("created_at", { ascending: true }),
+      ]);
+      const riskRow = (riskRes.data?.[0] as RiskState | undefined) ?? {
+        id: 1,
+        starting_equity: 10000,
+        max_drawdown_pct: 0.05,
+        max_consecutive_losses: 3,
+        kill_switch_active: false,
+        kill_switch_reason: null,
+        triggered_at: null,
+        updated_at: null,
+      };
+      const events = (ledgerRes.data ?? []) as PaperLedgerEvent[];
+      const openIds = new Set<string>();
+      const openMap = new Map<string, PaperLedgerEvent>();
+      let realizedPnl = 0;
+      let totalClosed = 0;
+      let wins = 0;
+      let equity = Number(riskRow.starting_equity ?? 10000) || 10000;
+      let peakEquity = equity;
+      let streak = 0;
+      for (const ev of events) {
+        if (ev.event_type === "OPEN") {
+          openIds.add(ev.trade_id);
+          openMap.set(ev.trade_id, ev);
+        } else {
+          openIds.delete(ev.trade_id);
+          openMap.delete(ev.trade_id);
+          const pnl = Number(ev.realized_pnl ?? 0) || 0;
+          realizedPnl += pnl;
+          totalClosed += 1;
+          if (pnl > 0) {
+            wins += 1;
+            streak = 0;
+          } else if (pnl < 0) {
+            streak += 1;
+          }
+          equity += pnl;
+          if (equity > peakEquity) peakEquity = equity;
+        }
+      }
+      const drawdownPct =
+        peakEquity > 0 ? Math.max(0, (peakEquity - equity) / peakEquity) : 0;
+      setLedger({
+        status: "ok",
+        risk_state: riskRow,
+        metrics: {
+          starting_equity: Number(riskRow.starting_equity ?? 10000) || 10000,
+          current_equity: equity,
+          peak_equity: peakEquity,
+          realized_pnl: realizedPnl,
+          drawdown_pct: drawdownPct,
+          consecutive_losses: streak,
+          total_closed_trades: totalClosed,
+          open_positions_count: openIds.size,
+          win_rate: totalClosed > 0 ? wins / totalClosed : 0,
+        },
+        open_trades: Array.from(openMap.values()),
+        events: events.slice().reverse().slice(0, 50),
+      });
+    } catch (err) {
+      setLedgerError(
+        err instanceof Error ? err.message : "Failed to load paper ledger"
+      );
+    } finally {
+      setLedgerLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    void checkHealth();
-    void loadLedger();
-  }, [checkHealth, loadLedger]);
+    void loadLedgerFromSupabase();
+  }, [loadLedgerFromSupabase]);
 
   async function handleKillSwitchConfirm() {
     if (!ledger) return;
@@ -581,10 +663,12 @@ export default function SettingsPage() {
               }`}
             >
               {health?.status === "ok"
-                ? "ONLINE"
+                ? `ONLINE (${health.version ?? "v0.4.0"})`
                 : healthError
                   ? "OFFLINE"
-                  : "CHECKING"}
+                  : checking
+                    ? "CHECKING"
+                    : "STANDBY"}
             </p>
           </div>
           <div className="min-w-0">
@@ -620,13 +704,12 @@ export default function SettingsPage() {
 
         <div className="grid grid-cols-1 gap-3 py-4 text-xs sm:grid-cols-3">
           <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3.5">
-            <p className="text-[11px] text-[#71717A]">Rule Strategy</p>
+            <p className="text-[11px] text-[#71717A]">Rule Strategies (v0.4.0)</p>
             <p className="mt-1 font-mono font-semibold text-[#FAFAFA]">
-              ema_pullback
+              ema_pullback + volatility_squeeze
             </p>
             <p className="mt-1 text-[#A1A1AA]">
-              Close &gt; EMA20 &gt; EMA50 | RSI(14) 42-65 | Deterministic Pure
-              Python.
+              EMA20/50 Pullback &amp; BBW/Donchian Squeeze Breakout | Deterministic Pure Python.
             </p>
           </div>
 

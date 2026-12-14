@@ -117,10 +117,16 @@ export function formatPickBriefForKen(
   const netRR =
     pick.effective_rr != null ? Number(pick.effective_rr) : plannedRR;
 
+  const strategyTag =
+    (pick.strategy ?? "").toUpperCase() === "VOLATILITY_SQUEEZE" ||
+    (pick.strategy_name ?? "").toLowerCase().includes("squeeze")
+      ? "VOL SQUEEZE"
+      : "EMA PULLBACK";
+
   const lines: string[] = [
     "เคน ช่วยพิจารณาแผนนี้หน่อย (Kairo Live Brief)",
     "--------------------------------------------------",
-    `Ticker: ${pick.symbol} | Market: ${pick.market} | Strategy: ${pick.strategy_name}`,
+    `Ticker: ${pick.symbol} | Market: ${pick.market} | Strategy: ${strategyTag} (${pick.strategy_name})`,
     `Pick Status: ${pick.status.toUpperCase()}`,
     `Current Live Price: ${fmtPrice(livePrice)}`,
     `Live Status: ${formatLiveStatusLine(pick.live_status, pick.distance_to_entry_pct)}`,

@@ -123,6 +123,16 @@ def _build_catalyst_context(
     }
 
 
+def _resolve_strategy_code(row: dict[str, Any]) -> str:
+    raw = str(row.get("strategy") or "").upper().strip()
+    if raw in ("EMA_PULLBACK", "VOLATILITY_SQUEEZE"):
+        return raw
+    name_lower = str(row.get("strategy_name") or "").lower()
+    if "squeeze" in name_lower:
+        return "VOLATILITY_SQUEEZE"
+    return "EMA_PULLBACK"
+
+
 def _build_calculation_trace(row: dict[str, Any]) -> dict[str, Any]:
     """Build a null-safe 5-stage Glass-Box calculation trace from stored row fields."""
     report = row.get("catalyst_report")
@@ -139,6 +149,7 @@ def _build_calculation_trace(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "regime": stored.get("regime"),
         "technical": {
+            "strategy": _resolve_strategy_code(row),
             "strategy_name": row.get("strategy_name"),
             "indicators": stored_tech.get("indicators") or {},
             "entry_low": row.get("entry_low"),
@@ -178,6 +189,7 @@ def _normalize_pick_row(
     out = dict(row)
     for field in _PHASE3_OPTIONAL_FIELDS:
         out.setdefault(field, None)
+    out["strategy"] = _resolve_strategy_code(out)
 
     live_eval = evaluate_pick_live_status(
         current_price=current_price,

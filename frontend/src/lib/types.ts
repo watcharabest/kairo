@@ -144,6 +144,7 @@ export interface TradePick {
   run_id: string | null;
   symbol: string;
   market: Market;
+  strategy?: string | null;
   strategy_name: string;
   win_prob: number;
   entry_low: number;
@@ -187,7 +188,26 @@ export interface NotificationLog {
 export interface HealthResponse {
   status: string;
   service: string;
+  version?: string;
   supabase_configured: boolean;
+}
+
+export interface ProximityRadarRow {
+  id: string;
+  patrol_run_id: string | null;
+  symbol: string;
+  market: Market;
+  strategy: "EMA_PULLBACK" | "VOLATILITY_SQUEEZE";
+  current_price: number;
+  entry_zone_low: number;
+  entry_zone_high: number;
+  trigger_price: number;
+  distance_pct: number;
+  proximity_score: number;
+  regime_aligned: boolean;
+  status: "AT_ZONE" | "APPROACHING" | "WATCHING";
+  updated_at: string;
+  created_at: string;
 }
 
 export interface MacroRegime {

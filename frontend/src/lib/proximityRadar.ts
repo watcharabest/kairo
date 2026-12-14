@@ -1,4 +1,9 @@
-import type { MacroRegimeTelemetry, Market, TradePick } from "@/lib/types";
+import type {
+  MacroRegimeTelemetry,
+  Market,
+  ProximityRadarRow,
+  TradePick,
+} from "@/lib/types";
 
 export type ProximityStrategy =
   | "EMA_PULLBACK"
@@ -44,12 +49,78 @@ export function rankProximityRadarItems(
     }));
 
   valid.sort((a, b) => {
+    if (a.regimeAligned !== b.regimeAligned) {
+      return a.regimeAligned ? -1 : 1;
+    }
     const diff = Math.abs(a.distancePct) - Math.abs(b.distancePct);
     if (diff !== 0) return diff;
     return b.proximityScore - a.proximityScore;
   });
 
   return valid.slice(0, Math.max(0, limit));
+}
+
+export function mapRadarRowToItem(row: ProximityRadarRow): ProximityRadarItem {
+  return {
+    symbol: row.symbol.toUpperCase(),
+    market: row.market === "CRYPTO" ? "CRYPTO" : "US",
+    strategy:
+      row.strategy === "VOLATILITY_SQUEEZE"
+        ? "VOLATILITY_SQUEEZE"
+        : "EMA_PULLBACK",
+    currentPrice: Number(row.current_price),
+    entryZoneLow: Number(row.entry_zone_low),
+    entryZoneHigh: Number(row.entry_zone_high),
+    triggerPrice: Number(row.trigger_price),
+    distancePct: Number(row.distance_pct),
+    proximityScore: Number(row.proximity_score),
+    regimeAligned: Boolean(row.regime_aligned),
+    status: row.status,
+    updatedAt: row.updated_at ?? row.created_at ?? null,
+  };
+}
+
+export function applyLivePricesToRadarItems(
+  items: ProximityRadarItem[],
+  livePricesBySymbol: Record<string, number | null | undefined>,
+  limit = 5
+): ProximityRadarItem[] {
+  const updated = items.map((item) => {
+    const sym = item.symbol.toUpperCase();
+    const live = livePricesBySymbol[sym];
+    if (typeof live !== "number" || !Number.isFinite(live) || live <= 0) {
+      return item;
+    }
+
+    let distancePct = 0;
+    if (live > item.entryZoneHigh && item.entryZoneHigh > 0) {
+      distancePct = ((live - item.entryZoneHigh) / item.entryZoneHigh) * 100;
+    } else if (live < item.entryZoneLow && item.entryZoneLow > 0) {
+      distancePct = ((live - item.entryZoneLow) / item.entryZoneLow) * 100;
+    }
+
+    const absDist = Math.abs(distancePct);
+    const proximityScore = Math.max(
+      5,
+      Math.min(100, Math.round(100 - absDist * 12))
+    );
+    const status: ProximityStatus =
+      absDist <= 1.0
+        ? "AT_ZONE"
+        : absDist <= 3.5
+          ? "APPROACHING"
+          : "WATCHING";
+
+    return {
+      ...item,
+      currentPrice: live,
+      distancePct,
+      proximityScore,
+      status,
+    };
+  });
+
+  return rankProximityRadarItems(updated, limit);
 }
 
 function mapStrategyName(strategyName: string | undefined): ProximityStrategy {

@@ -18,6 +18,17 @@ interface ProximityRadarPanelProps {
   items: ProximityRadarItem[];
 }
 
+function strategyChipClass(strategy: ProximityStrategy): string {
+  switch (strategy) {
+    case "VOLATILITY_SQUEEZE":
+      return "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#F59E0B]";
+    case "EMA_PULLBACK":
+      return "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#38BDF8]";
+    default:
+      return "border-[#27272A] bg-[#18181B] text-[#A1A1AA]";
+  }
+}
+
 function formatStrategyChip(strategy: ProximityStrategy): string {
   switch (strategy) {
     case "EMA_PULLBACK":
@@ -107,8 +118,8 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
           }
         >
           {hasItems
-            ? `TOP ${items.length} / 5 CLOSEST`
-            : "PHASE 9B SLOT - STANDBY"}
+            ? `LIVE ENGINE RADAR - TOP ${items.length}/5`
+            : "RADAR STANDBY"}
         </span>
       </div>
 
@@ -147,9 +158,16 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
                         <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#A1A1AA]">
                           {item.market}
                         </span>
-                        <span className="rounded border border-[#38BDF8]/30 bg-[#38BDF8]/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#38BDF8]">
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${strategyChipClass(item.strategy)}`}
+                        >
                           {formatStrategyChip(item.strategy)}
                         </span>
+                        {!item.regimeAligned && (
+                          <span className="rounded border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider text-[#F59E0B]">
+                            REGIME HOLD
+                          </span>
+                        )}
                       </div>
                       <span
                         title={
@@ -216,7 +234,7 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
               RADAR STANDBY - 0 QUALIFYING SETUPS NEAR ENTRY ZONE
             </p>
             <p className="mt-1 font-mono text-[11px] text-[#71717A]">
-              5-slot telemetry feed armed for Phase 9B Engine (EMA20/50 Pullback
+              5-slot telemetry feed armed for Kairo v0.4.0 Engine (EMA20/50 Pullback
               + Volatility Squeeze).
             </p>
           </div>

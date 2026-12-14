@@ -129,7 +129,9 @@ def evaluate_ema_pullback(
     return {
         "symbol": symbol.upper().strip(),
         "market": market_norm,
+        "strategy": "EMA_PULLBACK",
         "strategy_name": "EMA20/50 Pullback",
+        "trigger_price": entry_high,
         "win_prob": win_prob,
         "entry_low": entry_low,
         "entry_high": entry_high,
