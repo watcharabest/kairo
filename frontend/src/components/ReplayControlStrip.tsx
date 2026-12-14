@@ -1,5 +1,13 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+import { motion } from "motion/react";
+import { useTerminalAudio } from "@/components/audio";
+import {
+  AnimatedNumber,
+  SNAPPY_SPRING,
+  TERMINAL_SPRING,
+} from "@/components/motion";
 import type { ReplaySpeedMs } from "@/hooks/usePatrolReplay";
 import type {
   AgentId,
@@ -76,6 +84,16 @@ export function ReplayControlStrip({
   onSetSpeed,
   onExit,
 }: ReplayControlStripProps) {
+  const { playClick, playStep } = useTerminalAudio();
+  const prevStepRef = useRef<number>(currentStepIndex);
+
+  useEffect(() => {
+    if (prevStepRef.current !== currentStepIndex && currentStepIndex >= 0) {
+      playStep();
+    }
+    prevStepRef.current = currentStepIndex;
+  }, [currentStepIndex, playStep]);
+
   const displayStep = totalSteps > 0 && currentStepIndex >= 0 ? currentStepIndex + 1 : 0;
   const progressPct =
     totalSteps > 0 && currentStepIndex >= 0
@@ -111,14 +129,25 @@ export function ReplayControlStrip({
                 <button
                   key={mkt}
                   type="button"
-                  onClick={() => onSwitchMarket(mkt)}
-                  className={`px-2.5 py-1 font-semibold transition-colors ${
+                  onClick={() => {
+                    playClick();
+                    onSwitchMarket(mkt);
+                  }}
+                  className={`relative px-2.5 py-1 font-semibold transition-colors ${
                     active
-                      ? "bg-[#18181B] text-[#06B6D4]"
+                      ? "text-[#06B6D4]"
                       : "text-[#71717A] hover:text-[#FAFAFA]"
                   }`}
                 >
-                  {mkt}
+                  {active && (
+                    <motion.span
+                      layoutId="replay-market-pill"
+                      transition={SNAPPY_SPRING}
+                      className="absolute inset-0 bg-[#18181B]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{mkt}</span>
                 </button>
               );
             })}
@@ -127,13 +156,18 @@ export function ReplayControlStrip({
 
         {/* Center: Playback Transport Controls */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
+          <motion.button
             type="button"
-            onClick={onReset}
+            onClick={() => {
+              playClick();
+              onReset();
+            }}
             disabled={isLoading || totalSteps === 0}
+            whileTap={{ scale: 0.97 }}
+            transition={SNAPPY_SPRING}
             aria-label="Reset replay to step 1"
             title="Reset"
-            className="inline-flex h-8 w-8 items-center justify-center rounded border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px disabled:opacity-40"
+            className="inline-flex h-8 w-8 items-center justify-center rounded border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-40"
           >
             <svg
               viewBox="0 0 16 16"
@@ -146,15 +180,20 @@ export function ReplayControlStrip({
               <path d="M3.5 8a4.5 4.5 0 1 0 1.25-3.12" strokeLinecap="round" />
               <path d="M3.5 3.25V6h2.75" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-          </button>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
-            onClick={onStepPrev}
+            onClick={() => {
+              playClick();
+              onStepPrev();
+            }}
             disabled={isLoading || currentStepIndex <= 0}
+            whileTap={{ scale: 0.97 }}
+            transition={SNAPPY_SPRING}
             aria-label="Previous replay step"
             title="Previous Step"
-            className="inline-flex h-8 w-8 items-center justify-center rounded border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px disabled:opacity-40"
+            className="inline-flex h-8 w-8 items-center justify-center rounded border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-40"
           >
             <svg
               viewBox="0 0 16 16"
@@ -167,14 +206,19 @@ export function ReplayControlStrip({
               <path d="M4 3.5v9" strokeLinecap="round" />
               <path d="M12 4L6.5 8L12 12V4Z" strokeLinejoin="round" />
             </svg>
-          </button>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
-            onClick={onTogglePlay}
+            onClick={() => {
+              playClick();
+              onTogglePlay();
+            }}
             disabled={isLoading || totalSteps === 0}
+            whileTap={{ scale: 0.97 }}
+            transition={SNAPPY_SPRING}
             aria-label={isPlaying ? "Pause replay" : "Play replay"}
-            className="inline-flex h-8 items-center gap-1.5 rounded border border-cyan-500/40 bg-cyan-500/15 px-3 font-mono text-[11px] font-semibold text-[#06B6D4] transition-colors hover:bg-cyan-500/25 active:translate-y-px disabled:opacity-40"
+            className="inline-flex h-8 items-center gap-1.5 rounded border border-cyan-500/40 bg-cyan-500/15 px-3 font-mono text-[11px] font-semibold text-[#06B6D4] transition-colors hover:bg-cyan-500/25 disabled:opacity-40"
           >
             {isPlaying ? (
               <>
@@ -204,15 +248,20 @@ export function ReplayControlStrip({
                   : "PLAY"}
               </>
             )}
-          </button>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
-            onClick={onStepNext}
+            onClick={() => {
+              playClick();
+              onStepNext();
+            }}
             disabled={isLoading || currentStepIndex >= totalSteps - 1}
+            whileTap={{ scale: 0.97 }}
+            transition={SNAPPY_SPRING}
             aria-label="Next replay step"
             title="Next Step"
-            className="inline-flex h-8 w-8 items-center justify-center rounded border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px disabled:opacity-40"
+            className="inline-flex h-8 w-8 items-center justify-center rounded border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-40"
           >
             <svg
               viewBox="0 0 16 16"
@@ -225,7 +274,7 @@ export function ReplayControlStrip({
               <path d="M12 3.5v9" strokeLinecap="round" />
               <path d="M4 4L9.5 8L4 12V4Z" strokeLinejoin="round" />
             </svg>
-          </button>
+          </motion.button>
 
           <div
             role="group"
@@ -239,14 +288,25 @@ export function ReplayControlStrip({
                 <button
                   key={ms}
                   type="button"
-                  onClick={() => onSetSpeed(ms)}
-                  className={`px-2 py-1.5 font-semibold transition-colors ${
+                  onClick={() => {
+                    playClick();
+                    onSetSpeed(ms);
+                  }}
+                  className={`relative px-2 py-1.5 font-semibold transition-colors ${
                     active
-                      ? "bg-[#18181B] text-[#F59E0B]"
+                      ? "text-[#F59E0B]"
                       : "text-[#71717A] hover:text-[#FAFAFA]"
                   }`}
                 >
-                  {label}
+                  {active && (
+                    <motion.span
+                      layoutId="replay-speed-pill"
+                      transition={SNAPPY_SPRING}
+                      className="absolute inset-0 bg-[#18181B]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{label}</span>
                 </button>
               );
             })}
@@ -256,13 +316,29 @@ export function ReplayControlStrip({
         {/* Right: Step Counter + Exit */}
         <div className="flex items-center gap-3">
           <span className="font-mono text-xs font-semibold tabular-nums text-[#FAFAFA]">
-            Step {displayStep} / {totalSteps}
+            Step{" "}
+            <AnimatedNumber
+              value={displayStep}
+              format={{ maximumFractionDigits: 0 }}
+              flashOnChange={false}
+            />{" "}
+            /{" "}
+            <AnimatedNumber
+              value={totalSteps}
+              format={{ maximumFractionDigits: 0 }}
+              flashOnChange={false}
+            />
           </span>
 
-          <button
+          <motion.button
             type="button"
-            onClick={onExit}
-            className="inline-flex items-center gap-1.5 rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#FAFAFA] transition-colors hover:border-zinc-500 hover:bg-zinc-800 active:translate-y-px"
+            onClick={() => {
+              playClick();
+              onExit();
+            }}
+            whileTap={{ scale: 0.97 }}
+            transition={SNAPPY_SPRING}
+            className="inline-flex items-center gap-1.5 rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#FAFAFA] transition-colors hover:border-zinc-500 hover:bg-zinc-800"
           >
             <svg
               viewBox="0 0 16 16"
@@ -275,15 +351,17 @@ export function ReplayControlStrip({
               <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
             </svg>
             Exit to Live
-          </button>
+          </motion.button>
         </div>
       </div>
 
       {/* Progress Bar */}
-      <div className="h-1 w-full bg-[#18181B]" aria-hidden="true">
-        <div
-          className="h-full bg-[#06B6D4] transition-all duration-300"
-          style={{ width: `${progressPct}%` }}
+      <div className="h-1 w-full overflow-hidden bg-[#18181B]" aria-hidden="true">
+        <motion.div
+          className="h-full w-full origin-left bg-[#06B6D4]"
+          initial={false}
+          animate={{ scaleX: progressPct / 100 }}
+          transition={TERMINAL_SPRING}
         />
       </div>
 

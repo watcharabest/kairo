@@ -1,6 +1,29 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useTerminalAudio } from "@/components/audio";
+import {
+  AnimatedNumber,
+  SNAPPY_SPRING,
+  STAGGER_CONTAINER,
+  STAGGER_ITEM,
+} from "@/components/motion";
+import {
+  ALL_WIRE_SEGMENTS,
+  CONDUIT_SEGMENTS,
+  INTAKE_SEGMENT,
+  STANDBY_HEARTBEAT_MS,
+  spawnWirePulse,
+  stepAndDrawWirePulses,
+  type WirePulseParticle,
+} from "@/components/warroom/wirePulses";
+import {
+  buildRealUnitBubbleText,
+  selectVisibleBubbleStations,
+  type BubbleTone,
+} from "@/components/warroom/speechBubbles";
+import { subscribeLiveTick } from "@/lib/liveTickBus";
 import type { BinanceTickerItem } from "@/hooks/useBinanceTicker";
 import type {
   AgentId,
@@ -22,6 +45,8 @@ interface PixelWarRoomProps {
   isReplayMode: boolean;
   activeEvent: AgentTelemetryEvent | null;
   scanningKey: string | null;
+  openPositionsCount?: number;
+  replayStepIndex?: number;
   onSelectAgent: (agent: AgentLiveStatus) => void;
   onDispatchPatrol: (market: Market) => void;
   onEnterReplay: (market: Market) => void;
@@ -111,33 +136,32 @@ const STATIONS: StationDef[] = [
   },
 ];
 
-// Conduit segments connecting the 6 stations in pipeline order
-const CONDUIT_SEGMENTS: Array<Array<[number, number]>> = [
-  [
-    [130, 58],
-    [196, 58],
-  ],
-  [
-    [284, 58],
-    [350, 58],
-  ],
-  [
-    [438, 58],
-    [460, 58],
-    [460, 111],
-    [20, 111],
-    [20, 164],
-    [42, 164],
-  ],
-  [
-    [130, 164],
-    [196, 164],
-  ],
-  [
-    [284, 164],
-    [350, 164],
-  ],
-];
+const STATION_IDLE_PHASES = [0, 11, 23, 37, 49, 61] as const;
+
+const BUBBLE_TONE_CLASSES: Record<BubbleTone, string> = {
+  positive: "border-emerald-500/60 text-[#10B981]",
+  negative: "border-rose-500/60 text-[#F43F5E]",
+  info: "border-sky-500/60 text-[#38BDF8]",
+  caution: "border-amber-500/60 text-[#F59E0B]",
+  neutral: "border-zinc-700 text-[#FAFAFA]",
+};
+
+function getBubbleAnchorClass(agentId: AgentId): string {
+  switch (agentId) {
+    case "scout":
+      return "top-[3%] left-[4%]";
+    case "gatekeeper":
+      return "top-[3%] left-1/2 -translate-x-1/2";
+    case "strategist":
+      return "top-[3%] right-[4%]";
+    case "gap_sentinel":
+      return "top-[52%] left-[4%]";
+    case "ml_oracle":
+      return "top-[52%] left-1/2 -translate-x-1/2";
+    case "catalyst":
+      return "top-[52%] right-[4%]";
+  }
+}
 
 // 10x12 pixel character matrices (2 animation frames)
 const SPRITE_FRAME_0 = [
@@ -489,13 +513,36 @@ export function PixelWarRoom({
   isReplayMode,
   activeEvent,
   scanningKey,
+  openPositionsCount = 0,
+  replayStepIndex = -1,
   onSelectAgent,
   onDispatchPatrol,
   onEnterReplay,
 }: PixelWarRoomProps) {
+  const { playClick, playAlert, playPulse } = useTerminalAudio();
+  const playPulseRef = useRef(playPulse);
+  playPulseRef.current = playPulse;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoveredId, setHoveredId] = useState<AgentId | null>(null);
   const [dispatchMenuOpen, setDispatchMenuOpen] = useState(false);
+  const [bubbleCycleTick, setBubbleCycleTick] = useState(0);
+  const [isDesktop, setIsDesktop] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(min-width: 640px)");
+    setIsDesktop(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setBubbleCycleTick((t) => t + 1);
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Refs to feed latest React props into 60fps loop without restarting RAF
   const propsRef = useRef({
@@ -569,6 +616,14 @@ export function PixelWarRoom({
 
     let rafId = 0;
     let tick = 0;
+    const pulsePool: WirePulseParticle[] = [];
+    let lastPulseAt = Date.now();
+
+    const unsubscribeTicks = subscribeLiveTick((ev) => {
+      lastPulseAt = Date.now();
+      spawnWirePulse(pulsePool, ev.direction, false);
+      playPulseRef.current();
+    });
 
     const render = () => {
       const p = propsRef.current;
@@ -607,7 +662,22 @@ export function PixelWarRoom({
       ctx.fillRect(LOGICAL_W - 16, LOGICAL_H - 7, 10, 1);
       ctx.fillRect(LOGICAL_W - 7, LOGICAL_H - 16, 1, 10);
 
-      // 2. Floor Conduits
+      // 2. Left Data Intake Node & Floor Conduits
+      ctx.fillStyle = "#164E63";
+      ctx.fillRect(3, 55, 6, 6);
+      ctx.fillStyle = "#38BDF8";
+      ctx.fillRect(5, 57, 2, 2);
+
+      ctx.strokeStyle = "#1F222B";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(INTAKE_SEGMENT[0][0], INTAKE_SEGMENT[0][1]);
+      ctx.lineTo(INTAKE_SEGMENT[1][0], INTAKE_SEGMENT[1][1]);
+      ctx.stroke();
+      ctx.strokeStyle = "#164E63";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
       const activeIdx = p.activeEvent
         ? STATIONS.findIndex((s) => s.id === p.activeEvent?.agent_id)
         : -1;
@@ -629,13 +699,19 @@ export function PixelWarRoom({
         ctx.strokeStyle = isIncomingActive ? "#F59E0B" : "#164E63";
         ctx.lineWidth = 1;
         ctx.stroke();
-
-        // Ambient flowing telemetry pulse along each conduit
-        const ambientT = ((tick * 0.008) + sIdx * 0.23) % 1;
-        const [px, py] = interpolatePolyline(seg, ambientT);
-        ctx.fillStyle = isIncomingActive ? "#FBBF24" : "#06B6D4";
-        ctx.fillRect(Math.round(px) - 1, Math.round(py) - 1, 3, 3);
       }
+
+      if (!reducedMotion && Date.now() - lastPulseAt >= STANDBY_HEARTBEAT_MS) {
+        lastPulseAt = Date.now();
+        spawnWirePulse(pulsePool, "flat", true);
+      }
+      stepAndDrawWirePulses(
+        ctx,
+        pulsePool,
+        ALL_WIRE_SEGMENTS,
+        interpolatePolyline,
+        reducedMotion
+      );
 
       // Replay / Active Event Data Packet travelling into active station
       const anim = animStateRef.current;
@@ -694,20 +770,33 @@ export function PixelWarRoom({
         drawWorkstationProp(ctx, st, tick + i * 7, state);
 
         // Pixel Agent Character sitting/working in front of console
+        const phase = STATION_IDLE_PHASES[i] ?? 0;
         const animSpeed = isFiring || p.scanningKey ? 10 : 28;
         const frameMatrix =
-          Math.floor((tick + i * 9) / animSpeed) % 2 === 0
+          Math.floor((tick + phase) / animSpeed) % 2 === 0
             ? SPRITE_FRAME_0
             : SPRITE_FRAME_1;
+        const idleBobY =
+          !isFiring && !p.scanningKey && !reducedMotion
+            ? Math.floor((tick + phase) / 36) % 2 === 0
+              ? 0
+              : 1
+            : 0;
 
         drawSprite(
           ctx,
           frameMatrix,
           st.x - 10,
-          st.y - 3,
+          st.y - 3 + idleBobY,
           { T: st.trim, V: st.visor, B: st.body },
           2
         );
+
+        // Crisp blinking console LED
+        if (!reducedMotion && Math.floor((tick + phase) / 24) % 2 === 0) {
+          ctx.fillStyle = st.visor;
+          ctx.fillRect(padX + padW - 6, padY + 3, 2, 2);
+        }
 
         // Crisp unit plate label below station
         ctx.font = "bold 7px monospace";
@@ -754,40 +843,6 @@ export function PixelWarRoom({
         anim.burstTicks -= 1;
       }
 
-      // 5. Pixel Speech Bubbles (Replay Verdict OR 24/7 Live Data Idle Chatter)
-      if (p.isReplayMode && p.activeEvent) {
-        const st = STATIONS.find((s) => s.id === p.activeEvent?.agent_id);
-        if (st) {
-          drawSpeechBubble(
-            ctx,
-            st.x,
-            st.y - 22,
-            buildEventBubbleText(p.activeEvent),
-            stateHex(p.activeEvent.state)
-          );
-        }
-      } else if (p.scanningKey) {
-        const scanIdx = Math.floor(tick / 45) % STATIONS.length;
-        const st = STATIONS[scanIdx];
-        drawSpeechBubble(
-          ctx,
-          st.x,
-          st.y - 22,
-          "SCANNING PATROL...",
-          "#06B6D4"
-        );
-      } else {
-        // Rotate 1 active live-data speech bubble every ~4 seconds so the room feels alive
-        const slot = Math.floor(tick / 240) % STATIONS.length;
-        const st = STATIONS[slot];
-        const bubbleText = buildIdleBubbleText(
-          st.id,
-          p.cryptoTickers,
-          p.macroRegime
-        );
-        drawSpeechBubble(ctx, st.x, st.y - 22, bubbleText, st.accent);
-      }
-
       tick += 1;
       if (!reducedMotion) {
         rafId = window.requestAnimationFrame(render);
@@ -797,6 +852,7 @@ export function PixelWarRoom({
     render();
 
     return () => {
+      unsubscribeTicks();
       if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, []);
@@ -830,6 +886,27 @@ export function PixelWarRoom({
   const reportingCount = agents.filter(
     (a) => a.state !== "IDLE" && a.state !== "ERROR"
   ).length;
+
+  const visibleBubbleIds = selectVisibleBubbleStations({
+    isDesktop,
+    cycleTick: bubbleCycleTick,
+    isReplayMode,
+    activeEvent,
+    hoveredId,
+    selectedAgentId,
+  });
+
+  const bubbleCtx = {
+    agents,
+    macroRegime,
+    latestRun,
+    cryptoTickers,
+    killSwitchActive,
+    openPositionsCount,
+    isReplayMode,
+    activeEvent,
+    replayStepIndex,
+  };
 
   return (
     <section
@@ -867,13 +944,24 @@ export function PixelWarRoom({
           <div className="flex items-center justify-between gap-3 rounded border border-[#27272A] bg-[#09090B] px-3 py-1.5 font-mono text-[11px] tabular-nums sm:justify-start">
             <span>
               <span className="text-[#71717A]">UNITS </span>
-              <strong className="text-[#FAFAFA]">{reportingCount}/6</strong>
+              <strong className="text-[#FAFAFA]">
+                <AnimatedNumber
+                  value={reportingCount}
+                  format={{ maximumFractionDigits: 0 }}
+                  flashOnChange={false}
+                />
+                /6
+              </strong>
             </span>
             <span className="h-3 w-px bg-[#27272A]" aria-hidden="true" />
             <span>
               <span className="text-[#71717A]">SIGNALS </span>
               <strong className="text-[#10B981]">
-                {latestRun?.picks_created ?? 0}
+                <AnimatedNumber
+                  value={latestRun?.picks_created ?? 0}
+                  format={{ maximumFractionDigits: 0 }}
+                  flashOnChange={false}
+                />
               </strong>
             </span>
             <span className="h-3 w-px bg-[#27272A]" aria-hidden="true" />
@@ -889,11 +977,13 @@ export function PixelWarRoom({
           <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
             {/* DISPATCH PATROL Split Control */}
             <div className="relative">
-              <button
+              <motion.button
                 type="button"
                 disabled={scanningKey !== null}
                 onClick={() => setDispatchMenuOpen((prev) => !prev)}
-                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md bg-zinc-100 px-3 py-2 font-mono text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-white active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px] sm:w-auto sm:py-1.5"
+                whileTap={{ scale: 0.97 }}
+                transition={SNAPPY_SPRING}
+                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md bg-zinc-100 px-3 py-2 font-mono text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px] sm:w-auto sm:py-1.5"
               >
                 <svg
                   viewBox="0 0 16 16"
@@ -908,7 +998,7 @@ export function PixelWarRoom({
                 <span className="truncate">
                   {scanningKey ? "PATROL RUNNING..." : "DISPATCH PATROL"}
                 </span>
-              </button>
+              </motion.button>
 
               {dispatchMenuOpen && scanningKey === null && (
                 <div className="absolute left-0 z-30 mt-1.5 w-48 overflow-hidden rounded-md border border-[#27272A] bg-[#111114] shadow-xl sm:right-0 sm:left-auto">
@@ -916,6 +1006,7 @@ export function PixelWarRoom({
                     type="button"
                     onClick={() => {
                       setDispatchMenuOpen(false);
+                      playAlert();
                       onDispatchPatrol("US");
                     }}
                     className="flex min-h-[40px] w-full items-center justify-between px-3 py-2 text-left font-mono text-[11px] text-[#FAFAFA] transition-colors hover:bg-[#18181B]"
@@ -927,6 +1018,7 @@ export function PixelWarRoom({
                     type="button"
                     onClick={() => {
                       setDispatchMenuOpen(false);
+                      playAlert();
                       onDispatchPatrol("CRYPTO");
                     }}
                     className="flex min-h-[40px] w-full items-center justify-between border-t border-[#27272A] px-3 py-2 text-left font-mono text-[11px] text-[#FAFAFA] transition-colors hover:bg-[#18181B]"
@@ -939,10 +1031,12 @@ export function PixelWarRoom({
             </div>
 
             {!isReplayMode && (
-              <button
+              <motion.button
                 type="button"
                 onClick={() => onEnterReplay("US")}
-                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 font-mono text-[11px] font-semibold text-[#22D3EE] transition-colors hover:border-cyan-400/60 hover:bg-cyan-500/20 active:translate-y-px sm:min-h-[32px] sm:w-auto sm:py-1.5"
+                whileTap={{ scale: 0.97 }}
+                transition={SNAPPY_SPRING}
+                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 font-mono text-[11px] font-semibold text-[#22D3EE] transition-colors hover:border-cyan-400/60 hover:bg-cyan-500/20 sm:min-h-[32px] sm:w-auto sm:py-1.5"
               >
                 <svg
                   viewBox="0 0 16 16"
@@ -960,14 +1054,14 @@ export function PixelWarRoom({
                   />
                 </svg>
                 <span className="truncate">PATROL REPLAY</span>
-              </button>
+              </motion.button>
             )}
           </div>
         </div>
       </div>
 
       {/* Procedural HTML5 Pixel-Art Canvas */}
-      <div className="relative bg-[#0B0C10] p-2 sm:p-3">
+      <div className="relative overflow-hidden bg-[#0B0C10] p-2 sm:p-3">
         <canvas
           ref={canvasRef}
           width={LOGICAL_W}
@@ -981,7 +1075,10 @@ export function PixelWarRoom({
             const st = getStationAtPointer(e.clientX, e.clientY);
             if (!st) return;
             const agent = agentMap.get(st.id);
-            if (agent) onSelectAgent(agent);
+            if (agent) {
+              playClick();
+              onSelectAgent(agent);
+            }
           }}
           style={{ imageRendering: "pixelated" }}
           className={`block aspect-[480/224] w-full rounded border border-[#1E2028] ${
@@ -989,6 +1086,25 @@ export function PixelWarRoom({
           }`}
           aria-label="Interactive 6-unit Pixel-Art War Room. Click any workstation to inspect Glass-Box formula and metrics."
         />
+
+        <AnimatePresence mode="popLayout">
+          {visibleBubbleIds.map((agentId) => {
+            const bubble = buildRealUnitBubbleText(agentId, bubbleCtx);
+            return (
+              <motion.div
+                key={`${agentId}-${bubble.text}`}
+                data-testid="warroom-speech-bubble"
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={SNAPPY_SPRING}
+                className={`pointer-events-none absolute z-10 rounded border bg-[#09090B]/90 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider whitespace-nowrap sm:text-[10px] ${getBubbleAnchorClass(agentId)} ${BUBBLE_TONE_CLASSES[bubble.tone]}`}
+              >
+                {bubble.text}
+              </motion.div>
+            );
+          })}
+        </AnimatePresence>
 
         <div className="pointer-events-none mt-1.5 flex items-center justify-between px-1 font-mono text-[10px] text-[#71717A]">
           <span>
@@ -1002,8 +1118,11 @@ export function PixelWarRoom({
       </div>
 
       {/* Compact 6-Unit Status Strip (1 row desktop, 2x3 mobile) */}
-      <div
+      <motion.div
         aria-label="Unit Status Strip"
+        variants={STAGGER_CONTAINER}
+        initial="hidden"
+        animate="visible"
         className="grid grid-cols-2 gap-px border-t border-[#27272A] bg-[#27272A] sm:grid-cols-3 lg:grid-cols-6"
       >
         {STATIONS.map((st) => {
@@ -1013,10 +1132,16 @@ export function PixelWarRoom({
           const isFiring = isReplayMode && activeEvent?.agent_id === st.id;
 
           return (
-            <button
+            <motion.button
               key={st.id}
               type="button"
-              onClick={() => onSelectAgent(agent)}
+              variants={STAGGER_ITEM}
+              whileTap={{ scale: 0.98 }}
+              transition={SNAPPY_SPRING}
+              onClick={() => {
+                playClick();
+                onSelectAgent(agent);
+              }}
               aria-pressed={isSelected}
               className={`flex min-h-[56px] min-w-0 flex-col justify-between gap-1.5 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#22D3EE] ${
                 isFiring
@@ -1049,10 +1174,10 @@ export function PixelWarRoom({
                   <span className="text-[#F43F5E]">R:{agent.reject_count}</span>
                 </span>
               </div>
-            </button>
+            </motion.button>
           );
         })}
-      </div>
+      </motion.div>
     </section>
   );
 }

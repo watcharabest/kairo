@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { motion } from "motion/react";
 import {
   AlertOctagon,
   Lock,
@@ -9,6 +10,12 @@ import {
   ShieldCheck,
   Unlock,
 } from "lucide-react";
+import {
+  AnimatedNumber,
+  SNAPPY_SPRING,
+  STAGGER_CONTAINER,
+  STAGGER_ITEM,
+} from "@/components/motion";
 import {
   getApiBaseUrl,
   getCronSecret,
@@ -219,17 +226,19 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          <button
+          <motion.button
             type="button"
             disabled={ledgerLoading}
             onClick={() => void loadLedger()}
-            className="inline-flex min-h-[40px] w-fit items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px disabled:opacity-50 sm:min-h-[34px] sm:py-1.5"
+            whileTap={{ scale: 0.97 }}
+            transition={SNAPPY_SPRING}
+            className="inline-flex min-h-[40px] w-fit items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-50 sm:min-h-[34px] sm:py-1.5"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${ledgerLoading ? "animate-spin" : ""}`}
             />
             SYNC LEDGER
-          </button>
+          </motion.button>
         </div>
 
         {/* Status Banner + Manual Toggle */}
@@ -270,11 +279,13 @@ export default function SettingsPage() {
             </div>
 
             {!confirmToggle ? (
-              <button
+              <motion.button
                 type="button"
                 disabled={!ledger || togglingKillSwitch}
                 onClick={() => setConfirmToggle(true)}
-                className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors active:translate-y-px disabled:opacity-50 ${
+                whileTap={{ scale: 0.97 }}
+                transition={SNAPPY_SPRING}
+                className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
                   killSwitchActive
                     ? "bg-zinc-100 text-zinc-950 hover:bg-white"
                     : "border border-rose-500/40 bg-rose-950/50 text-[#F43F5E] hover:bg-rose-950/80"
@@ -291,14 +302,16 @@ export default function SettingsPage() {
                     Engage Kill Switch
                   </>
                 )}
-              </button>
+              </motion.button>
             ) : (
               <div className="flex shrink-0 items-center gap-2">
-                <button
+                <motion.button
                   type="button"
                   disabled={togglingKillSwitch}
                   onClick={() => void handleKillSwitchConfirm()}
-                  className={`min-h-[40px] rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors active:translate-y-px disabled:opacity-50 ${
+                  whileTap={{ scale: 0.97 }}
+                  transition={SNAPPY_SPRING}
+                  className={`min-h-[40px] rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
                     killSwitchActive
                       ? "bg-[#10B981] text-zinc-950 hover:opacity-90"
                       : "bg-[#F43F5E] text-white hover:opacity-90"
@@ -309,15 +322,17 @@ export default function SettingsPage() {
                     : killSwitchActive
                       ? "Confirm Unlock"
                       : "Confirm Lock"}
-                </button>
-                <button
+                </motion.button>
+                <motion.button
                   type="button"
                   disabled={togglingKillSwitch}
                   onClick={() => setConfirmToggle(false)}
-                  className="min-h-[40px] rounded-lg border border-[#27272A] bg-[#18181B] px-3.5 py-2 text-xs text-[#A1A1AA] hover:text-[#FAFAFA] active:translate-y-px"
+                  whileTap={{ scale: 0.97 }}
+                  transition={SNAPPY_SPRING}
+                  className="min-h-[40px] rounded-lg border border-[#27272A] bg-[#18181B] px-3.5 py-2 text-xs text-[#A1A1AA] hover:text-[#FAFAFA]"
                 >
                   Cancel
-                </button>
+                </motion.button>
               </div>
             )}
           </div>
@@ -328,11 +343,27 @@ export default function SettingsPage() {
         </div>
 
         {/* 2x2 Portfolio Metrics Grid */}
-        <div className="grid grid-cols-2 gap-3 py-4 font-mono tabular-nums lg:grid-cols-4">
-          <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3">
+        <motion.div
+          variants={STAGGER_CONTAINER}
+          initial="hidden"
+          animate="visible"
+          className="grid grid-cols-2 gap-3 py-4 font-mono tabular-nums lg:grid-cols-4"
+        >
+          <motion.div
+            variants={STAGGER_ITEM}
+            className="rounded-lg border border-[#27272A] bg-[#18181B] p-3"
+          >
             <p className="font-sans text-[11px] text-[#71717A]">Paper Equity</p>
             <p className="mt-1 text-sm font-semibold text-[#FAFAFA]">
-              {metrics ? `$${formatUsd(metrics.current_equity)}` : "--"}
+              <AnimatedNumber
+                value={metrics?.current_equity ?? null}
+                prefix="$"
+                format={{
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                }}
+                flashOnChange
+              />
             </p>
             {metrics && (
               <p
@@ -342,13 +373,24 @@ export default function SettingsPage() {
                     : "text-[#F43F5E]"
                 }`}
               >
-                {metrics.realized_pnl >= 0 ? "+" : ""}
-                {formatUsd(metrics.realized_pnl)} PnL
+                <AnimatedNumber
+                  value={metrics.realized_pnl}
+                  format={{
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                    signDisplay: "exceptZero",
+                  }}
+                  suffix=" PnL"
+                  flashOnChange={false}
+                />
               </p>
             )}
-          </div>
+          </motion.div>
 
-          <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3">
+          <motion.div
+            variants={STAGGER_ITEM}
+            className="rounded-lg border border-[#27272A] bg-[#18181B] p-3"
+          >
             <p className="font-sans text-[11px] text-[#71717A]">Drawdown %</p>
             <p
               className={`mt-1 text-sm font-semibold ${
@@ -359,7 +401,15 @@ export default function SettingsPage() {
                   : "text-[#FAFAFA]"
               }`}
             >
-              {metrics ? `${(metrics.drawdown_pct * 100).toFixed(2)}%` : "--"}
+              <AnimatedNumber
+                value={metrics ? metrics.drawdown_pct * 100 : null}
+                format={{
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                }}
+                suffix="%"
+                flashOnChange
+              />
             </p>
             <p className="mt-0.5 text-[11px] text-[#71717A]">
               Limit{" "}
@@ -367,9 +417,12 @@ export default function SettingsPage() {
                 ? `${(riskState.max_drawdown_pct * 100).toFixed(1)}%`
                 : "5.0%"}
             </p>
-          </div>
+          </motion.div>
 
-          <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3">
+          <motion.div
+            variants={STAGGER_ITEM}
+            className="rounded-lg border border-[#27272A] bg-[#18181B] p-3"
+          >
             <p className="font-sans text-[11px] text-[#71717A]">Loss Streak</p>
             <p
               className={`mt-1 text-sm font-semibold ${
@@ -380,28 +433,54 @@ export default function SettingsPage() {
                   : "text-[#FAFAFA]"
               }`}
             >
-              {metrics ? `${metrics.consecutive_losses}` : "--"}
+              <AnimatedNumber
+                value={metrics?.consecutive_losses ?? null}
+                format={{ maximumFractionDigits: 0 }}
+                flashOnChange={false}
+              />
             </p>
             <p className="mt-0.5 text-[11px] text-[#71717A]">
               Limit {riskState ? riskState.max_consecutive_losses : 3} losses
             </p>
-          </div>
+          </motion.div>
 
-          <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3">
+          <motion.div
+            variants={STAGGER_ITEM}
+            className="rounded-lg border border-[#27272A] bg-[#18181B] p-3"
+          >
             <p className="font-sans text-[11px] text-[#71717A]">
               Open / Closed
             </p>
             <p className="mt-1 text-sm font-semibold text-[#FAFAFA]">
-              {metrics
-                ? `${metrics.open_positions_count} / ${metrics.total_closed_trades}`
-                : "--"}
+              {metrics ? (
+                <>
+                  <AnimatedNumber
+                    value={metrics.open_positions_count}
+                    format={{ maximumFractionDigits: 0 }}
+                    flashOnChange={false}
+                  />
+                  {" / "}
+                  <AnimatedNumber
+                    value={metrics.total_closed_trades}
+                    format={{ maximumFractionDigits: 0 }}
+                    flashOnChange={false}
+                  />
+                </>
+              ) : (
+                "--"
+              )}
             </p>
             <p className="mt-0.5 text-[11px] text-[#71717A]">
               Win rate{" "}
-              {metrics ? `${(metrics.win_rate * 100).toFixed(0)}%` : "--"}
+              <AnimatedNumber
+                value={metrics ? metrics.win_rate * 100 : null}
+                format={{ maximumFractionDigits: 0 }}
+                suffix="%"
+                flashOnChange={false}
+              />
             </p>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
 
         {/* Append-Only Paper Ledger Events */}
         <div className="py-4">
@@ -478,17 +557,19 @@ export default function SettingsPage() {
               GET {apiUrl}/health
             </p>
           </div>
-          <button
+          <motion.button
             type="button"
             disabled={checking}
             onClick={() => void checkHealth()}
-            className="inline-flex min-h-[40px] w-fit shrink-0 items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 active:translate-y-px disabled:opacity-50 sm:min-h-[34px] sm:py-1.5"
+            whileTap={{ scale: 0.97 }}
+            transition={SNAPPY_SPRING}
+            className="inline-flex min-h-[40px] w-fit shrink-0 items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 disabled:opacity-50 sm:min-h-[34px] sm:py-1.5"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`}
             />
             RE-CHECK
-          </button>
+          </motion.button>
         </div>
 
         <div className="grid grid-cols-2 gap-4 py-4 font-mono tabular-nums sm:grid-cols-3">
@@ -515,7 +596,12 @@ export default function SettingsPage() {
           <div>
             <p className="font-sans text-[11px] text-[#71717A]">Latency</p>
             <p className="mt-1 text-sm font-semibold text-[#FAFAFA]">
-              {latencyMs !== null ? `${latencyMs} ms` : "--"}
+              <AnimatedNumber
+                value={latencyMs}
+                format={{ maximumFractionDigits: 0 }}
+                suffix=" ms"
+                flashOnChange={false}
+              />
             </p>
           </div>
         </div>

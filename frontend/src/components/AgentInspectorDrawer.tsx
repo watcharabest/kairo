@@ -1,7 +1,18 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import {
+  AnimatePresence,
+  motion,
+  useDragControls,
+  type PanInfo,
+} from "motion/react";
 import { AgentEmblem } from "@/components/AgentIcons";
+import {
+  AnimatedNumber,
+  SNAPPY_SPRING,
+  TERMINAL_SPRING,
+} from "@/components/motion";
 import { ShapDriversChart } from "@/components/ShapDriversChart";
 import type {
   AgentLiveStatus,
@@ -112,6 +123,17 @@ export function AgentInspectorDrawer({
   stageNumber,
   onClose,
 }: AgentInspectorDrawerProps) {
+  const [isDesktop, setIsDesktop] = useState(false);
+  const dragControls = useDragControls();
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 640px)");
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
   useEffect(() => {
     if (!agent) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -121,11 +143,9 @@ export function AgentInspectorDrawer({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [agent, onClose]);
 
-  if (!agent) return null;
-
-  const rawMetrics = agent.last_metrics ?? {};
+  const rawMetrics = agent?.last_metrics ?? {};
   const shapContribs =
-    agent.agent_id === "ml_oracle"
+    agent?.agent_id === "ml_oracle"
       ? parseFeatureContributions(rawMetrics.feature_contributions)
       : [];
   const rawShapBase = rawMetrics.shap_base_value;
@@ -137,67 +157,119 @@ export function AgentInspectorDrawer({
     ([key]) => key !== "feature_contributions"
   );
 
+  function handleDragEnd(
+    _event: MouseEvent | TouchEvent | PointerEvent,
+    info: PanInfo
+  ) {
+    if (isDesktop) {
+      if (info.offset.x > 90 || info.velocity.x > 500) {
+        onClose();
+      }
+    } else if (info.offset.y > 90 || info.velocity.y > 500) {
+      onClose();
+    }
+  }
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${agent.name} Glass-Box Inspector`}
-    >
-      {/* Backdrop */}
-      <button
-        type="button"
-        aria-label="Close inspector"
-        onClick={onClose}
-        className="fixed inset-0 bg-black/70 backdrop-blur-[2px]"
-      />
-
-      {/* Slide-over Panel */}
-      <aside className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-[#27272A] bg-[#111114] shadow-2xl">
-        {/* Drawer Header */}
-        <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-[#27272A] bg-[#111114] px-4 py-4 sm:px-5">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-md border border-[#27272A] bg-[#09090B] text-[#06B6D4]">
-              <AgentEmblem agentId={agent.agent_id} className="h-5 w-5" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                {stageNumber !== null && (
-                  <span className="font-mono text-[10px] font-semibold text-[#71717A]">
-                    STAGE {String(stageNumber).padStart(2, "0")}
-                  </span>
-                )}
-                <span
-                  className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${stateBadgeTone(agent.state)}`}
-                >
-                  {agent.state}
-                </span>
-              </div>
-              <h2 className="mt-0.5 text-base font-semibold text-[#FAFAFA]">
-                {agent.name}
-              </h2>
-              <p className="text-xs text-[#A1A1AA]">{agent.role}</p>
-            </div>
-          </div>
-
-          <button
+    <AnimatePresence>
+      {agent && (
+        <motion.div
+          key="agent-inspector-dialog"
+          className="fixed inset-0 z-50 flex items-end justify-center sm:items-stretch sm:justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${agent.name} Glass-Box Inspector`}
+        >
+          {/* Backdrop */}
+          <motion.button
             type="button"
+            aria-label="Close inspector"
             onClick={onClose}
-            aria-label="Close Glass-Box Inspector"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px sm:h-8 sm:w-8"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 bg-black/70 backdrop-blur-[2px]"
+          />
+
+          {/* Slide-over / Bottom-sheet Panel */}
+          <motion.aside
+            drag={isDesktop ? "x" : "y"}
+            dragControls={dragControls}
+            dragListener={false}
+            dragConstraints={isDesktop ? { left: 0 } : { top: 0 }}
+            dragElastic={
+              isDesktop
+                ? { left: 0, right: 0.18 }
+                : { top: 0, bottom: 0.18 }
+            }
+            dragSnapToOrigin
+            onDragEnd={handleDragEnd}
+            initial={isDesktop ? { x: "100%" } : { y: "100%" }}
+            animate={isDesktop ? { x: 0 } : { y: 0 }}
+            exit={isDesktop ? { x: "100%" } : { y: "100%" }}
+            transition={TERMINAL_SPRING}
+            className="relative z-10 flex max-h-[88dvh] w-full flex-col rounded-t-xl border-t border-[#27272A] bg-[#111114] shadow-2xl sm:h-full sm:max-h-none sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-l"
           >
-            <svg
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              className="h-3.5 w-3.5"
+            {/* Mobile Drag Handle */}
+            <div
+              onPointerDown={(e) => dragControls.start(e)}
+              className="flex touch-none cursor-grab items-center justify-center pt-2.5 pb-1 active:cursor-grabbing sm:hidden"
               aria-hidden="true"
             >
-              <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
+              <span className="h-1 w-10 rounded-full bg-[#3F3F46]" />
+            </div>
+
+            {/* Drawer Header */}
+            <div
+              onPointerDown={(e) => dragControls.start(e)}
+              className="sticky top-0 z-10 flex touch-none cursor-grab items-start justify-between gap-4 border-b border-[#27272A] bg-[#111114] px-4 py-4 active:cursor-grabbing sm:px-5"
+            >
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-md border border-[#27272A] bg-[#09090B] text-[#06B6D4]">
+                  <AgentEmblem agentId={agent.agent_id} className="h-5 w-5" />
+                </span>
+                <div>
+                  <div className="flex items-center gap-2">
+                    {stageNumber !== null && (
+                      <span className="font-mono text-[10px] font-semibold text-[#71717A]">
+                        STAGE {String(stageNumber).padStart(2, "0")}
+                      </span>
+                    )}
+                    <span
+                      className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${stateBadgeTone(agent.state)}`}
+                    >
+                      {agent.state}
+                    </span>
+                  </div>
+                  <h2 className="mt-0.5 text-base font-semibold text-[#FAFAFA]">
+                    {agent.name}
+                  </h2>
+                  <p className="text-xs text-[#A1A1AA]">{agent.role}</p>
+                </div>
+              </div>
+
+              <motion.button
+                type="button"
+                onClick={onClose}
+                onPointerDown={(e) => e.stopPropagation()}
+                whileTap={{ scale: 0.95 }}
+                transition={SNAPPY_SPRING}
+                aria-label="Close Glass-Box Inspector"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] sm:h-8 sm:w-8"
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  className="h-3.5 w-3.5"
+                  aria-hidden="true"
+                >
+                  <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
+                </svg>
+              </motion.button>
+            </div>
 
         {/* Drawer Body */}
         <div className="flex-1 space-y-5 overflow-y-auto px-4 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-5">
@@ -310,31 +382,49 @@ export function AgentInspectorDrawer({
               <div className="py-2.5">
                 <span className="block text-[10px] text-[#71717A]">PASS</span>
                 <span className="mt-0.5 block text-sm font-semibold text-[#10B981]">
-                  {agent.pass_count}
+                  <AnimatedNumber
+                    value={agent.pass_count}
+                    format={{ maximumFractionDigits: 0 }}
+                    flashOnChange={false}
+                  />
                 </span>
               </div>
               <div className="py-2.5">
                 <span className="block text-[10px] text-[#71717A]">REJECT</span>
                 <span className="mt-0.5 block text-sm font-semibold text-[#F43F5E]">
-                  {agent.reject_count}
+                  <AnimatedNumber
+                    value={agent.reject_count}
+                    format={{ maximumFractionDigits: 0 }}
+                    flashOnChange={false}
+                  />
                 </span>
               </div>
               <div className="py-2.5">
                 <span className="block text-[10px] text-[#71717A]">ALERT</span>
                 <span className="mt-0.5 block text-sm font-semibold text-[#F59E0B]">
-                  {agent.alert_count}
+                  <AnimatedNumber
+                    value={agent.alert_count}
+                    format={{ maximumFractionDigits: 0 }}
+                    flashOnChange={false}
+                  />
                 </span>
               </div>
               <div className="py-2.5">
                 <span className="block text-[10px] text-[#71717A]">ERROR</span>
                 <span className="mt-0.5 block text-sm font-semibold text-[#A1A1AA]">
-                  {agent.error_count}
+                  <AnimatedNumber
+                    value={agent.error_count}
+                    format={{ maximumFractionDigits: 0 }}
+                    flashOnChange={false}
+                  />
                 </span>
               </div>
             </div>
           </div>
         </div>
-      </aside>
-    </div>
+          </motion.aside>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

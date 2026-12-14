@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans_Thai, JetBrains_Mono } from "next/font/google";
 import { AppShell } from "@/components/AppShell";
+import { TerminalAudioProvider } from "@/components/audio";
+import { MotionProvider } from "@/components/motion";
 import "./globals.css";
 
 const sansThai = IBM_Plex_Sans_Thai({
@@ -48,7 +50,11 @@ export default function RootLayout({
       style={{ colorScheme: "dark" }}
     >
       <body className="bg-terminal-canvas min-h-screen text-[#FAFAFA] antialiased selection:bg-zinc-700 selection:text-white">
-        <AppShell>{children}</AppShell>
+        <MotionProvider>
+          <TerminalAudioProvider>
+            <AppShell>{children}</AppShell>
+          </TerminalAudioProvider>
+        </MotionProvider>
       </body>
     </html>
   );

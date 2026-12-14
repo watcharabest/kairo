@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentInspectorDrawer } from "@/components/AgentInspectorDrawer";
 import { CommandBar } from "@/components/CommandBar";
 import { LiveMarketTape } from "@/components/LiveMarketTape";
 import { PixelWarRoom } from "@/components/PixelWarRoom";
+import { ProximityRadarPanel } from "@/components/ProximityRadarPanel";
 import {
   RawTerminalAccordion,
   type RealtimeStatus,
@@ -14,6 +15,7 @@ import { useBinanceTicker } from "@/hooks/useBinanceTicker";
 import { useLiveTelemetry } from "@/hooks/useLiveTelemetry";
 import { usePatrolReplay } from "@/hooks/usePatrolReplay";
 import { copyTextToClipboard, formatMonitorBriefForKen } from "@/lib/kenBrief";
+import { deriveProximityFromSignals } from "@/lib/proximityRadar";
 import { getSupabaseClient } from "@/lib/supabase";
 import type {
   AgentId,
@@ -22,6 +24,7 @@ import type {
   BotRun,
   Market,
   ScanResponse,
+  TradePick,
 } from "@/lib/types";
 
 const STAGE_INDEX: Record<AgentId, number> = {
@@ -50,6 +53,7 @@ export default function MonitorPage() {
   const [logs, setLogs] = useState<BotLog[]>([]);
   const [latestRun, setLatestRun] = useState<BotRun | null>(null);
   const [activePicksCount, setActivePicksCount] = useState<number>(0);
+  const [activePicks, setActivePicks] = useState<Partial<TradePick>[]>([]);
   const [rtStatus, setRtStatus] = useState<RealtimeStatus>("connecting");
   const [scanningKey, setScanningKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -100,8 +104,13 @@ export default function MonitorPage() {
         .limit(60),
       supabase
         .from("kairo_trade_picks")
-        .select("id", { count: "exact", head: true })
-        .in("status", ["pending", "approved"]),
+        .select(
+          "id, symbol, market, strategy_name, entry_low, entry_high, stop_loss, target_price, current_price, last_watched_price, live_price_at_check, status, created_at, last_watched_at",
+          { count: "exact" }
+        )
+        .in("status", ["pending", "approved"])
+        .order("created_at", { ascending: false })
+        .limit(20),
     ]);
 
     if (runsRes.data && runsRes.data.length > 0) {
@@ -109,6 +118,9 @@ export default function MonitorPage() {
     }
     if (logsRes.data) {
       setLogs((logsRes.data as BotLog[]).slice().reverse());
+    }
+    if (picksRes.data) {
+      setActivePicks(picksRes.data as Partial<TradePick>[]);
     }
     if (typeof picksRes.count === "number") {
       setActivePicksCount(picksRes.count);
@@ -239,6 +251,35 @@ export default function MonitorPage() {
     ? replay.replayLatestRun
     : telemetry?.latest_run;
 
+  const radarItems = useMemo(() => {
+    const livePricesBySymbol: Record<string, number> = {};
+    for (const [sym, ticker] of Object.entries(cryptoTickers)) {
+      if (typeof ticker?.price === "number" && Number.isFinite(ticker.price)) {
+        livePricesBySymbol[sym.toUpperCase()] = ticker.price;
+      }
+    }
+    for (const quote of telemetry?.quote_snapshot ?? []) {
+      if (
+        quote?.symbol &&
+        typeof quote.price === "number" &&
+        Number.isFinite(quote.price)
+      ) {
+        livePricesBySymbol[quote.symbol.toUpperCase()] = quote.price;
+      }
+    }
+    return deriveProximityFromSignals({
+      picks: activePicks,
+      livePricesBySymbol,
+      macroRegime: telemetry?.macro_regime,
+      limit: 5,
+    });
+  }, [
+    activePicks,
+    cryptoTickers,
+    telemetry?.quote_snapshot,
+    telemetry?.macro_regime,
+  ]);
+
   const selectedAgent: AgentLiveStatus | null =
     selectedAgentId !== null
       ? displayedAgents.find((a) => a.agent_id === selectedAgentId) ?? null
@@ -309,8 +350,10 @@ export default function MonitorPage() {
         macroRegime={telemetry?.macro_regime}
         cryptoTickers={cryptoTickers}
         killSwitchActive={telemetry?.paper_ledger?.kill_switch_active ?? false}
+        openPositionsCount={telemetry?.paper_ledger?.open_positions_count ?? 0}
         selectedAgentId={selectedAgentId}
         isReplayMode={replay.isReplayActive}
+        replayStepIndex={replay.currentStepIndex}
         activeEvent={replay.activeEvent}
         scanningKey={scanningKey}
         onSelectAgent={(agent) => setSelectedAgentId(agent.agent_id)}
@@ -327,6 +370,9 @@ export default function MonitorPage() {
           {error}
         </div>
       )}
+
+      {/* 4.5. Proximity Radar (Top 5 Closest Setups / Phase 9B Standby Slot) */}
+      <ProximityRadarPanel items={radarItems} />
 
       {/* 5. Collapsible Raw System Stream (Collapsed by Default) */}
       <RawTerminalAccordion

@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Activity, Layers, SlidersHorizontal } from "lucide-react";
+import { motion } from "motion/react";
+import { SNAPPY_SPRING, TactileButton } from "@/components/motion";
+import { useTerminalAudio } from "@/components/audio";
 import { getSupabaseClient } from "@/lib/supabase";
 
 type RealtimeBadgeState = "connected" | "connecting" | "unconfigured";
@@ -17,6 +20,7 @@ const NAV_ITEMS = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [rtState, setRtState] = useState<RealtimeBadgeState>("connecting");
+  const { enabled: audioEnabled, toggle: toggleAudio } = useTerminalAudio();
 
   useEffect(() => {
     const supabase = getSupabaseClient();
@@ -53,9 +57,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-7">
             <Link href="/monitor" className="flex min-w-0 items-center gap-2.5">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#27272A] bg-[#111114] font-mono text-xs font-semibold text-[#FAFAFA]">
+              <motion.span
+                whileTap={{ scale: 0.96 }}
+                transition={SNAPPY_SPRING}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#27272A] bg-[#111114] font-mono text-xs font-semibold text-[#FAFAFA]"
+              >
                 K
-              </span>
+              </motion.span>
               <div className="min-w-0 leading-tight">
                 <div className="flex items-center gap-1.5">
                   <span className="font-mono text-sm font-semibold tracking-[0.16em] text-[#FAFAFA]">
@@ -81,22 +89,84 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
+                    aria-current={active ? "page" : undefined}
+                    className={`relative inline-flex items-center rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
                       active
-                        ? "bg-[#18181B] text-[#FAFAFA]"
+                        ? "text-[#FAFAFA]"
                         : "text-[#A1A1AA] hover:bg-[#111114] hover:text-[#FAFAFA]"
                     }`}
                   >
-                    {item.label}
+                    {active && (
+                      <motion.span
+                        layoutId="nav-active-pill-desktop"
+                        transition={SNAPPY_SPRING}
+                        className="absolute inset-0 rounded-md bg-[#18181B]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <motion.span
+                      whileTap={{ scale: 0.97 }}
+                      transition={SNAPPY_SPRING}
+                      className="relative z-10 inline-flex items-center"
+                    >
+                      {item.label}
+                    </motion.span>
                   </Link>
                 );
               })}
             </nav>
           </div>
 
-          <div className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#27272A] bg-[#111114] px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-[#A1A1AA]">
-            <span className={`h-1.5 w-1.5 rounded-full ${badgeMeta.dot}`} />
-            <span>{badgeMeta.text}</span>
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <TactileButton
+              aria-label="Toggle terminal audio"
+              aria-pressed={audioEnabled}
+              onClick={toggleAudio}
+              title={audioEnabled ? "Mute terminal audio" : "Enable terminal audio"}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors sm:px-2.5 ${
+                audioEnabled
+                  ? "border-emerald-500/40 bg-emerald-500/10 text-[#10B981]"
+                  : "border-[#27272A] bg-[#111114] text-[#71717A] hover:border-zinc-600 hover:text-[#FAFAFA]"
+              }`}
+            >
+              {audioEnabled ? (
+                <svg
+                  className="h-3.5 w-3.5 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                </svg>
+              ) : (
+                <svg
+                  className="h-3.5 w-3.5 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <line x1="23" y1="9" x2="17" y2="15" />
+                  <line x1="17" y1="9" x2="23" y2="15" />
+                </svg>
+              )}
+              <span className="hidden sm:inline">SFX</span>
+            </TactileButton>
+
+            <div className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#27272A] bg-[#111114] px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-[#A1A1AA]">
+              <span className={`h-1.5 w-1.5 rounded-full ${badgeMeta.dot}`} />
+              <span>{badgeMeta.text}</span>
+            </div>
           </div>
         </div>
       </header>
@@ -116,14 +186,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex min-h-[52px] flex-col items-center justify-center gap-1 border-t-2 py-2 text-[10px] font-medium transition-colors duration-150 ${
+              aria-current={active ? "page" : undefined}
+              className={`relative flex min-h-[52px] flex-col items-center justify-center gap-1 py-2 text-[10px] font-medium transition-colors duration-150 ${
                 active
-                  ? "border-[#22D3EE] text-[#FAFAFA]"
-                  : "border-transparent text-[#71717A] hover:text-[#A1A1AA]"
+                  ? "text-[#FAFAFA]"
+                  : "text-[#71717A] hover:text-[#A1A1AA]"
               }`}
             >
-              <Icon className="h-4 w-4" strokeWidth={1.75} />
-              <span>{item.label}</span>
+              {active && (
+                <motion.span
+                  layoutId="nav-active-indicator-mobile"
+                  transition={SNAPPY_SPRING}
+                  className="absolute inset-x-0 top-0 h-0.5 bg-[#22D3EE]"
+                  aria-hidden="true"
+                />
+              )}
+              <motion.span
+                whileTap={{ scale: 0.96 }}
+                transition={SNAPPY_SPRING}
+                className="relative z-10 flex flex-col items-center justify-center gap-1"
+              >
+                <Icon className="h-4 w-4" strokeWidth={1.75} />
+                <span>{item.label}</span>
+              </motion.span>
             </Link>
           );
         })}

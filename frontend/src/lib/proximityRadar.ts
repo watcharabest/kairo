@@ -1,0 +1,156 @@
+import type { MacroRegimeTelemetry, Market, TradePick } from "@/lib/types";
+
+export type ProximityStrategy =
+  | "EMA_PULLBACK"
+  | "VOLATILITY_SQUEEZE"
+  | "UNKNOWN";
+
+export type ProximityStatus = "AT_ZONE" | "APPROACHING" | "WATCHING";
+
+export interface ProximityRadarItem {
+  symbol: string;
+  market: Market;
+  strategy: ProximityStrategy;
+  currentPrice: number;
+  entryZoneLow: number;
+  entryZoneHigh: number;
+  triggerPrice: number;
+  distancePct: number;
+  proximityScore: number;
+  regimeAligned: boolean;
+  status: ProximityStatus;
+  updatedAt: string | null;
+}
+
+export function rankProximityRadarItems(
+  items: ProximityRadarItem[],
+  limit = 5
+): ProximityRadarItem[] {
+  const valid = items
+    .filter(
+      (item) =>
+        Number.isFinite(item.currentPrice) &&
+        Number.isFinite(item.entryZoneLow) &&
+        Number.isFinite(item.entryZoneHigh) &&
+        Number.isFinite(item.triggerPrice) &&
+        Number.isFinite(item.distancePct)
+    )
+    .map((item) => ({
+      ...item,
+      proximityScore: Math.max(
+        0,
+        Math.min(100, Math.round(item.proximityScore))
+      ),
+    }));
+
+  valid.sort((a, b) => {
+    const diff = Math.abs(a.distancePct) - Math.abs(b.distancePct);
+    if (diff !== 0) return diff;
+    return b.proximityScore - a.proximityScore;
+  });
+
+  return valid.slice(0, Math.max(0, limit));
+}
+
+function mapStrategyName(strategyName: string | undefined): ProximityStrategy {
+  const lower = (strategyName ?? "").toLowerCase();
+  if (lower.includes("squeeze")) return "VOLATILITY_SQUEEZE";
+  if (lower.includes("ema") || lower.includes("pullback")) {
+    return "EMA_PULLBACK";
+  }
+  return "UNKNOWN";
+}
+
+function resolveCurrentPrice(
+  pick: Partial<TradePick>,
+  livePricesBySymbol?: Record<string, number | null | undefined>
+): number | null {
+  const sym = (pick.symbol ?? "").toUpperCase();
+  const candidates = [
+    sym && livePricesBySymbol ? livePricesBySymbol[sym] : undefined,
+    pick.current_price,
+    pick.last_watched_price,
+    pick.live_price_at_check,
+  ];
+  for (const val of candidates) {
+    const num = typeof val === "number" ? val : Number(val);
+    if (Number.isFinite(num) && num > 0) {
+      return num;
+    }
+  }
+  return null;
+}
+
+export function deriveProximityFromSignals(params: {
+  picks: ReadonlyArray<Partial<TradePick>>;
+  livePricesBySymbol?: Record<string, number | null | undefined>;
+  macroRegime?: MacroRegimeTelemetry | null;
+  limit?: number;
+}): ProximityRadarItem[] {
+  const mapped: ProximityRadarItem[] = [];
+
+  for (const pick of params.picks) {
+    if (pick.status !== "pending" && pick.status !== "approved") continue;
+    const symbol = (pick.symbol ?? "").trim().toUpperCase();
+    if (!symbol) continue;
+
+    const market: Market = pick.market === "CRYPTO" ? "CRYPTO" : "US";
+    const entryLow = Number(pick.entry_low);
+    const entryHigh = Number(pick.entry_high);
+    if (
+      !Number.isFinite(entryLow) ||
+      !Number.isFinite(entryHigh) ||
+      entryLow <= 0 ||
+      entryHigh < entryLow
+    ) {
+      continue;
+    }
+
+    const currentPrice = resolveCurrentPrice(pick, params.livePricesBySymbol);
+    if (currentPrice === null) continue;
+
+    let distancePct = 0;
+    if (currentPrice > entryHigh) {
+      distancePct = ((currentPrice - entryHigh) / entryHigh) * 100;
+    } else if (currentPrice < entryLow) {
+      distancePct = ((currentPrice - entryLow) / entryLow) * 100;
+    }
+
+    const triggerPrice = currentPrice < entryLow ? entryLow : entryHigh;
+    const absDist = Math.abs(distancePct);
+    const proximityScore = Math.max(
+      0,
+      Math.min(100, Math.round(100 - absDist * 12.5))
+    );
+    const status: ProximityStatus =
+      absDist <= 1.0
+        ? "AT_ZONE"
+        : absDist <= 3.5
+          ? "APPROACHING"
+          : "WATCHING";
+
+    const regimeEntry =
+      market === "CRYPTO"
+        ? params.macroRegime?.crypto
+        : params.macroRegime?.us;
+    const regimeAligned =
+      regimeEntry != null ? Boolean(regimeEntry.allow_longs) : true;
+
+    mapped.push({
+      symbol,
+      market,
+      strategy: mapStrategyName(pick.strategy_name),
+      currentPrice,
+      entryZoneLow: entryLow,
+      entryZoneHigh: entryHigh,
+      triggerPrice,
+      distancePct,
+      proximityScore,
+      regimeAligned,
+      status,
+      updatedAt: pick.last_watched_at ?? pick.created_at ?? null,
+    });
+  }
+
+  return rankProximityRadarItems(mapped, params.limit ?? 5);
+}

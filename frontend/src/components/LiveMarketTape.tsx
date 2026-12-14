@@ -1,5 +1,14 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import { AnimatedNumber } from "@/components/motion";
+import { Sparkline } from "@/components/Sparkline";
+import { emitLiveTick, type LiveTickDirection } from "@/lib/liveTickBus";
+import {
+  deriveUsSparklinePoints,
+  fetchAllCryptoSparklines,
+  withLiveSparklineTip,
+} from "@/lib/sparklineData";
 import type {
   BinanceConnectionState,
   BinanceTickerItem,
@@ -12,35 +21,77 @@ interface LiveMarketTapeProps {
   usQuotes: QuoteSnapshotItem[];
 }
 
-function formatCryptoPrice(symbol: string, price: number | null): string {
-  if (price === null) return "--";
-  if (symbol === "BTC" || price >= 1000) {
-    return price.toLocaleString("en-US", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-  }
-  return price.toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
-
-function formatUsPrice(price: number | null): string {
-  if (price === null) return "--";
-  return price.toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
-
 const DEFAULT_US_SYMBOLS = ["SPY", "NVDA", "AAPL", "MSFT"] as const;
+const SPARKLINE_CRYPTO_SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"] as const;
 
 export function LiveMarketTape({
   cryptoTickers,
   wsState,
   usQuotes,
 }: LiveMarketTapeProps) {
+  const prevCryptoPricesRef = useRef<Map<string, number>>(new Map());
+  const prevUsPricesRef = useRef<Map<string, number>>(new Map());
+  const [sparklines, setSparklines] = useState<Record<string, number[]>>({});
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchAllCryptoSparklines(SPARKLINE_CRYPTO_SYMBOLS, controller.signal).then(
+      (data) => {
+        if (!controller.signal.aborted) {
+          setSparklines(data);
+        }
+      },
+    );
+    return () => {
+      controller.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const prevMap = prevCryptoPricesRef.current;
+    for (const item of cryptoTickers) {
+      if (typeof item.price !== "number" || !Number.isFinite(item.price)) continue;
+      const prev = prevMap.get(item.symbol);
+      if (prev === undefined || prev !== item.price) {
+        const direction: LiveTickDirection =
+          prev === undefined
+            ? item.direction
+            : item.price > prev
+              ? "up"
+              : "down";
+        prevMap.set(item.symbol, item.price);
+        emitLiveTick({
+          symbol: item.symbol,
+          market: "CRYPTO",
+          direction,
+          price: item.price,
+          ts: item.updatedAt ?? Date.now(),
+        });
+      }
+    }
+  }, [cryptoTickers]);
+
+  useEffect(() => {
+    const prevMap = prevUsPricesRef.current;
+    const now = Date.now();
+    for (const quote of usQuotes) {
+      if (typeof quote.price !== "number" || !Number.isFinite(quote.price)) continue;
+      const prev = prevMap.get(quote.symbol);
+      if (prev === undefined || prev !== quote.price) {
+        const direction: LiveTickDirection =
+          prev === undefined ? "flat" : quote.price > prev ? "up" : "down";
+        prevMap.set(quote.symbol, quote.price);
+        emitLiveTick({
+          symbol: quote.symbol,
+          market: "US",
+          direction,
+          price: quote.price,
+          ts: now,
+        });
+      }
+    }
+  }, [usQuotes]);
+
   const wsBadge =
     wsState === "live"
       ? {
@@ -97,12 +148,6 @@ export function LiveMarketTape({
 
           <div className="flex flex-1 flex-wrap items-center gap-x-4 gap-y-1.5">
             {cryptoTickers.map((item) => {
-              const flashClass =
-                item.direction === "up"
-                  ? "kairo-tick-up"
-                  : item.direction === "down"
-                    ? "kairo-tick-down"
-                    : "";
               const pctColor =
                 item.changePct === null
                   ? "text-[#71717A]"
@@ -113,22 +158,47 @@ export function LiveMarketTape({
               return (
                 <div
                   key={item.streamSymbol}
-                  className="flex items-baseline gap-1.5 font-mono text-xs tabular-nums"
+                  className="flex items-center gap-1.5 font-mono text-xs tabular-nums"
                 >
                   <span className="text-[11px] font-semibold text-[#A1A1AA]">
                     {item.symbol}
                   </span>
-                  <span
-                    key={`${item.streamSymbol}-${item.tickSeq}`}
-                    className={`rounded px-1 py-0.5 font-semibold text-[#FAFAFA] ${flashClass}`}
-                  >
-                    ${formatCryptoPrice(item.symbol, item.price)}
-                  </span>
-                  <span className={`text-[11px] ${pctColor}`}>
-                    {item.changePct === null
-                      ? "--"
-                      : `${item.changePct >= 0 ? "+" : ""}${item.changePct.toFixed(2)}%`}
-                  </span>
+                  <AnimatedNumber
+                    value={item.price}
+                    prefix="$"
+                    format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                    flashOnChange
+                    className="px-1 py-0.5 font-semibold text-[#FAFAFA]"
+                  />
+                  <AnimatedNumber
+                    value={item.changePct}
+                    suffix="%"
+                    format={{
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                      signDisplay: "exceptZero",
+                    }}
+                    flashOnChange
+                    className={`text-[11px] ${pctColor}`}
+                  />
+                  <Sparkline
+                    points={withLiveSparklineTip(
+                      sparklines[item.streamSymbol] ?? [],
+                      item.price,
+                    )}
+                    trend={
+                      item.changePct === null
+                        ? "flat"
+                        : item.changePct > 0
+                          ? "up"
+                          : item.changePct < 0
+                            ? "down"
+                            : "flat"
+                    }
+                    width={48}
+                    height={16}
+                    ariaLabel={`${item.symbol} 24h sparkline`}
+                  />
                 </div>
               );
             })}
@@ -146,14 +216,25 @@ export function LiveMarketTape({
             {displayUsQuotes.map((quote) => (
               <div
                 key={quote.symbol}
-                className="flex items-baseline gap-1.5 font-mono text-xs tabular-nums"
+                className="flex items-center gap-1.5 font-mono text-xs tabular-nums"
               >
                 <span className="text-[11px] font-semibold text-[#A1A1AA]">
                   {quote.symbol}
                 </span>
-                <span className="font-semibold text-[#FAFAFA]">
-                  {quote.price !== null ? `$${formatUsPrice(quote.price)}` : "--"}
-                </span>
+                <AnimatedNumber
+                  value={quote.price}
+                  prefix="$"
+                  format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                  flashOnChange
+                  className="font-semibold text-[#FAFAFA]"
+                />
+                <Sparkline
+                  points={deriveUsSparklinePoints(quote)}
+                  trend="flat"
+                  width={36}
+                  height={16}
+                  ariaLabel={`${quote.symbol} snapshot baseline`}
+                />
               </div>
             ))}
           </div>

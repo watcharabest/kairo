@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
 import {
   AlertTriangle,
   Check,
@@ -10,6 +11,12 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import {
+  AnimatedNumber,
+  SNAPPY_SPRING,
+  STAGGER_CONTAINER,
+  STAGGER_ITEM,
+} from "@/components/motion";
 import { PickCandleChart } from "@/components/PickCandleChart";
 import { ShapDriversChart } from "@/components/ShapDriversChart";
 import { copyTextToClipboard, formatPickBriefForKen } from "@/lib/kenBrief";
@@ -30,6 +37,18 @@ import type {
 type MarketFilter = "ALL" | Market;
 type StatusFilter = "pending" | "approved" | "all";
 
+function priceFormat(val: number | null | undefined): {
+  minimumFractionDigits: number;
+  maximumFractionDigits: number;
+} {
+  const num = val !== null && val !== undefined ? Number(val) : Number.NaN;
+  const decimals = Number.isFinite(num) && Math.abs(num) < 10 ? 4 : 2;
+  return {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  };
+}
+
 function formatPrice(val: number | null | undefined): string {
   if (val === null || val === undefined) return "--";
   const num = Number(val);
@@ -47,14 +66,6 @@ function formatGapPct(val: number | null | undefined): string {
   if (!Number.isFinite(num)) return "--";
   const sign = num > 0 ? "+" : "";
   return `${sign}${num.toFixed(2)}%`;
-}
-
-function formatDistancePct(val: number | null | undefined): string {
-  if (val === null || val === undefined) return "";
-  const num = Number(val);
-  if (!Number.isFinite(num)) return "";
-  const sign = num > 0 ? "+" : "";
-  return `${sign}${num.toFixed(1)}%`;
 }
 
 function formatShortTimestamp(iso: string | null | undefined): string {
@@ -92,10 +103,8 @@ function statusPillMeta(status: PickStatus): { label: string; dot: string } {
 }
 
 function liveStatusBadgeMeta(
-  status: LivePickStatus | null | undefined,
-  distancePct: number | null | undefined
+  status: LivePickStatus | null | undefined
 ): { label: string; className: string; dotClass: string; priceClass: string } {
-  const dist = formatDistancePct(distancePct);
   switch (status) {
     case "IN_ZONE":
       return {
@@ -107,14 +116,14 @@ function liveStatusBadgeMeta(
       };
     case "ABOVE_ZONE":
       return {
-        label: dist ? `${dist} ABOVE ZONE` : "ABOVE ZONE",
+        label: "ABOVE ZONE",
         className: "border-cyan-500/35 bg-cyan-950/35 text-[#06B6D4]",
         dotClass: "bg-[#06B6D4]",
         priceClass: "text-[#06B6D4]",
       };
     case "BELOW_ZONE":
       return {
-        label: dist ? `${dist} BELOW ZONE` : "BELOW ZONE",
+        label: "BELOW ZONE",
         className: "border-amber-500/35 bg-amber-950/35 text-[#F59E0B]",
         dotClass: "bg-[#F59E0B]",
         priceClass: "text-[#F59E0B]",
@@ -549,18 +558,20 @@ export default function PicksPage() {
               LIVE SYNC {formatShortTimestamp(lastPriceSyncAt)}
             </span>
           )}
-          <button
+          <motion.button
             type="button"
             disabled={isRefreshingPrices}
             onClick={() => {
               void loadPicks();
               void loadMacroRegime();
             }}
-            className="inline-flex min-h-[40px] w-fit items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A]/70 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[34px] sm:py-1.5"
+            whileTap={{ scale: 0.97 }}
+            transition={SNAPPY_SPRING}
+            className="inline-flex min-h-[40px] w-fit items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A]/70 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[34px] sm:py-1.5"
           >
             <RefreshSvgIcon spinning={isRefreshingPrices} />
             {isRefreshingPrices ? "REFRESHING..." : "REFRESH LIVE PRICES"}
-          </button>
+          </motion.button>
         </div>
       </div>
 
@@ -572,13 +583,21 @@ export default function PicksPage() {
                 key={m}
                 type="button"
                 onClick={() => setMarketFilter(m)}
-                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                className={`relative rounded-md px-3 py-1 text-xs font-medium transition-colors ${
                   marketFilter === m
-                    ? "bg-zinc-100 text-zinc-950"
+                    ? "text-zinc-950"
                     : "text-[#A1A1AA] hover:text-[#FAFAFA]"
                 }`}
               >
-                {m}
+                {marketFilter === m && (
+                  <motion.span
+                    layoutId="picks-market-filter-pill"
+                    transition={SNAPPY_SPRING}
+                    className="absolute inset-0 rounded-md bg-zinc-100"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{m}</span>
               </button>
             ))}
           </div>
@@ -601,13 +620,21 @@ export default function PicksPage() {
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`rounded-md px-3 py-1 text-xs font-medium capitalize transition-colors ${
+              className={`relative rounded-md px-3 py-1 text-xs font-medium capitalize transition-colors ${
                 statusFilter === st
-                  ? "bg-[#18181B] text-[#FAFAFA]"
+                  ? "text-[#FAFAFA]"
                   : "text-[#71717A] hover:text-[#A1A1AA]"
               }`}
             >
-              {st}
+              {statusFilter === st && (
+                <motion.span
+                  layoutId="picks-status-filter-pill"
+                  transition={SNAPPY_SPRING}
+                  className="absolute inset-0 rounded-md bg-[#18181B]"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="relative z-10">{st}</span>
             </button>
           ))}
         </div>
@@ -647,21 +674,29 @@ export default function PicksPage() {
           {(marketFilter !== "ALL" ||
             statusFilter !== "all" ||
             symbolFilter !== null) && (
-            <button
+            <motion.button
               type="button"
               onClick={() => {
                 setMarketFilter("ALL");
                 setStatusFilter("all");
                 setSymbolFilter(null);
               }}
-              className="mt-4 inline-flex min-h-[40px] items-center justify-center rounded-lg border border-[#27272A] bg-[#18181B] px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A] active:translate-y-px"
+              whileTap={{ scale: 0.97 }}
+              transition={SNAPPY_SPRING}
+              className="mt-4 inline-flex min-h-[40px] items-center justify-center rounded-lg border border-[#27272A] bg-[#18181B] px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A]"
             >
               SHOW ALL PICKS
-            </button>
+            </motion.button>
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <motion.div
+          key={`${marketFilter}-${statusFilter}-${symbolFilter ?? "all"}`}
+          variants={STAGGER_CONTAINER}
+          initial="hidden"
+          animate="visible"
+          className="grid grid-cols-1 gap-4 md:grid-cols-2"
+        >
           {filteredPicks.map((pick) => {
             const pill = statusPillMeta(pick.status);
             const livePrice = pick.current_price ?? null;
@@ -675,10 +710,13 @@ export default function PicksPage() {
             const effectiveLiveStatus: LivePickStatus = isSlBroken
               ? "INVALIDATED"
               : pick.live_status ?? "UNKNOWN";
-            const liveBadge = liveStatusBadgeMeta(
-              effectiveLiveStatus,
-              pick.distance_to_entry_pct
-            );
+            const liveBadge = liveStatusBadgeMeta(effectiveLiveStatus);
+            const hasDistancePct =
+              (effectiveLiveStatus === "ABOVE_ZONE" ||
+                effectiveLiveStatus === "BELOW_ZONE") &&
+              pick.distance_to_entry_pct !== null &&
+              pick.distance_to_entry_pct !== undefined &&
+              Number.isFinite(Number(pick.distance_to_entry_pct));
 
             // Safety Guardrail: NEVER show an emerald ACTIONABLE badge when SL is broken or is_actionable is false
             const rawGapBadge = pick.gap_status
@@ -730,8 +768,9 @@ export default function PicksPage() {
             const isCopied = copiedId === pick.id;
 
             return (
-              <article
+              <motion.article
                 key={pick.id}
+                variants={STAGGER_ITEM}
                 className={`min-w-0 divide-y divide-[#27272A]/80 rounded-xl border bg-[#111114] px-4 transition-colors duration-150 sm:px-5 ${
                   isSlBroken
                     ? "border-rose-500/35 hover:border-rose-500/50"
@@ -768,11 +807,13 @@ export default function PicksPage() {
 
                     <div className="flex shrink-0 flex-col items-end gap-1 font-mono tabular-nums">
                       <div className="flex items-center gap-1.5">
-                        <button
+                        <motion.button
                           type="button"
                           aria-expanded={isChartOpen}
                           onClick={() => toggleChart(pick.id)}
-                          className={`inline-flex min-h-[32px] items-center gap-1 rounded-md border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition-colors active:translate-y-px ${
+                          whileTap={{ scale: 0.97 }}
+                          transition={SNAPPY_SPRING}
+                          className={`inline-flex min-h-[32px] items-center gap-1 rounded-md border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition-colors ${
                             isChartOpen
                               ? "border-cyan-500/45 bg-cyan-950/40 text-[#22D3EE]"
                               : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-zinc-600 hover:text-[#FAFAFA]"
@@ -780,13 +821,21 @@ export default function PicksPage() {
                         >
                           <CandlestickIcon className="h-3 w-3" />
                           CHART
-                        </button>
+                        </motion.button>
                         <span
                           className={`rounded-md border border-[#27272A] bg-[#18181B] px-2 py-1 text-xs font-semibold ${
                             netRR >= 1.5 ? "text-[#10B981]" : "text-[#F59E0B]"
                           }`}
                         >
-                          1:{netRR.toFixed(2)}
+                          <AnimatedNumber
+                            value={netRR}
+                            prefix="1:"
+                            format={{
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            }}
+                            flashOnChange={false}
+                          />
                         </span>
                       </div>
                       <span className="text-[10px] text-[#71717A]">
@@ -803,7 +852,23 @@ export default function PicksPage() {
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${liveBadge.dotClass}`}
                       />
-                      {liveBadge.label}
+                      {hasDistancePct ? (
+                        <span className="inline-flex items-baseline gap-1">
+                          <AnimatedNumber
+                            value={Number(pick.distance_to_entry_pct)}
+                            format={{
+                              minimumFractionDigits: 1,
+                              maximumFractionDigits: 1,
+                              signDisplay: "exceptZero",
+                            }}
+                            suffix="%"
+                            flashOnChange
+                          />
+                          <span>{liveBadge.label}</span>
+                        </span>
+                      ) : (
+                        liveBadge.label
+                      )}
                     </span>
                     {showGapBadge && rawGapBadge && (
                       <span
@@ -818,7 +883,13 @@ export default function PicksPage() {
                           pick.meta_tier
                         )}`}
                       >
-                        ML {metaPct}%
+                        <AnimatedNumber
+                          value={metaPct}
+                          prefix="ML "
+                          suffix="%"
+                          format={{ maximumFractionDigits: 0 }}
+                          flashOnChange={false}
+                        />
                       </span>
                     )}
                   </div>
@@ -830,19 +901,29 @@ export default function PicksPage() {
                     <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-[#71717A]">
                       Live Price
                     </p>
-                    <p
-                      className={`mt-1 truncate text-sm font-bold ${liveBadge.priceClass}`}
-                    >
-                      {formatPrice(livePrice)}
-                    </p>
+                    <AnimatedNumber
+                      value={livePrice !== null ? Number(livePrice) : null}
+                      format={priceFormat(livePrice)}
+                      flashOnChange
+                      className={`mt-1 text-sm font-bold ${liveBadge.priceClass}`}
+                    />
                   </div>
                   <div className="min-w-0 py-1">
                     <p className="font-sans text-[11px] text-[#71717A]">
                       Entry Zone
                     </p>
                     <p className="mt-1 truncate text-xs font-semibold text-[#FAFAFA]">
-                      {formatPrice(pick.entry_low)}-
-                      {formatPrice(pick.entry_high)}
+                      <AnimatedNumber
+                        value={Number(pick.entry_low)}
+                        format={priceFormat(pick.entry_low)}
+                        flashOnChange={false}
+                      />
+                      -
+                      <AnimatedNumber
+                        value={Number(pick.entry_high)}
+                        format={priceFormat(pick.entry_high)}
+                        flashOnChange={false}
+                      />
                     </p>
                   </div>
                   <div className="min-w-0 py-1">
@@ -850,7 +931,11 @@ export default function PicksPage() {
                       Stop-Loss
                     </p>
                     <p className="mt-1 text-xs font-semibold text-[#F43F5E]">
-                      {formatPrice(pick.stop_loss)}
+                      <AnimatedNumber
+                        value={Number(pick.stop_loss)}
+                        format={priceFormat(pick.stop_loss)}
+                        flashOnChange={false}
+                      />
                     </p>
                   </div>
                   <div className="min-w-0 py-1">
@@ -858,7 +943,11 @@ export default function PicksPage() {
                       Target
                     </p>
                     <p className="mt-1 text-xs font-semibold text-[#10B981]">
-                      {formatPrice(pick.target_price)}
+                      <AnimatedNumber
+                        value={Number(pick.target_price)}
+                        format={priceFormat(pick.target_price)}
+                        flashOnChange={false}
+                      />
                     </p>
                   </div>
                 </div>
@@ -1318,10 +1407,12 @@ export default function PicksPage() {
 
                 {/* Footer Actions */}
                 <div className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-                  <button
+                  <motion.button
                     type="button"
                     onClick={() => void handleCopyForKen(pick)}
-                    className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors active:translate-y-px ${
+                    whileTap={{ scale: 0.97 }}
+                    transition={SNAPPY_SPRING}
+                    className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors ${
                       isCopied
                         ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
                         : "border-[#27272A] bg-[#18181B] text-[#D4D4D8] hover:border-zinc-600 hover:text-[#FAFAFA]"
@@ -1339,20 +1430,22 @@ export default function PicksPage() {
                         COPY FOR KEN
                       </>
                     )}
-                  </button>
+                  </motion.button>
 
                   {isPending ? (
                     <div className="flex flex-1 items-center justify-end gap-2">
-                      <button
+                      <motion.button
                         type="button"
                         disabled={isBusy || isSlBroken}
                         onClick={() => void handleAction(pick.id, "approve")}
+                        whileTap={isBusy || isSlBroken ? undefined : { scale: 0.97 }}
+                        transition={SNAPPY_SPRING}
                         title={
                           isSlBroken
                             ? "Cannot approve: live price is at or below stop-loss"
                             : "Approve pick and hand off to 15m LINE Sniper Watch"
                         }
-                        className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors active:translate-y-px disabled:cursor-not-allowed ${
+                        className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
                           isSlBroken
                             ? "border border-rose-500/35 bg-rose-950/30 font-mono text-[11px] uppercase tracking-wide text-[#F43F5E] opacity-75"
                             : "bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-50"
@@ -1369,16 +1462,18 @@ export default function PicksPage() {
                             {isBusy ? "Arming..." : "Approve & Sniper Watch"}
                           </>
                         )}
-                      </button>
-                      <button
+                      </motion.button>
+                      <motion.button
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleAction(pick.id, "reject")}
-                        className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
+                        whileTap={{ scale: 0.97 }}
+                        transition={SNAPPY_SPRING}
+                        className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <X className="h-3.5 w-3.5 shrink-0" />
                         Reject
-                      </button>
+                      </motion.button>
                     </div>
                   ) : (
                     <div className="flex flex-1 items-center justify-between gap-3 text-xs text-[#71717A] sm:justify-end">
@@ -1392,10 +1487,10 @@ export default function PicksPage() {
                     </div>
                   )}
                 </div>
-              </article>
+              </motion.article>
             );
           })}
-        </div>
+        </motion.div>
       )}
     </div>
   );

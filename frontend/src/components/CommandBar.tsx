@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { motion } from "motion/react";
+import { AnimatedNumber, SNAPPY_SPRING } from "@/components/motion";
 import type {
   MacroRegimeTelemetry,
   NextPatrolMetadata,
@@ -55,20 +57,6 @@ function formatCountdown(totalSeconds: number): string {
   const m = Math.floor((clamped % 3600) / 60);
   const s = clamped % 60;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
-
-function formatUsd(value: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
-}
-
-function formatSignedUsd(value: number): string {
-  const sign = value > 0 ? "+" : "";
-  return `${sign}${formatUsd(value)}`;
 }
 
 export function CommandBar({
@@ -184,10 +172,12 @@ export function CommandBar({
 
           <div className="flex items-center gap-2">
             {onCopyBrief && (
-              <button
+              <motion.button
                 type="button"
                 onClick={onCopyBrief}
-                className={`inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded border px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors active:translate-y-px sm:min-h-[28px] sm:flex-none sm:px-2 sm:py-1 ${
+                whileTap={{ scale: 0.97 }}
+                transition={SNAPPY_SPRING}
+                className={`inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded border px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors sm:min-h-[28px] sm:flex-none sm:px-2 sm:py-1 ${
                   briefCopied
                     ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
                     : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-zinc-600 hover:text-[#FAFAFA]"
@@ -227,7 +217,7 @@ export function CommandBar({
                   </svg>
                 )}
                 {briefCopied ? "COPIED" : "COPY BRIEF"}
-              </button>
+              </motion.button>
             )}
 
             {isSyncingEngine ? (
@@ -239,11 +229,13 @@ export function CommandBar({
                 SYNCING ENGINE
               </span>
             ) : (
-              <button
+              <motion.button
                 type="button"
                 onClick={onRefresh}
                 disabled={isRefreshing}
-                className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 font-mono text-[10px] font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px disabled:opacity-50 sm:min-h-[28px] sm:flex-none sm:px-2 sm:py-1"
+                whileTap={{ scale: 0.97 }}
+                transition={SNAPPY_SPRING}
+                className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 font-mono text-[10px] font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-50 sm:min-h-[28px] sm:flex-none sm:px-2 sm:py-1"
                 title="Sync live telemetry from backend"
               >
                 <svg
@@ -258,7 +250,7 @@ export function CommandBar({
                   <path d="M13.5 3.5v2.75H10.75" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
                 {isRefreshing ? "SYNCING" : "SYNC"}
-              </button>
+              </motion.button>
             )}
           </div>
         </div>
@@ -271,7 +263,15 @@ export function CommandBar({
                 Paper Equity
               </span>
               <div className="flex items-baseline gap-1.5 font-mono text-sm font-semibold tabular-nums text-[#FAFAFA]">
-                <span>{formatUsd(equity)}</span>
+                <AnimatedNumber
+                  value={equity}
+                  prefix="$"
+                  format={{
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  }}
+                  flashOnChange
+                />
                 <span
                   className={`text-[11px] font-medium ${
                     realizedPnl > 0
@@ -281,7 +281,17 @@ export function CommandBar({
                         : "text-[#71717A]"
                   }`}
                 >
-                  {formatSignedUsd(realizedPnl)}
+                  <AnimatedNumber
+                    value={realizedPnl}
+                    format={{
+                      style: "currency",
+                      currency: "USD",
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                      signDisplay: "exceptZero",
+                    }}
+                    flashOnChange={false}
+                  />
                 </span>
               </div>
             </div>
@@ -293,14 +303,31 @@ export function CommandBar({
                 Open / Settle
               </span>
               <span className="font-mono text-xs font-medium tabular-nums text-[#A1A1AA]">
-                <strong className="text-[#FAFAFA]">{openCount}</strong> open
+                <strong className="text-[#FAFAFA]">
+                  <AnimatedNumber
+                    value={openCount}
+                    format={{ maximumFractionDigits: 0 }}
+                    flashOnChange={false}
+                  />
+                </strong>{" "}
+                open
                 {" / "}
                 <span className="text-[#10B981]">
-                  {autoSettlement?.tp_hits ?? 0} TP
+                  <AnimatedNumber
+                    value={autoSettlement?.tp_hits ?? 0}
+                    format={{ maximumFractionDigits: 0 }}
+                    flashOnChange={false}
+                  />{" "}
+                  TP
                 </span>
                 {" · "}
                 <span className="text-[#F43F5E]">
-                  {autoSettlement?.sl_hits ?? 0} SL
+                  <AnimatedNumber
+                    value={autoSettlement?.sl_hits ?? 0}
+                    format={{ maximumFractionDigits: 0 }}
+                    flashOnChange={false}
+                  />{" "}
+                  SL
                 </span>
               </span>
             </div>
