@@ -21,7 +21,7 @@ from app.services.line_flex import build_trade_plan_flex
 def _collect_texts(node: Any) -> list[str]:
     texts: list[str] = []
     if isinstance(node, dict):
-        if node.get("type") == "text" and isinstance(node.get("text"), str):
+        if node.get("type") in ("text", "span") and isinstance(node.get("text"), str):
             texts.append(node["text"])
         for value in node.values():
             texts.extend(_collect_texts(value))
@@ -80,23 +80,24 @@ def test_build_trade_plan_flex_structure() -> None:
     assert "body" in bubble
     assert "footer" in bubble
 
-    # Missing gap_status defaults to slate CHECK LIVE PRICE badge
-    badge_box = bubble["header"]["contents"][0]
+    # Missing gap_status defaults to slate CHECK LIVE pill
+    badge_box = bubble["header"]["contents"][0]["contents"][0]
     assert badge_box["backgroundColor"] == "#64748B"
-    assert badge_box["contents"][0]["text"] == "CHECK LIVE PRICE"
+    assert badge_box["contents"][0]["text"] == "CHECK LIVE"
 
     # Missing catalyst_report renders clean fallback note
     all_texts = _collect_texts(bubble)
     assert "Technical setup only (Catalyst unavailable)" in all_texts
 
-    # Verify CTA URI button points to ${FRONTEND_URL}/picks
+    # Verify CTA URI button points to ${FRONTEND_URL}/picks?symbol=<TICKER>
     footer_btn = bubble["footer"]["contents"][0]
     assert footer_btn["type"] == "button"
     assert footer_btn["action"]["type"] == "uri"
-    assert footer_btn["action"]["uri"] == "https://kairo.example.com/picks"
+    assert footer_btn["action"]["label"] == "Inspect Full Math →"
+    assert footer_btn["action"]["uri"] == "https://kairo.example.com/picks?symbol=NVDA"
 
 
-def test_build_trade_plan_flex_actionable_with_catalyst_and_telemetry() -> None:
+def test_build_trade_plan_flex_high_level_actionable_strips_low_level_details() -> None:
     pick = {
         "symbol": "NVDA",
         "market": "US",
@@ -111,9 +112,10 @@ def test_build_trade_plan_flex_actionable_with_catalyst_and_telemetry() -> None:
         "gap_pct": 0.0075,
         "live_price_at_check": 137.02,
         "effective_rr": 2.03,
+        "meta_prob": 0.68,
         "catalyst_report": {
             "symbol": "NVDA",
-            "catalyst_summary": "Hyperscaler capex raise reinforces GPU demand.",
+            "catalyst_summary": "Hyperscaler capex raise reinforces GPU demand across Q4 cloud builds.",
             "bull_case": [
                 "Cloud capex revisions beat consensus.",
                 "Healthy EMA20 pullback with low volume.",
@@ -125,26 +127,37 @@ def test_build_trade_plan_flex_actionable_with_catalyst_and_telemetry() -> None:
             "conviction_score": 4,
             "risk_flags": ["HIGH_VOLATILITY"],
             "status": "ok",
-            "model_used": "gemini-2.5-flash",
+            "model_used": "gemini-4-hydrogen",
         },
     }
     msg = build_trade_plan_flex(pick, frontend_url="https://kairo.example.com")
     bubble = msg["contents"]
 
-    badge_box = bubble["header"]["contents"][0]
+    badge_box = bubble["header"]["contents"][0]["contents"][0]
     assert badge_box["backgroundColor"] == "#10B981"
-    assert badge_box["contents"][0]["text"] == "ACTIONABLE SETUP"
+    assert badge_box["contents"][0]["text"] == "ACTIONABLE"
 
     texts = _collect_texts(bubble)
     joined = "\n".join(texts)
-    assert "137.02" in joined
-    assert "+0.75%" in joined
+
+    # High-level elements MUST be present
+    assert "EMA20/50 Pullback · AI 4/5 · ML 68%" in joined
+    assert "134.20 – 136.00" in joined
+    assert "129.50" in joined
+    assert "152.25" in joined
+    assert "Net R:R" in joined
     assert "1 : 2.03" in joined
-    assert "Conviction: 4/5" in joined
-    assert "Hyperscaler capex raise reinforces GPU demand." in joined
-    assert "+ Cloud capex revisions beat consensus." in joined
-    assert "- Macro yield spike could compress multiples." in joined
-    assert "Invalidation: Daily close below 129.50 stop loss." in joined
+    assert "Hyperscaler capex raise reinforces GPU demand" in joined
+
+    # Low-level details MUST be absent from the executive LINE card
+    assert "Planned R:R" not in joined
+    assert "Live Price" not in joined
+    assert "Gap %" not in joined
+    assert "+0.75%" not in joined
+    assert "137.02" not in joined
+    assert "Cloud capex revisions beat consensus." not in joined
+    assert "Macro yield spike could compress multiples." not in joined
+    assert "Invalidation:" not in joined
 
 
 def test_build_trade_plan_flex_wait_pullback_and_fallback_catalyst() -> None:
@@ -171,14 +184,14 @@ def test_build_trade_plan_flex_wait_pullback_and_fallback_catalyst() -> None:
             "conviction_score": 3,
             "risk_flags": ["NO_FRESH_NEWS"],
             "status": "fallback_no_key",
-            "model_used": "gemini-2.5-flash",
+            "model_used": "gemini-4-hydrogen",
         },
     }
     msg = build_trade_plan_flex(pick)
     bubble = msg["contents"]
-    badge_box = bubble["header"]["contents"][0]
+    badge_box = bubble["header"]["contents"][0]["contents"][0]
     assert badge_box["backgroundColor"] == "#F59E0B"
-    assert badge_box["contents"][0]["text"] == "WAIT PULLBACK - DO NOT CHASE"
+    assert badge_box["contents"][0]["text"] == "WAIT PULLBACK"
 
     texts = _collect_texts(bubble)
     assert "Technical setup only (Catalyst unavailable)" in texts
@@ -356,3 +369,6 @@ def test_list_picks_endpoint_includes_phase3_fields_and_null_backcompat(
     assert p["gap_pct"] is None
     assert p["live_price_at_check"] is None
     assert p["effective_rr"] is None
+    assert "calculation_trace" in p
+    assert p["calculation_trace"]["regime"] is None
+    assert p["calculation_trace"]["technical"]["planned_rr"] == 2.5

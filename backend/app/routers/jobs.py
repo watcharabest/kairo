@@ -462,6 +462,32 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 {"symbol": symbol, **meta_pred.model_dump()},
             )
 
+            catalyst_payload = catalyst_report.model_dump()
+            catalyst_payload["calculation_trace"] = {
+                "regime": regime_info,
+                "technical": {
+                    "strategy_name": plan["strategy_name"],
+                    "indicators": plan.get("indicators") or {},
+                    "planned_rr": plan["rr_ratio"],
+                    "win_prob": plan["win_prob"],
+                },
+                "gap": {
+                    "planned_entry": float(plan["entry_high"]),
+                    "live_price": gap_result.live_price,
+                    "gap_pct": gap_result.gap_pct,
+                    "effective_rr": gap_result.effective_rr,
+                    "status": gap_result.status,
+                    "max_chase_pct": settings.gap_max_chase_pct,
+                    "min_effective_rr": settings.gap_min_effective_rr,
+                },
+                "meta": {
+                    "meta_prob": meta_pred.meta_prob,
+                    "meta_tier": meta_pred.meta_tier,
+                    "threshold": 0.55,
+                    "status": meta_pred.status,
+                },
+            }
+
             pick_row: dict[str, Any] = {
                 "run_id": run_id,
                 "symbol": plan["symbol"],
@@ -474,7 +500,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 "target_price": plan["target_price"],
                 "rr_ratio": plan["rr_ratio"],
                 "catalyst_summary": plan["catalyst_summary"],
-                "catalyst_report": catalyst_report.model_dump(),
+                "catalyst_report": catalyst_payload,
                 "gap_status": gap_result.status,
                 "gap_pct": gap_result.gap_pct,
                 "live_price_at_check": gap_result.live_price,

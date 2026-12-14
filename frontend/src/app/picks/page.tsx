@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
+  Layers,
   RefreshCw,
   Send,
   Sparkles,
@@ -22,7 +23,8 @@ import type {
 type MarketFilter = "ALL" | Market;
 type StatusFilter = "pending" | "approved" | "all";
 
-function formatPrice(val: number): string {
+function formatPrice(val: number | null | undefined): string {
+  if (val === null || val === undefined) return "—";
   const num = Number(val);
   if (!Number.isFinite(num)) return "—";
   const decimals = num < 10 ? 4 : 2;
@@ -99,12 +101,23 @@ export default function PicksPage() {
   const [picks, setPicks] = useState<TradePick[]>([]);
   const [marketFilter, setMarketFilter] = useState<MarketFilter>("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("pending");
+  const [symbolFilter, setSymbolFilter] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [expandedCatalyst, setExpandedCatalyst] = useState<
+  const [expandedBreakdown, setExpandedBreakdown] = useState<
     Record<string, boolean>
   >({});
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const sym = params.get("symbol")?.trim().toUpperCase();
+    if (sym) {
+      setSymbolFilter(sym);
+      setStatusFilter("all");
+    }
+  }, []);
 
   const loadPicks = useCallback(async () => {
     const supabase = getSupabaseClient();
@@ -149,14 +162,17 @@ export default function PicksPage() {
 
   const filteredPicks = useMemo(() => {
     return picks.filter((pick) => {
+      if (symbolFilter && pick.symbol.toUpperCase() !== symbolFilter) {
+        return false;
+      }
       if (marketFilter !== "ALL" && pick.market !== marketFilter) return false;
       if (statusFilter !== "all" && pick.status !== statusFilter) return false;
       return true;
     });
-  }, [picks, marketFilter, statusFilter]);
+  }, [picks, marketFilter, statusFilter, symbolFilter]);
 
-  function toggleCatalyst(pickId: string) {
-    setExpandedCatalyst((prev) => ({ ...prev, [pickId]: !prev[pickId] }));
+  function toggleBreakdown(pickId: string) {
+    setExpandedBreakdown((prev) => ({ ...prev, [pickId]: !prev[pickId] }));
   }
 
   async function handleAction(pickId: string, action: "approve" | "reject") {
@@ -192,15 +208,15 @@ export default function PicksPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 overflow-x-hidden">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-[#FAFAFA]">
             Trade Picks
           </h1>
           <p className="mt-0.5 text-xs text-[#A1A1AA]">
-            Validated setups (R:R ≥ 1:2.0) with Gap Guardrail telemetry &amp; AI
-            Catalyst thesis.
+            Validated setups (R:R ≥ 1:2.0) with full 5-stage Glass-Box
+            calculation transparency.
           </p>
         </div>
 
@@ -215,21 +231,34 @@ export default function PicksPage() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27272A] pb-3">
-        <div className="flex items-center gap-1 rounded-lg border border-[#27272A] bg-[#111113] p-1">
-          {(["ALL", "US", "CRYPTO"] as const).map((m) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 rounded-lg border border-[#27272A] bg-[#111113] p-1">
+            {(["ALL", "US", "CRYPTO"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMarketFilter(m)}
+                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                  marketFilter === m
+                    ? "bg-zinc-100 text-zinc-950"
+                    : "text-[#A1A1AA] hover:text-[#FAFAFA]"
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+
+          {symbolFilter && (
             <button
-              key={m}
               type="button"
-              onClick={() => setMarketFilter(m)}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                marketFilter === m
-                  ? "bg-zinc-100 text-zinc-950"
-                  : "text-[#A1A1AA] hover:text-[#FAFAFA]"
-              }`}
+              onClick={() => setSymbolFilter(null)}
+              className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-950/30 px-2.5 py-1 font-mono text-[11px] font-medium text-[#F59E0B] hover:bg-amber-950/50"
             >
-              {m}
+              Symbol: {symbolFilter}
+              <X className="h-3 w-3" />
             </button>
-          ))}
+          )}
         </div>
 
         <div className="flex items-center gap-1 rounded-lg border border-[#27272A] bg-[#111113] p-1">
@@ -286,11 +315,28 @@ export default function PicksPage() {
             const gapBadge = pick.gap_status
               ? gapBadgeMeta(pick.gap_status)
               : null;
-            const hasGapTelemetry =
-              pick.live_price_at_check !== null &&
-              pick.live_price_at_check !== undefined;
             const report = pick.catalyst_report ?? null;
-            const isExpanded = Boolean(expandedCatalyst[pick.id]);
+            const trace = report?.calculation_trace ?? null;
+            const regime = trace?.regime ?? null;
+            const indicators = trace?.technical?.indicators ?? null;
+            const metaThreshold = trace?.meta?.threshold ?? 0.55;
+            const netRR =
+              pick.effective_rr != null
+                ? Number(pick.effective_rr)
+                : Number(pick.rr_ratio);
+            const riskAmt = Number(pick.entry_high) - Number(pick.stop_loss);
+            const rewardAmt =
+              Number(pick.target_price) - Number(pick.entry_high);
+            const metaPct =
+              pick.meta_prob != null
+                ? Math.max(0, Math.min(100, Math.round(Number(pick.meta_prob) * 100)))
+                : null;
+            const isExpanded =
+              expandedBreakdown[pick.id] ??
+              Boolean(
+                symbolFilter &&
+                  pick.symbol.toUpperCase() === symbolFilter
+              );
             const isBusy = busyId === pick.id;
             const isPending = pick.status === "pending";
 
@@ -322,32 +368,39 @@ export default function PicksPage() {
                           {gapBadge.label}
                         </span>
                       )}
-                      {pick.meta_prob != null && (
+                      {metaPct !== null && (
                         <span
                           className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${metaBadgeClass(
                             pick.meta_tier
                           )}`}
                         >
-                          ML {Math.round(Number(pick.meta_prob) * 100)}%
+                          ML {metaPct}%
                         </span>
                       )}
                     </div>
                     <p className="mt-1 truncate text-xs text-[#A1A1AA]">
                       {pick.strategy_name}
+                      {report?.status === "ok"
+                        ? ` · AI ${report.conviction_score}/5`
+                        : ""}
                     </p>
                   </div>
 
                   <div className="flex shrink-0 flex-col items-end gap-1 font-mono tabular-nums">
-                    <span className="rounded-md border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-xs font-semibold text-[#F59E0B]">
-                      1:{Number(pick.rr_ratio).toFixed(2)}
+                    <span
+                      className={`rounded-md border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-xs font-semibold ${
+                        netRR >= 1.5 ? "text-[#10B981]" : "text-[#F59E0B]"
+                      }`}
+                    >
+                      1:{netRR.toFixed(2)}
                     </span>
-                    <span className="text-[11px] text-[#A1A1AA]">
-                      Win {Number(pick.win_prob).toFixed(1)}%
+                    <span className="text-[10px] text-[#71717A]">
+                      {pick.effective_rr != null ? "Net R:R" : "Plan R:R"}
                     </span>
                   </div>
                 </div>
 
-                {/* Quant Plan Metrics */}
+                {/* Core Quant Plan Metrics */}
                 <div className="grid grid-cols-3 gap-2 py-3.5 font-mono tabular-nums sm:gap-3">
                   <div className="min-w-0">
                     <p className="font-sans text-[11px] text-[#71717A]">
@@ -376,171 +429,325 @@ export default function PicksPage() {
                   </div>
                 </div>
 
-                {/* Gap Guardrail Telemetry Strip */}
-                {(hasGapTelemetry ||
-                  pick.gap_pct !== null ||
-                  pick.effective_rr !== null) &&
-                  (pick.live_price_at_check !== undefined ||
-                    pick.gap_pct !== undefined ||
-                    pick.effective_rr !== undefined) && (
-                    <div className="grid grid-cols-3 gap-2 bg-[#18181B]/40 py-2.5 font-mono tabular-nums sm:gap-3">
-                      <div className="min-w-0">
-                        <p className="font-sans text-[10px] uppercase tracking-wider text-[#71717A]">
-                          Live
-                        </p>
-                        <p className="mt-0.5 text-xs font-medium text-[#FAFAFA]">
-                          {pick.live_price_at_check != null
-                            ? formatPrice(pick.live_price_at_check)
-                            : "—"}
-                        </p>
-                      </div>
-                      <div className="min-w-0">
-                        <p className="font-sans text-[10px] uppercase tracking-wider text-[#71717A]">
-                          Gap %
-                        </p>
-                        <p
-                          className={`mt-0.5 text-xs font-medium ${
-                            pick.gap_status === "INVALIDATED_GAP"
-                              ? "text-[#F43F5E]"
-                              : pick.gap_status === "WAIT_PULLBACK"
-                                ? "text-[#F59E0B]"
-                                : "text-[#10B981]"
-                          }`}
-                        >
-                          {formatGapPct(pick.gap_pct)}
-                        </p>
-                      </div>
-                      <div className="min-w-0">
-                        <p className="font-sans text-[10px] uppercase tracking-wider text-[#71717A]">
-                          Eff. R:R
-                        </p>
-                        <p
-                          className={`mt-0.5 text-xs font-medium ${
-                            pick.effective_rr != null &&
-                            pick.effective_rr >= 1.5
-                              ? "text-[#10B981]"
-                              : "text-[#F59E0B]"
-                          }`}
-                        >
-                          {pick.effective_rr != null
-                            ? `1:${Number(pick.effective_rr).toFixed(2)}`
-                            : "—"}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                {/* Technical Summary + Collapsible AI Catalyst Thesis */}
+                {/* High-level Summary + 5-Stage Glass-Box Breakdown Drawer */}
                 <div className="space-y-2.5 py-3.5">
                   <p className="text-xs leading-relaxed text-[#A1A1AA]">
-                    {pick.catalyst_summary ||
-                      "Rule-based setup passed risk gate."}
+                    {report?.status === "ok" && report.catalyst_summary
+                      ? report.catalyst_summary
+                      : pick.catalyst_summary ||
+                        "Rule-based setup passed risk gate."}
                   </p>
 
-                  {report && (
-                    <div className="rounded-lg border border-[#27272A] bg-[#18181B]/60">
-                      <button
-                        type="button"
-                        aria-expanded={isExpanded}
-                        onClick={() => toggleCatalyst(pick.id)}
-                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-[#18181B]"
-                      >
-                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 text-xs font-medium text-[#FAFAFA]">
-                            <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
-                            AI Catalyst
-                          </span>
-                          {report.status === "ok" ? (
-                            <span className="rounded border border-emerald-500/30 bg-emerald-950/30 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#10B981]">
-                              {report.conviction_score}/5
+                  <div className="rounded-lg border border-[#27272A] bg-[#18181B]/60">
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() => toggleBreakdown(pick.id)}
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-[#18181B]"
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-[#FAFAFA]">
+                        <Layers className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
+                        <span className="truncate">
+                          Pipeline &amp; Calculation Breakdown
+                        </span>
+                      </span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 shrink-0 text-[#71717A] transition-transform duration-150 ${
+                          isExpanded ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {isExpanded && (
+                      <div className="divide-y divide-[#27272A]/70 border-t border-[#27272A] px-3 text-xs">
+                        {/* Stage 1: Macro Regime Gate */}
+                        <div className="space-y-1.5 py-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+                              1. Macro Regime Gate
+                            </p>
+                            <span
+                              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                                regime?.regime === "BULL"
+                                  ? "border-emerald-500/30 bg-emerald-950/30 text-[#10B981]"
+                                  : regime?.regime === "BEAR"
+                                    ? "border-rose-500/30 bg-rose-950/30 text-[#F43F5E]"
+                                    : "border-[#27272A] bg-[#111113] text-[#71717A]"
+                              }`}
+                            >
+                              {regime?.regime ?? "N/A"}
                             </span>
-                          ) : (
-                            <span className="rounded border border-[#27272A] bg-[#111113] px-1.5 py-0.5 text-[10px] font-medium text-[#A1A1AA]">
-                              Technical Only
-                            </span>
-                          )}
-                          {Array.isArray(report.risk_flags) &&
-                            report.risk_flags.slice(0, 3).map((flag) => (
-                              <span
-                                key={flag}
-                                className="rounded border border-[#27272A] bg-[#111113] px-1.5 py-0.5 font-mono text-[9px] text-[#A1A1AA]"
-                              >
-                                {flag}
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
+                            <div className="min-w-0">
+                              <span className="block font-sans text-[10px] text-[#71717A]">
+                                Benchmark
                               </span>
-                            ))}
-                        </div>
-                        <ChevronDown
-                          className={`h-3.5 w-3.5 shrink-0 text-[#71717A] transition-transform duration-150 ${
-                            isExpanded ? "rotate-180" : ""
-                          }`}
-                        />
-                      </button>
-
-                      {isExpanded && (
-                        <div className="space-y-3 border-t border-[#27272A] px-3 py-3 text-xs">
-                          <p className="leading-relaxed text-[#D4D4D8]">
-                            {report.catalyst_summary}
-                          </p>
-
-                          {Array.isArray(report.bull_case) &&
-                            report.bull_case.length > 0 && (
-                              <div>
-                                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">
-                                  Bull Case
-                                </p>
-                                <ul className="mt-1 space-y-1 text-[#D4D4D8]">
-                                  {report.bull_case.map((item, idx) => (
-                                    <li
-                                      key={idx}
-                                      className="flex items-start gap-1.5"
-                                    >
-                                      <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#10B981]" />
-                                      <span className="min-w-0 break-words leading-relaxed">
-                                        {item}
-                                      </span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-
-                          {Array.isArray(report.bear_case) &&
-                            report.bear_case.length > 0 && (
-                              <div>
-                                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#F43F5E]">
-                                  Bear Case
-                                </p>
-                                <ul className="mt-1 space-y-1 text-[#D4D4D8]">
-                                  {report.bear_case.map((item, idx) => (
-                                    <li
-                                      key={idx}
-                                      className="flex items-start gap-1.5"
-                                    >
-                                      <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#F43F5E]" />
-                                      <span className="min-w-0 break-words leading-relaxed">
-                                        {item}
-                                      </span>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-
-                          {report.invalidation_trigger && (
-                            <div className="rounded-md border border-amber-500/30 bg-amber-950/20 px-2.5 py-2">
-                              <p className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#F59E0B]">
-                                <AlertTriangle className="h-3 w-3 shrink-0" />
-                                Invalidation Trigger
-                              </p>
-                              <p className="mt-1 break-words leading-relaxed text-[#FAFAFA]">
-                                {report.invalidation_trigger}
-                              </p>
+                              <span className="text-[#FAFAFA]">
+                                {regime?.benchmark ??
+                                  (pick.market === "CRYPTO"
+                                    ? "BTCUSDT"
+                                    : "SPY")}
+                              </span>
                             </div>
+                            <div className="min-w-0">
+                              <span className="block font-sans text-[10px] text-[#71717A]">
+                                EMA30
+                              </span>
+                              <span className="text-[#FAFAFA]">
+                                {formatPrice(regime?.ema30)}
+                              </span>
+                            </div>
+                            <div className="min-w-0">
+                              <span className="block font-sans text-[10px] text-[#71717A]">
+                                EMA90
+                              </span>
+                              <span className="text-[#FAFAFA]">
+                                {formatPrice(regime?.ema90)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Stage 2: Technical Setup Math */}
+                        <div className="space-y-1.5 py-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+                              2. Technical Setup Math
+                            </p>
+                            <span className="font-mono text-[10px] text-[#F59E0B] tabular-nums">
+                              Planned 1:{Number(pick.rr_ratio).toFixed(2)}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
+                            <div className="min-w-0 rounded border border-[#27272A]/80 bg-[#111113] px-2 py-1.5">
+                              <span className="block font-sans text-[10px] text-[#71717A]">
+                                Risk (Entry − SL)
+                              </span>
+                              <span className="text-[#F43F5E]">
+                                {riskAmt > 0 ? formatPrice(riskAmt) : "—"}
+                              </span>
+                            </div>
+                            <div className="min-w-0 rounded border border-[#27272A]/80 bg-[#111113] px-2 py-1.5">
+                              <span className="block font-sans text-[10px] text-[#71717A]">
+                                Reward (TP − Entry)
+                              </span>
+                              <span className="text-[#10B981]">
+                                {rewardAmt > 0 ? formatPrice(rewardAmt) : "—"}
+                              </span>
+                            </div>
+                          </div>
+                          {indicators &&
+                            Object.keys(indicators).length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 pt-1 font-mono text-[10px] tabular-nums">
+                                {Object.entries(indicators).map(([k, v]) => (
+                                  <span
+                                    key={k}
+                                    className="rounded border border-[#27272A] bg-[#111113] px-1.5 py-0.5 text-[#D4D4D8]"
+                                  >
+                                    {k}:{" "}
+                                    {typeof v === "number"
+                                      ? formatPrice(v)
+                                      : String(v ?? "—")}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                        </div>
+
+                        {/* Stage 3: Market-Open Gap Guardrail */}
+                        <div className="space-y-1.5 py-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+                              3. Market-Open Gap Guardrail
+                            </p>
+                            <span className="font-mono text-[10px] text-[#A1A1AA]">
+                              {pick.gap_status ?? "N/A"}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
+                            <div className="min-w-0">
+                              <span className="block font-sans text-[10px] text-[#71717A]">
+                                Live Price
+                              </span>
+                              <span className="text-[#FAFAFA]">
+                                {formatPrice(pick.live_price_at_check)}
+                              </span>
+                            </div>
+                            <div className="min-w-0">
+                              <span className="block font-sans text-[10px] text-[#71717A]">
+                                Gap %
+                              </span>
+                              <span
+                                className={
+                                  pick.gap_status === "INVALIDATED_GAP"
+                                    ? "text-[#F43F5E]"
+                                    : pick.gap_status === "WAIT_PULLBACK"
+                                      ? "text-[#F59E0B]"
+                                      : "text-[#10B981]"
+                                }
+                              >
+                                {formatGapPct(pick.gap_pct)}
+                              </span>
+                            </div>
+                            <div className="min-w-0">
+                              <span className="block font-sans text-[10px] text-[#71717A]">
+                                Eff. R:R
+                              </span>
+                              <span
+                                className={
+                                  pick.effective_rr != null &&
+                                  Number(pick.effective_rr) >= 1.5
+                                    ? "text-[#10B981]"
+                                    : "text-[#F59E0B]"
+                                }
+                              >
+                                {pick.effective_rr != null
+                                  ? `1:${Number(pick.effective_rr).toFixed(2)}`
+                                  : "—"}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Stage 4: ML Meta-Labeling */}
+                        <div className="space-y-1.5 py-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+                              4. ML Meta-Labeling (LightGBM)
+                            </p>
+                            <span
+                              className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${metaBadgeClass(
+                                pick.meta_tier
+                              )}`}
+                            >
+                              {metaPct !== null
+                                ? `${metaPct}% · ${pick.meta_tier ?? "SCORED"}`
+                                : "N/A"}
+                            </span>
+                          </div>
+                          <div className="space-y-1">
+                            <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[#27272A]">
+                              <div
+                                className={`h-full rounded-full ${
+                                  metaPct !== null &&
+                                  metaPct >= Math.round(metaThreshold * 100)
+                                    ? "bg-[#10B981]"
+                                    : "bg-[#F59E0B]"
+                                }`}
+                                style={{ width: `${metaPct ?? 0}%` }}
+                              />
+                            </div>
+                            <p className="font-mono text-[10px] text-[#71717A] tabular-nums">
+                              Threshold: {Math.round(metaThreshold * 100)}% ·
+                              Rule Win Prob: {Number(pick.win_prob).toFixed(1)}%
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Stage 5: AI Catalyst Reasoning */}
+                        <div className="space-y-2.5 py-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+                              <Sparkles className="h-3 w-3 text-[#F59E0B]" />
+                              5. AI Catalyst Reasoning
+                            </p>
+                            {report?.status === "ok" ? (
+                              <span className="rounded border border-emerald-500/30 bg-emerald-950/30 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#10B981]">
+                                Conviction {report.conviction_score}/5
+                              </span>
+                            ) : (
+                              <span className="rounded border border-[#27272A] bg-[#111113] px-1.5 py-0.5 text-[10px] text-[#71717A]">
+                                Technical Only
+                              </span>
+                            )}
+                          </div>
+
+                          {report ? (
+                            <div className="space-y-2.5">
+                              {Array.isArray(report.risk_flags) &&
+                                report.risk_flags.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {report.risk_flags.map((flag) => (
+                                      <span
+                                        key={flag}
+                                        className="rounded border border-[#27272A] bg-[#111113] px-1.5 py-0.5 font-mono text-[9px] text-[#A1A1AA]"
+                                      >
+                                        {flag}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+
+                              <p className="break-words leading-relaxed text-[#D4D4D8]">
+                                {report.catalyst_summary}
+                              </p>
+
+                              {Array.isArray(report.bull_case) &&
+                                report.bull_case.length > 0 && (
+                                  <div>
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">
+                                      + Bullish Factors
+                                    </p>
+                                    <ul className="mt-1 space-y-1 text-[#D4D4D8]">
+                                      {report.bull_case.map((item, idx) => (
+                                        <li
+                                          key={idx}
+                                          className="flex items-start gap-1.5"
+                                        >
+                                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#10B981]" />
+                                          <span className="min-w-0 break-words leading-relaxed">
+                                            {item}
+                                          </span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+
+                              {Array.isArray(report.bear_case) &&
+                                report.bear_case.length > 0 && (
+                                  <div>
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#F43F5E]">
+                                      − Bearish Risks
+                                    </p>
+                                    <ul className="mt-1 space-y-1 text-[#D4D4D8]">
+                                      {report.bear_case.map((item, idx) => (
+                                        <li
+                                          key={idx}
+                                          className="flex items-start gap-1.5"
+                                        >
+                                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#F43F5E]" />
+                                          <span className="min-w-0 break-words leading-relaxed">
+                                            {item}
+                                          </span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+
+                              {report.invalidation_trigger && (
+                                <div className="rounded-md border border-amber-500/30 bg-amber-950/20 px-2.5 py-2">
+                                  <p className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#F59E0B]">
+                                    <AlertTriangle className="h-3 w-3 shrink-0" />
+                                    Invalidation Trigger
+                                  </p>
+                                  <p className="mt-1 break-words leading-relaxed text-[#FAFAFA]">
+                                    {report.invalidation_trigger}
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <p className="text-[#71717A]">
+                              No AI catalyst report recorded for this pick.
+                            </p>
                           )}
                         </div>
-                      )}
-                    </div>
-                  )}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Footer Actions */}

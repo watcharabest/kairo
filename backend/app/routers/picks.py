@@ -22,11 +22,55 @@ _PHASE3_OPTIONAL_FIELDS = (
 )
 
 
+def _build_calculation_trace(row: dict[str, Any]) -> dict[str, Any]:
+    """Build a null-safe 5-stage Glass-Box calculation trace from stored row fields."""
+    report = row.get("catalyst_report")
+    stored = (
+        report.get("calculation_trace")
+        if isinstance(report, dict) and isinstance(report.get("calculation_trace"), dict)
+        else {}
+    )
+    stored_tech = stored.get("technical") if isinstance(stored.get("technical"), dict) else {}
+    stored_gap = stored.get("gap") if isinstance(stored.get("gap"), dict) else {}
+    stored_meta = stored.get("meta") if isinstance(stored.get("meta"), dict) else {}
+
+    return {
+        "regime": stored.get("regime"),
+        "technical": {
+            "strategy_name": row.get("strategy_name"),
+            "indicators": stored_tech.get("indicators") or {},
+            "entry_low": row.get("entry_low"),
+            "entry_high": row.get("entry_high"),
+            "stop_loss": row.get("stop_loss"),
+            "target_price": row.get("target_price"),
+            "planned_rr": row.get("rr_ratio"),
+            "win_prob": row.get("win_prob"),
+        },
+        "gap": {
+            "planned_entry": stored_gap.get("planned_entry") or row.get("entry_high"),
+            "live_price": row.get("live_price_at_check"),
+            "gap_pct": row.get("gap_pct"),
+            "effective_rr": row.get("effective_rr"),
+            "status": row.get("gap_status"),
+            "max_chase_pct": stored_gap.get("max_chase_pct", 0.02),
+            "min_effective_rr": stored_gap.get("min_effective_rr", 1.5),
+        },
+        "meta": {
+            "meta_prob": row.get("meta_prob"),
+            "meta_tier": row.get("meta_tier"),
+            "threshold": stored_meta.get("threshold", 0.55),
+            "status": stored_meta.get("status"),
+        },
+        "catalyst": report if isinstance(report, dict) else None,
+    }
+
+
 def _normalize_pick_row(row: dict[str, Any]) -> dict[str, Any]:
-    """Ensure every serialized pick includes Phase 3 fields (null-safe for older rows)."""
+    """Ensure every serialized pick includes Phase 3-5 fields (null-safe for older rows)."""
     out = dict(row)
     for field in _PHASE3_OPTIONAL_FIELDS:
         out.setdefault(field, None)
+    out["calculation_trace"] = _build_calculation_trace(out)
     return out
 
 

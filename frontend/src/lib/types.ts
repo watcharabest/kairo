@@ -28,6 +28,31 @@ export type CatalystStatus = "ok" | "fallback_no_key" | "fallback_error";
 
 export type MetaTier = "HIGH" | "MEDIUM" | "LOW" | "UNAVAILABLE";
 
+export interface CalculationTrace {
+  regime?: MacroRegime | null;
+  technical?: {
+    strategy_name?: string;
+    indicators?: Record<string, number | string | null>;
+    planned_rr?: number;
+    win_prob?: number;
+  };
+  gap?: {
+    planned_entry?: number | null;
+    live_price?: number | null;
+    gap_pct?: number | null;
+    effective_rr?: number | null;
+    status?: GapStatus | null;
+    max_chase_pct?: number;
+    min_effective_rr?: number;
+  };
+  meta?: {
+    meta_prob?: number | null;
+    meta_tier?: MetaTier | null;
+    threshold?: number;
+    status?: string | null;
+  };
+}
+
 export interface CatalystReport {
   symbol: string;
   catalyst_summary: string;
@@ -38,6 +63,7 @@ export interface CatalystReport {
   risk_flags: string[];
   status: CatalystStatus;
   model_used: string;
+  calculation_trace?: CalculationTrace | null;
 }
 
 export interface BotRun {
