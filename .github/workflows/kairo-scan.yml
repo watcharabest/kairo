@@ -1,0 +1,95 @@
+name: Kairo Scheduled Market Scan
+
+on:
+  schedule:
+    # US equities scan: 14:40 UTC Mon-Fri (10 min after US EST open for Gap Guardrail)
+    - cron: "40 14 * * 1-5"
+    # Crypto scan: 00:10 & 12:10 UTC daily (07:10 & 19:10 ICT)
+    - cron: "10 0,12 * * *"
+  workflow_dispatch:
+    inputs:
+      market:
+        description: "Target market to scan"
+        required: true
+        default: "US"
+        type: choice
+        options:
+          - US
+          - CRYPTO
+          - ALL
+      dry_run:
+        description: "Run in dry-run/demo mode (no live LLM or LINE push)"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: kairo-scan-${{ github.event.schedule || github.event.inputs.market || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Determine target market and mode
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE_EXPR: ${{ github.event.schedule }}
+          INPUT_MARKET: ${{ github.event.inputs.market }}
+          INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            MARKET="${INPUT_MARKET:-US}"
+            DRY_RUN="${INPUT_DRY_RUN:-false}"
+          elif [ "$SCHEDULE_EXPR" = "40 14 * * 1-5" ]; then
+            MARKET="US"
+            DRY_RUN="false"
+          else
+            MARKET="CRYPTO"
+            DRY_RUN="false"
+          fi
+          echo "market=${MARKET}" >> "$GITHUB_OUTPUT"
+          echo "dry_run=${DRY_RUN}" >> "$GITHUB_OUTPUT"
+          echo "Target scan: market=${MARKET}, dry_run=${DRY_RUN}"
+
+      - name: Wake Railway backend (/health)
+        env:
+          KAIRO_API_URL: ${{ secrets.KAIRO_API_URL }}
+        run: |
+          if [ -z "$KAIRO_API_URL" ]; then
+            echo "::error::KAIRO_API_URL secret is not configured."
+            exit 1
+          fi
+          BASE_URL="${KAIRO_API_URL%/}"
+          for attempt in $(seq 1 10); do
+            STATUS=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 "${BASE_URL}/health" || echo "000")
+            echo "Wake-up attempt ${attempt}/10 -> HTTP ${STATUS}"
+            if [ "$STATUS" = "200" ]; then
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "::error::Railway backend did not become healthy after 10 attempts."
+          exit 1
+
+      - name: Trigger Kairo Cron Scan
+        env:
+          KAIRO_API_URL: ${{ secrets.KAIRO_API_URL }}
+          KAIRO_CRON_SECRET: ${{ secrets.KAIRO_CRON_SECRET }}
+          TARGET_MARKET: ${{ steps.target.outputs.market }}
+          DRY_RUN: ${{ steps.target.outputs.dry_run }}
+        run: |
+          if [ -z "$KAIRO_CRON_SECRET" ]; then
+            echo "::error::KAIRO_CRON_SECRET secret is not configured."
+            exit 1
+          fi
+          BASE_URL="${KAIRO_API_URL%/}"
+          PAYLOAD=$(printf '{"market":"%s","dry_run":%s}' "$TARGET_MARKET" "$DRY_RUN")
+          curl -sS --fail-with-body --max-time 180 \
+            -X POST "${BASE_URL}/api/cron/scan" \
+            -H "Content-Type: application/json" \
+            -H "X-CRON-SECRET: ${KAIRO_CRON_SECRET}" \
+            -d "$PAYLOAD"
+          echo ""
