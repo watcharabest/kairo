@@ -57,9 +57,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 K
               </span>
               <div className="leading-tight">
-                <span className="block font-mono text-sm font-semibold tracking-[0.16em] text-[#FAFAFA]">
-                  KAIRO
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-sm font-semibold tracking-[0.16em] text-[#FAFAFA]">
+                    KAIRO
+                  </span>
+                  <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#71717A]">
+                    v0.2.0
+                  </span>
+                </div>
                 <span className="hidden text-[10px] text-[#71717A] sm:block">
                   24/7 Autonomous Quantitative Operations
                 </span>
