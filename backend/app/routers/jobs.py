@@ -788,6 +788,26 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             else:
                 ml_state = "IDLE"
 
+            contribs_payload = [
+                c.model_dump() for c in meta_pred.feature_contributions
+            ]
+            pos_drivers = [
+                c for c in meta_pred.feature_contributions if c.contribution > 0.0
+            ]
+            neg_drivers = [
+                c for c in meta_pred.feature_contributions if c.contribution < 0.0
+            ]
+            top_positive_driver = (
+                max(pos_drivers, key=lambda c: c.contribution).model_dump()
+                if pos_drivers
+                else None
+            )
+            top_negative_driver = (
+                min(neg_drivers, key=lambda c: c.contribution).model_dump()
+                if neg_drivers
+                else None
+            )
+
             _write_telemetry_log(
                 db,
                 run_id,
@@ -810,6 +830,10 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "threshold": meta_pred.threshold,
                     "pooled_samples": meta_pred.pooled_samples,
                     "pooled_tickers": meta_pred.pooled_tickers,
+                    "shap_base_value": meta_pred.shap_base_value,
+                    "top_positive_driver": top_positive_driver,
+                    "top_negative_driver": top_negative_driver,
+                    "feature_contributions": contribs_payload,
                 },
                 extra_meta={"symbol": symbol, **meta_pred.model_dump()},
                 level="INFO",
@@ -954,6 +978,8 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "status": meta_pred.status,
                     "pooled_samples": meta_pred.pooled_samples,
                     "pooled_tickers": meta_pred.pooled_tickers,
+                    "feature_contributions": contribs_payload,
+                    "shap_base_value": meta_pred.shap_base_value,
                 },
                 "catalyst": catalyst_context,
             }

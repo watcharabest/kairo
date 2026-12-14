@@ -22,6 +22,11 @@ _PRICE_CACHE_LOCK = threading.Lock()
 _PRICE_CACHE: dict[tuple[str, str], tuple[float, float | None]] = {}
 DEFAULT_PRICE_CACHE_TTL_SECONDS = 60.0
 
+_CANDLES_CACHE_LOCK = threading.Lock()
+_CANDLES_CACHE: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
+US_CANDLES_CACHE_TTL_SECONDS = 5.0 * 60.0  # 5 minutes
+CRYPTO_CANDLES_CACHE_TTL_SECONDS = 2.0 * 60.0  # 2 minutes
+
 BINANCE_KLINES_URL = "https://api.binance.com/api/v3/klines"
 BINANCE_TICKER_PRICE_URL = "https://api.binance.com/api/v3/ticker/price"
 
@@ -278,6 +283,56 @@ def clear_price_cache() -> None:
     """Clear the in-memory live quote cache (useful for tests)."""
     with _PRICE_CACHE_LOCK:
         _PRICE_CACHE.clear()
+
+
+def clear_candles_cache() -> None:
+    """Clear the in-memory OHLCV candles TTL cache (useful for tests)."""
+    with _CANDLES_CACHE_LOCK:
+        _CANDLES_CACHE.clear()
+
+
+def fetch_market_candles_cached(
+    symbol: str,
+    market: Literal["US", "CRYPTO"],
+    *,
+    ttl_seconds: float | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Fetch OHLCV candles (US 1d / Crypto 4h) with a thread-safe in-memory TTL cache.
+
+    Returns (candles, cached_hit).
+    """
+    clean_symbol = str(symbol or "").upper().strip()
+    clean_market: Literal["US", "CRYPTO"] = "CRYPTO" if str(market).upper().strip() == "CRYPTO" else "US"
+    if not clean_symbol:
+        return [], False
+
+    effective_ttl = (
+        float(ttl_seconds)
+        if ttl_seconds is not None
+        else (
+            US_CANDLES_CACHE_TTL_SECONDS
+            if clean_market == "US"
+            else CRYPTO_CANDLES_CACHE_TTL_SECONDS
+        )
+    )
+    cache_key = (clean_symbol, clean_market)
+    now_mono = time.monotonic()
+
+    if effective_ttl > 0.0:
+        with _CANDLES_CACHE_LOCK:
+            cached = _CANDLES_CACHE.get(cache_key)
+            if cached is not None and (now_mono - cached[0]) <= effective_ttl:
+                return [dict(c) for c in cached[1]], True
+
+    if clean_market == "US":
+        rows = fetch_us_candles(clean_symbol, period="1y", interval="1d")
+    else:
+        rows = fetch_crypto_candles(clean_symbol, interval="4h", limit=260)
+
+    store_ts = time.monotonic()
+    with _CANDLES_CACHE_LOCK:
+        _CANDLES_CACHE[cache_key] = (store_ts, [dict(c) for c in rows])
+    return rows, False
 
 
 def fetch_latest_prices_batch(

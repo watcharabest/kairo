@@ -162,6 +162,8 @@ def _build_calculation_trace(row: dict[str, Any]) -> dict[str, Any]:
             "meta_tier": row.get("meta_tier"),
             "threshold": stored_meta.get("threshold", 0.55),
             "status": stored_meta.get("status"),
+            "feature_contributions": stored_meta.get("feature_contributions") or [],
+            "shap_base_value": stored_meta.get("shap_base_value"),
         },
         "catalyst": stored_catalyst if stored_catalyst is not None else (report if isinstance(report, dict) else None),
     }

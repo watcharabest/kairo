@@ -42,6 +42,14 @@ FEATURE_NAMES: tuple[str, ...] = (
 MIN_TOTAL_SIGNALS = 20
 
 
+class FeatureContribution(BaseModel):
+    """Per-feature LightGBM native SHAP contribution (log-odds space)."""
+
+    feature: str
+    value: float
+    contribution: float
+
+
 class MetaPrediction(BaseModel):
     """Meta-labeling confidence output for a single trade setup."""
 
@@ -51,6 +59,8 @@ class MetaPrediction(BaseModel):
     threshold: float = 0.55
     pooled_samples: int = Field(default=0, ge=0)
     pooled_tickers: int = Field(default=0, ge=0)
+    feature_contributions: list[FeatureContribution] = Field(default_factory=list)
+    shap_base_value: float | None = None
 
 
 class StrategyComparisonMetrics(BaseModel):
@@ -670,6 +680,35 @@ class MetaLabelingModel:
             )
             prob = float(self._booster.predict(row)[0])
             prob = max(0.0, min(1.0, round(prob, 4)))
+
+            top_contributions: list[FeatureContribution] = []
+            shap_base_value: float | None = None
+            try:
+                raw_contrib = self._booster.predict(row, pred_contrib=True)
+                contrib_row = raw_contrib[0] if len(raw_contrib) > 0 else []
+                if len(contrib_row) == len(FEATURE_NAMES) + 1:
+                    raw_base = float(contrib_row[-1])
+                    if math.isfinite(raw_base):
+                        shap_base_value = round(raw_base, 4)
+                    all_contribs: list[FeatureContribution] = []
+                    for idx, name in enumerate(FEATURE_NAMES):
+                        c_val = float(contrib_row[idx])
+                        if not math.isfinite(c_val):
+                            continue
+                        all_contribs.append(
+                            FeatureContribution(
+                                feature=name,
+                                value=round(_safe_float(features.get(name, 0.0)), 6),
+                                contribution=round(c_val, 4),
+                            )
+                        )
+                    all_contribs.sort(
+                        key=lambda item: (-abs(item.contribution), item.feature)
+                    )
+                    top_contributions = all_contribs[:5]
+            except Exception as shap_exc:
+                logger.warning("LightGBM pred_contrib extraction failed: %s", shap_exc)
+
             return MetaPrediction(
                 meta_prob=prob,
                 meta_tier=_tier_from_prob(prob),
@@ -677,6 +716,8 @@ class MetaLabelingModel:
                 threshold=eff_threshold,
                 pooled_samples=self.pooled_samples,
                 pooled_tickers=self.pooled_tickers,
+                feature_contributions=top_contributions,
+                shap_base_value=shap_base_value,
             )
         except Exception as exc:
             logger.warning("MetaLabelingModel prediction failed: %s", exc)
