@@ -165,6 +165,52 @@ def test_backtest_gap_guardrail_skips_entry() -> None:
     assert res["total_trades"] == 0
 
 
+def test_backtest_us_normal_overnight_open_fills_within_atr_chase() -> None:
+    """Normal US overnight open slightly above entry_high (within 0.85 ATR & RR>=1.5) should fill."""
+    base, _ = _make_signal_base()
+    first_sig_idx = next(
+        i
+        for i in range(54, len(base))
+        if evaluate_ema_pullback("NVDA", "US", base[: i + 1]) is not None
+    )
+    prefix = base[: first_sig_idx + 1]
+    sig = evaluate_ema_pullback("NVDA", "US", prefix)
+    assert sig is not None
+
+    atr14 = float(sig["indicators"]["atr14"])
+    entry_h = float(sig["entry_high"])
+    tp = float(sig["target_price"])
+    sl = float(sig["stop_loss"])
+    t0 = datetime.fromisoformat(prefix[-1]["timestamp"])
+
+    # Open +0.4 ATR above entry_high (within 0.85 ATR US chase cap), then hit target next bar
+    open_fill = round(entry_h + 0.4 * atr14, 2)
+    bars = [
+        {
+            "timestamp": (t0 + timedelta(days=1)).isoformat(),
+            "open": open_fill,
+            "high": open_fill + 0.5,
+            "low": max(sl + 0.5, open_fill - 0.3),
+            "close": open_fill + 0.3,
+            "volume": 1_500_000.0,
+        },
+        {
+            "timestamp": (t0 + timedelta(days=2)).isoformat(),
+            "open": open_fill + 0.3,
+            "high": tp + 0.5,
+            "low": open_fill,
+            "close": tp,
+            "volume": 1_800_000.0,
+        },
+    ]
+
+    res = run_backtest("NVDA", "US", prefix + bars)
+    assert res["skipped_gaps"] == 0
+    assert res["total_trades"] == 1
+    assert res["wins"] == 1
+    assert res["trades"][0]["entry_price"] == open_fill
+
+
 def test_backtest_metrics_and_api_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify full metric calculations and POST /api/backtest response schema."""
     base, _ = _make_signal_base()

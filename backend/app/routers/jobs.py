@@ -11,7 +11,11 @@ from app.core.config import Settings, get_settings
 from app.core.supabase import get_supabase_admin
 from app.engine.catalyst_agent import CatalystAgent
 from app.engine.gap_guardrail import evaluate_gap_guardrail
-from app.engine.meta_labeling import score_candidate_with_meta_model
+from app.engine.meta_labeling import (
+    MetaLabelingModel,
+    fit_pooled_meta_model,
+    score_candidate_with_meta_model,
+)
 from app.engine.news_fetcher import fetch_news_headlines
 from app.engine.regime_gate import evaluate_macro_regime
 from app.engine.risk_gate import validate_trade_plan
@@ -247,6 +251,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
         )
 
         universe: dict[str, list[dict[str, Any]]] = {}
+        benchmark_candles: list[dict[str, Any]] | None = None
 
         if body.demo_mode:
             universe = _get_demo_universe(body.market)
@@ -353,6 +358,13 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     )
 
         # Step 3: Evaluate EMA20/50 pullback + Risk Gatekeeper
+        # Lazily fit one pooled multi-ticker LightGBM model for the scan universe
+        pooled_meta_model: MetaLabelingModel | None = None
+        pooled_meta_fitted = False
+        macro_bull_flag: bool | None = (
+            bool(regime_info["allow_longs"]) if regime_info is not None else None
+        )
+
         for symbol, candles in universe.items():
             plan = evaluate_ema_pullback(symbol, body.market, candles)
             if plan is None:
@@ -410,6 +422,9 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 if body.demo_mode and candles
                 else fetch_latest_price(symbol, body.market)
             )
+            raw_atr = (plan.get("indicators") or {}).get("atr14")
+            atr14 = float(raw_atr) if raw_atr is not None else None
+            prev_close = float(candles[-1]["close"]) if candles else None
             gap_result = evaluate_gap_guardrail(
                 planned_entry=float(plan["entry_high"]),
                 stop_loss=float(plan["stop_loss"]),
@@ -417,6 +432,9 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 live_price=live_price,
                 max_chase_pct=settings.gap_max_chase_pct,
                 min_effective_rr=settings.gap_min_effective_rr,
+                market=body.market,
+                atr=atr14,
+                prev_close=prev_close,
             )
             gap_pct_str = (
                 f"{gap_result.gap_pct * 100:+.2f}%"
@@ -444,11 +462,26 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 },
             )
 
+            if not pooled_meta_fitted:
+                bench_map = (
+                    {body.market: benchmark_candles}
+                    if benchmark_candles is not None
+                    else None
+                )
+                pooled_meta_model = fit_pooled_meta_model(
+                    universe,
+                    market=body.market,
+                    benchmark_candles_by_market=bench_map,
+                )
+                pooled_meta_fitted = True
+
             meta_pred = score_candidate_with_meta_model(
                 candles=candles,
                 plan=plan,
                 symbol=symbol,
                 market=body.market,
+                pooled_model=pooled_meta_model,
+                macro_regime_bull=macro_bull_flag,
             )
             _write_log(
                 db,
@@ -475,16 +508,25 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "planned_entry": float(plan["entry_high"]),
                     "live_price": gap_result.live_price,
                     "gap_pct": gap_result.gap_pct,
+                    "gap_atr": gap_result.gap_atr,
+                    "overnight_gap_atr": gap_result.overnight_gap_atr,
                     "effective_rr": gap_result.effective_rr,
                     "status": gap_result.status,
+                    "mode": gap_result.mode,
+                    "market": gap_result.market,
                     "max_chase_pct": settings.gap_max_chase_pct,
+                    "max_chase_atr": gap_result.max_chase_atr,
+                    "max_overnight_shock_atr": gap_result.max_overnight_shock_atr,
                     "min_effective_rr": settings.gap_min_effective_rr,
+                    "threshold_formula": gap_result.threshold_formula,
                 },
                 "meta": {
                     "meta_prob": meta_pred.meta_prob,
                     "meta_tier": meta_pred.meta_tier,
-                    "threshold": 0.55,
+                    "threshold": meta_pred.threshold,
                     "status": meta_pred.status,
+                    "pooled_samples": meta_pred.pooled_samples,
+                    "pooled_tickers": meta_pred.pooled_tickers,
                 },
             }
 

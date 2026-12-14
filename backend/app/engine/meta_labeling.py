@@ -9,6 +9,8 @@ import lightgbm as lgb
 import pandas as pd
 from pydantic import BaseModel, Field
 
+from app.engine.gap_guardrail import evaluate_gap_guardrail, normalize_asset_class
+from app.engine.regime_gate import evaluate_macro_regime
 from app.engine.risk_gate import validate_trade_plan
 from app.engine.rules.ema_pullback import (
     compute_atr,
@@ -19,6 +21,8 @@ from app.engine.rules.ema_pullback import (
 
 logger = logging.getLogger(__name__)
 
+# All features are strictly causal (<= t) and scale-invariant / normalized so
+# multi-ticker LightGBM pooling never leaks raw price-level bias.
 FEATURE_NAMES: tuple[str, ...] = (
     "ema_spread_pct",
     "dist_to_ema20_pct",
@@ -27,6 +31,12 @@ FEATURE_NAMES: tuple[str, ...] = (
     "vol_ratio_20",
     "return_5bar",
     "rr_ratio",
+    "dist_to_ema20_atr",
+    "ema_spread_atr",
+    "close_zscore_20",
+    "return_5bar_atr",
+    "macro_regime_bull",
+    "is_crypto",
 )
 
 MIN_TOTAL_SIGNALS = 20
@@ -39,6 +49,8 @@ class MetaPrediction(BaseModel):
     meta_tier: Literal["HIGH", "MEDIUM", "LOW", "UNAVAILABLE"]
     status: Literal["ok", "fallback_insufficient_data", "fallback_error"]
     threshold: float = 0.55
+    pooled_samples: int = Field(default=0, ge=0)
+    pooled_tickers: int = Field(default=0, ge=0)
 
 
 class StrategyComparisonMetrics(BaseModel):
@@ -59,6 +71,8 @@ class WalkForwardEvalReport(BaseModel):
     test_size: int = Field(ge=0)
     threshold: float
     roc_auc: float | None = None
+    oos_accuracy: float | None = None
+    pooled_tickers: int = Field(default=0, ge=0)
     base_test_metrics: StrategyComparisonMetrics
     meta_filtered_test_metrics: StrategyComparisonMetrics
     feature_importances: dict[str, float] = Field(default_factory=dict)
@@ -71,6 +85,10 @@ class LabeledSignal:
     label: int
     realized_r: float
     features: dict[str, float]
+    symbol: str = ""
+    market: str = "US"
+    entry_timestamp: str = ""
+    exit_timestamp: str = ""
 
 
 def _safe_float(val: Any, default: float = 0.0) -> float:
@@ -84,8 +102,11 @@ def _safe_float(val: Any, default: float = 0.0) -> float:
 def extract_signal_features(
     candles_up_to_t: list[dict[str, Any]],
     plan: dict[str, Any],
+    *,
+    market: str | None = None,
+    macro_regime_bull: bool | None = None,
 ) -> dict[str, float]:
-    """Extract strictly causal (<= t) tabular features for meta-labeling."""
+    """Extract strictly causal (<= t), scale-invariant tabular features for meta-labeling."""
     closes = [_safe_float(c.get("close"), 0.0) for c in candles_up_to_t]
     volumes = [_safe_float(c.get("volume"), 0.0) for c in candles_up_to_t]
 
@@ -101,10 +122,25 @@ def extract_signal_features(
     atr14 = compute_atr(candles_up_to_t, 14)
     rsi14 = compute_rsi(closes, 14)
 
+    has_atr = atr14 is not None and atr14 > 0.0
     ema_spread_pct = (ema20 - ema50) / close_t
     dist_to_ema20_pct = (close_t - ema20) / close_t
-    atr_pct = (atr14 / close_t) if (atr14 is not None and atr14 > 0.0) else 0.0
+    atr_pct = (atr14 / close_t) if has_atr else 0.0
     rsi_val = rsi14 if rsi14 is not None else 50.0
+
+    # ATR-normalized distance and trend spread (scale-invariant across assets)
+    dist_to_ema20_atr = ((close_t - ema20) / atr14) if has_atr else 0.0
+    ema_spread_atr = ((ema20 - ema50) / atr14) if has_atr else 0.0
+
+    # 20-bar rolling close Z-score (strictly causal <= t)
+    z_window = closes[-20:] if len(closes) >= 2 else closes
+    if len(z_window) >= 2:
+        mean_20 = sum(z_window) / len(z_window)
+        var_20 = sum((x - mean_20) ** 2 for x in z_window) / len(z_window)
+        std_20 = math.sqrt(var_20)
+        close_zscore_20 = (close_t - mean_20) / std_20 if std_20 > 1e-12 else 0.0
+    else:
+        close_zscore_20 = 0.0
 
     # Volume ratio: volume_t / mean(volume[t-20:t])
     if len(volumes) >= 2:
@@ -116,13 +152,25 @@ def extract_signal_features(
     else:
         vol_ratio_20 = 1.0
 
-    # 5-bar return: (close_t - close_{t-5}) / close_{t-5}
+    # 5-bar return and ATR-normalized 5-bar momentum
     if len(closes) >= 6 and closes[-6] > 0.0:
         return_5bar = (close_t - closes[-6]) / closes[-6]
+        return_5bar_atr = ((close_t - closes[-6]) / atr14) if has_atr else 0.0
     else:
         return_5bar = 0.0
+        return_5bar_atr = 0.0
 
     rr_ratio = _safe_float(plan.get("rr_ratio"), 0.0)
+
+    resolved_market = normalize_asset_class(market or str(plan.get("market") or "US")) or "US"
+    is_crypto = 1.0 if resolved_market == "CRYPTO" else 0.0
+
+    if macro_regime_bull is True:
+        regime_flag = 1.0
+    elif macro_regime_bull is False:
+        regime_flag = 0.0
+    else:
+        regime_flag = 0.5
 
     return {
         "ema_spread_pct": round(ema_spread_pct, 6),
@@ -132,6 +180,12 @@ def extract_signal_features(
         "vol_ratio_20": round(vol_ratio_20, 4),
         "return_5bar": round(return_5bar, 6),
         "rr_ratio": round(rr_ratio, 4),
+        "dist_to_ema20_atr": round(dist_to_ema20_atr, 4),
+        "ema_spread_atr": round(ema_spread_atr, 4),
+        "close_zscore_20": round(close_zscore_20, 4),
+        "return_5bar_atr": round(return_5bar_atr, 4),
+        "macro_regime_bull": regime_flag,
+        "is_crypto": is_crypto,
     }
 
 
@@ -139,10 +193,13 @@ def _simulate_label_from_future(
     candles: list[dict[str, Any]],
     signal_bar_idx: int,
     plan: dict[str, Any],
+    *,
+    market: str = "US",
     max_hold_bars: int = 20,
 ) -> tuple[int, int, int, float] | None:
     """Determine binary outcome strictly from bars > signal_bar_idx.
 
+    Uses the calibrated asset-class aware, ATR-normalized gap guardrail on bar t+1.
     Returns (entry_bar_idx, exit_bar_idx, label, realized_r) or None if skipped.
     """
     entry_idx = signal_bar_idx + 1
@@ -152,16 +209,29 @@ def _simulate_label_from_future(
     entry_high = _safe_float(plan.get("entry_high"), 0.0)
     stop_loss = _safe_float(plan.get("stop_loss"), 0.0)
     target_price = _safe_float(plan.get("target_price"), 0.0)
+    raw_atr = (plan.get("indicators") or {}).get("atr14")
+    atr14 = _safe_float(raw_atr, 0.0) if raw_atr is not None else 0.0
+    if atr14 <= 0.0:
+        computed_atr = compute_atr(candles[: signal_bar_idx + 1], 14)
+        atr14 = float(computed_atr) if computed_atr is not None else 0.0
 
+    prev_close = _safe_float(candles[signal_bar_idx].get("close"), 0.0)
     bar_next = candles[entry_idx]
     open_next = _safe_float(bar_next.get("open"), 0.0)
-    low_next = _safe_float(bar_next.get("low"), 0.0)
 
-    # Gap guardrail: skip if next open gaps above entry_high or below stop_loss
-    if open_next > entry_high or open_next <= stop_loss or low_next > entry_high:
+    gap_eval = evaluate_gap_guardrail(
+        planned_entry=entry_high,
+        stop_loss=stop_loss,
+        target_price=target_price,
+        live_price=open_next,
+        market=market,
+        atr=atr14 if atr14 > 0.0 else None,
+        prev_close=prev_close if prev_close > 0.0 else None,
+    )
+    if gap_eval.status != "ACTIONABLE":
         return None
 
-    fill_price = min(open_next, entry_high)
+    fill_price = open_next
     risk = fill_price - stop_loss
     if risk <= 0.0:
         return None
@@ -195,17 +265,23 @@ def build_meta_dataset(
     market: str = "US",
     evaluator: Callable[[str, str, list[dict[str, Any]]], dict[str, Any] | None] | None = None,
     max_hold_bars: int = 20,
+    benchmark_candles: list[dict[str, Any]] | None = None,
 ) -> list[LabeledSignal]:
     """Walk historical candles chronologically and build zero-look-ahead labeled signals."""
     eval_fn = evaluator if evaluator is not None else evaluate_ema_pullback
+    symbol_norm = symbol.upper().strip() or "SYNTH"
+    market_norm = normalize_asset_class(market) or "US"
     samples: list[LabeledSignal] = []
 
     if len(candles) < 57:
         return samples
 
+    bench_idx = 0
+    bench_len = len(benchmark_candles) if benchmark_candles else 0
+
     for t in range(54, len(candles) - 1):
         window = candles[: t + 1]
-        plan = eval_fn(symbol, market, window)
+        plan = eval_fn(symbol_norm, market_norm, window)
         if plan is None:
             continue
         passed, _reason = validate_trade_plan(plan, min_rr=2.0)
@@ -216,13 +292,32 @@ def build_meta_dataset(
             candles,
             signal_bar_idx=t,
             plan=plan,
+            market=market_norm,
             max_hold_bars=max_hold_bars,
         )
         if outcome is None:
             continue
 
+        ts_t = str(candles[t].get("timestamp") or "")
+        macro_bull: bool | None = None
+        if benchmark_candles is not None:
+            while (
+                bench_idx < bench_len
+                and str(benchmark_candles[bench_idx].get("timestamp") or "") <= ts_t
+            ):
+                bench_idx += 1
+            regime = evaluate_macro_regime(market_norm, benchmark_candles[:bench_idx])
+            macro_bull = bool(regime["allow_longs"])
+
         entry_idx, exit_idx, label, realized_r = outcome
-        features = extract_signal_features(window, plan)
+        features = extract_signal_features(
+            window,
+            plan,
+            market=market_norm,
+            macro_regime_bull=macro_bull,
+        )
+        entry_ts = str(candles[entry_idx].get("timestamp") or "")
+        exit_ts = str(candles[exit_idx].get("timestamp") or "")
         samples.append(
             LabeledSignal(
                 entry_bar_idx=entry_idx,
@@ -230,19 +325,89 @@ def build_meta_dataset(
                 label=label,
                 realized_r=realized_r,
                 features=features,
+                symbol=symbol_norm,
+                market=market_norm,
+                entry_timestamp=entry_ts,
+                exit_timestamp=exit_ts,
             )
         )
 
     return samples
 
 
+def build_pooled_meta_dataset(
+    universe: dict[str, list[dict[str, Any]]],
+    *,
+    market: str = "US",
+    market_map: dict[str, str] | None = None,
+    benchmark_candles_by_market: dict[str, list[dict[str, Any]]] | None = None,
+    evaluator: Callable[[str, str, list[dict[str, Any]]], dict[str, Any] | None] | None = None,
+    max_hold_bars: int = 20,
+    exclude_last_bar: bool = False,
+) -> list[LabeledSignal]:
+    """Pool zero-look-ahead labeled signals across all tickers in a universe.
+
+    When `exclude_last_bar=True` (used for live inference), slices `candles[:-1]` for
+    every ticker so no current-bar information can leak into training labels.
+    """
+    pooled: list[LabeledSignal] = []
+    for symbol, candles in universe.items():
+        if not candles:
+            continue
+        series = candles[:-1] if exclude_last_bar else candles
+        if len(series) < 57:
+            continue
+        sym_market_raw = (market_map or {}).get(symbol, market)
+        sym_market = normalize_asset_class(sym_market_raw) or "US"
+        bench = (
+            benchmark_candles_by_market.get(sym_market)
+            if benchmark_candles_by_market
+            else None
+        )
+        ticker_samples = build_meta_dataset(
+            series,
+            symbol=symbol,
+            market=sym_market,
+            evaluator=evaluator,
+            max_hold_bars=max_hold_bars,
+            benchmark_candles=bench,
+        )
+        pooled.extend(ticker_samples)
+
+    if pooled and all(s.entry_timestamp and s.exit_timestamp for s in pooled):
+        pooled.sort(
+            key=lambda s: (s.entry_timestamp, s.exit_timestamp, s.symbol, s.entry_bar_idx)
+        )
+    else:
+        pooled.sort(key=lambda s: (s.entry_bar_idx, s.exit_bar_idx, s.symbol))
+    return pooled
+
+
 def split_purged_temporal(
     samples: list[LabeledSignal],
     train_ratio: float = 0.65,
 ) -> tuple[list[LabeledSignal], list[LabeledSignal]]:
-    """Chronological train/test split with strict purging of overlapping outcomes."""
+    """Chronological train/test split with strict purging of overlapping outcomes.
+
+    Uses ISO-8601 timestamps across multi-ticker pooled datasets when present on all
+    samples, guaranteeing zero cross-ticker future lookahead leakage. Falls back to
+    bar-index ordering when timestamps are absent.
+    """
     if len(samples) < 2:
         return [], list(samples)
+
+    use_timestamps = all(bool(s.entry_timestamp and s.exit_timestamp) for s in samples)
+    if use_timestamps:
+        ordered = sorted(
+            samples,
+            key=lambda s: (s.entry_timestamp, s.exit_timestamp, s.symbol, s.entry_bar_idx),
+        )
+        split_idx = max(1, min(len(ordered) - 1, int(len(ordered) * train_ratio)))
+        raw_train = ordered[:split_idx]
+        test_samples = ordered[split_idx:]
+        first_test_ts = test_samples[0].entry_timestamp
+        purged_train = [s for s in raw_train if s.exit_timestamp < first_test_ts]
+        return purged_train, test_samples
 
     ordered = sorted(samples, key=lambda s: (s.entry_bar_idx, s.exit_bar_idx))
     split_idx = max(1, min(len(ordered) - 1, int(len(ordered) * train_ratio)))
@@ -327,25 +492,38 @@ def _compute_roc_auc(y_true: list[int], y_score: list[float]) -> float | None:
     return round(u_stat / (n_pos * n_neg), 4)
 
 
+def _count_unique_tickers(samples: list[LabeledSignal]) -> int:
+    symbols = {s.symbol for s in samples if s.symbol}
+    return len(symbols) if symbols else (1 if samples else 0)
+
+
 class MetaLabelingModel:
     """Conservative shallow LightGBM meta-labeling classifier with purged walk-forward eval."""
 
     def __init__(self, threshold: float = 0.55) -> None:
         self.threshold = float(threshold)
         self._booster: lgb.Booster | None = None
+        self.pooled_samples: int = 0
+        self.pooled_tickers: int = 0
 
     def _train_booster(
         self,
         X_train: pd.DataFrame,
         y_train: list[int],
     ) -> lgb.Booster:
+        n_train = len(y_train)
+        min_leaf = max(5, min(20, n_train // 15))
         params: dict[str, Any] = {
             "objective": "binary",
             "boosting_type": "gbdt",
             "max_depth": 3,
             "num_leaves": 7,
             "learning_rate": 0.05,
-            "min_data_in_leaf": 5,
+            "min_data_in_leaf": min_leaf,
+            "feature_fraction": 0.85,
+            "bagging_fraction": 0.85,
+            "bagging_freq": 1,
+            "lambda_l2": 1.0,
             "seed": 42,
             "deterministic": True,
             "verbose": -1,
@@ -364,6 +542,8 @@ class MetaLabelingModel:
 
     def fit_for_inference(self, samples: list[LabeledSignal]) -> bool:
         """Fit on historical labeled signals if minimum sample & class diversity checks pass."""
+        self.pooled_samples = len(samples)
+        self.pooled_tickers = _count_unique_tickers(samples)
         if len(samples) < MIN_TOTAL_SIGNALS:
             self._booster = None
             return False
@@ -389,6 +569,9 @@ class MetaLabelingModel:
             samples, train_ratio=train_ratio
         )
         base_metrics = _compute_r_metrics(test_samples)
+        n_tickers = _count_unique_tickers(samples)
+        self.pooled_samples = len(samples)
+        self.pooled_tickers = n_tickers
 
         y_train = [s.label for s in train_samples]
         if (
@@ -404,6 +587,8 @@ class MetaLabelingModel:
                 test_size=len(test_samples),
                 threshold=eff_threshold,
                 roc_auc=None,
+                oos_accuracy=None,
+                pooled_tickers=n_tickers,
                 base_test_metrics=base_metrics,
                 meta_filtered_test_metrics=StrategyComparisonMetrics(
                     trades=0,
@@ -424,6 +609,12 @@ class MetaLabelingModel:
 
         probs = [float(p) for p in booster.predict(X_test)]
         roc_auc = _compute_roc_auc(y_test, probs)
+        correct = sum(
+            1
+            for y_t, prob in zip(y_test, probs)
+            if (1 if prob >= eff_threshold else 0) == y_t
+        )
+        oos_accuracy = round(correct / len(y_test), 4) if y_test else None
 
         filtered_samples = [
             sample
@@ -449,6 +640,8 @@ class MetaLabelingModel:
             test_size=len(test_samples),
             threshold=eff_threshold,
             roc_auc=roc_auc,
+            oos_accuracy=oos_accuracy,
+            pooled_tickers=n_tickers,
             base_test_metrics=base_metrics,
             meta_filtered_test_metrics=filtered_metrics,
             feature_importances=importances,
@@ -467,6 +660,8 @@ class MetaLabelingModel:
                 meta_tier="UNAVAILABLE",
                 status="fallback_insufficient_data",
                 threshold=eff_threshold,
+                pooled_samples=self.pooled_samples,
+                pooled_tickers=self.pooled_tickers,
             )
         try:
             row = pd.DataFrame(
@@ -480,6 +675,8 @@ class MetaLabelingModel:
                 meta_tier=_tier_from_prob(prob),
                 status="ok",
                 threshold=eff_threshold,
+                pooled_samples=self.pooled_samples,
+                pooled_tickers=self.pooled_tickers,
             )
         except Exception as exc:
             logger.warning("MetaLabelingModel prediction failed: %s", exc)
@@ -488,7 +685,30 @@ class MetaLabelingModel:
                 meta_tier="UNAVAILABLE",
                 status="fallback_error",
                 threshold=eff_threshold,
+                pooled_samples=self.pooled_samples,
+                pooled_tickers=self.pooled_tickers,
             )
+
+
+def fit_pooled_meta_model(
+    universe: dict[str, list[dict[str, Any]]],
+    *,
+    market: str = "US",
+    market_map: dict[str, str] | None = None,
+    benchmark_candles_by_market: dict[str, list[dict[str, Any]]] | None = None,
+    threshold: float = 0.55,
+) -> MetaLabelingModel:
+    """Build a pooled multi-ticker historical dataset (strictly excluding latest bar) and fit."""
+    model = MetaLabelingModel(threshold=threshold)
+    samples = build_pooled_meta_dataset(
+        universe,
+        market=market,
+        market_map=market_map,
+        benchmark_candles_by_market=benchmark_candles_by_market,
+        exclude_last_bar=True,
+    )
+    model.fit_for_inference(samples)
+    return model
 
 
 def score_candidate_with_meta_model(
@@ -497,9 +717,45 @@ def score_candidate_with_meta_model(
     symbol: str,
     market: str,
     threshold: float = 0.55,
+    *,
+    pooled_model: MetaLabelingModel | None = None,
+    universe: dict[str, list[dict[str, Any]]] | None = None,
+    benchmark_candles: list[dict[str, Any]] | None = None,
+    macro_regime_bull: bool | None = None,
 ) -> MetaPrediction:
-    """Train on historical signals strictly prior to current bar and score current plan."""
+    """Score a candidate trade plan using a pooled multi-ticker LightGBM meta-model.
+
+    Priority order:
+      1. Reuse a pre-fitted `pooled_model` if provided (avoids re-training per ticker).
+      2. If `universe` is provided, pool strictly historical signals (`candles[:-1]`) across
+         all tickers in `universe`.
+      3. Otherwise fall back to single-ticker historical signals (`candles[:-1]`).
+    """
     try:
+        features = extract_signal_features(
+            candles,
+            plan,
+            market=market,
+            macro_regime_bull=macro_regime_bull,
+        )
+
+        if pooled_model is not None:
+            return pooled_model.predict(features, threshold=threshold)
+
+        market_norm = normalize_asset_class(market) or "US"
+        bench_map = (
+            {market_norm: benchmark_candles} if benchmark_candles is not None else None
+        )
+
+        if universe:
+            model = fit_pooled_meta_model(
+                universe,
+                market=market_norm,
+                benchmark_candles_by_market=bench_map,
+                threshold=threshold,
+            )
+            return model.predict(features, threshold=threshold)
+
         if len(candles) < 80:
             return MetaPrediction(
                 meta_prob=None,
@@ -509,7 +765,12 @@ def score_candidate_with_meta_model(
             )
         # Strictly exclude the current bar from training labels
         history = candles[:-1]
-        samples = build_meta_dataset(history, symbol=symbol, market=market)
+        samples = build_meta_dataset(
+            history,
+            symbol=symbol,
+            market=market_norm,
+            benchmark_candles=benchmark_candles,
+        )
         model = MetaLabelingModel(threshold=threshold)
         if not model.fit_for_inference(samples):
             return MetaPrediction(
@@ -517,8 +778,9 @@ def score_candidate_with_meta_model(
                 meta_tier="UNAVAILABLE",
                 status="fallback_insufficient_data",
                 threshold=threshold,
+                pooled_samples=len(samples),
+                pooled_tickers=1 if samples else 0,
             )
-        features = extract_signal_features(candles, plan)
         return model.predict(features, threshold=threshold)
     except Exception as exc:
         logger.warning("Meta-scoring failed for %s: %s", symbol, exc)
@@ -530,7 +792,11 @@ def score_candidate_with_meta_model(
         )
 
 
-def generate_synthetic_meta_candles(n_cycles: int = 36) -> list[dict[str, Any]]:
+def generate_synthetic_meta_candles(
+    n_cycles: int = 36,
+    *,
+    base_price: float = 100.0,
+) -> list[dict[str, Any]]:
     """Deterministic multi-regime synthetic OHLCV dataset for offline walk-forward eval.
 
     Alternates high-conviction trend pullbacks (strong volume + clean target follow-through)
@@ -538,7 +804,7 @@ def generate_synthetic_meta_candles(n_cycles: int = 36) -> list[dict[str, Any]]:
     meaningful out-of-sample separation with zero network calls.
     """
     candles: list[dict[str, Any]] = []
-    price = 100.0
+    price = float(base_price)
     bar_idx = 0
 
     def _append_bar(open_p: float, close_p: float, spread_pct: float, volume: float) -> None:
@@ -618,12 +884,15 @@ def generate_synthetic_meta_candles(n_cycles: int = 36) -> list[dict[str, Any]]:
 __all__ = [
     "FEATURE_NAMES",
     "LabeledSignal",
+    "MIN_TOTAL_SIGNALS",
     "MetaLabelingModel",
     "MetaPrediction",
     "StrategyComparisonMetrics",
     "WalkForwardEvalReport",
     "build_meta_dataset",
+    "build_pooled_meta_dataset",
     "extract_signal_features",
+    "fit_pooled_meta_model",
     "generate_synthetic_meta_candles",
     "score_candidate_with_meta_model",
     "split_purged_temporal",

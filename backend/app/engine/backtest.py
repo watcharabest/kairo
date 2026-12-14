@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from typing import Any, Callable, Literal
 
+from app.engine.gap_guardrail import evaluate_gap_guardrail
 from app.engine.regime_gate import evaluate_macro_regime
 from app.engine.risk_gate import validate_trade_plan
-from app.engine.rules.ema_pullback import evaluate_ema_pullback
+from app.engine.rules.ema_pullback import compute_atr, evaluate_ema_pullback
 from app.engine.skill_registry import StrategySkill
 
 
@@ -26,7 +27,9 @@ def run_backtest(
       - At bar t, signal evaluation sees ONLY candles[:t+1] and benchmark bars
         with timestamp <= candles[t]["timestamp"].
       - Entry fill and exit checks occur strictly on bar t+1 onward.
-      - Gap guardrail: if open[t+1] > entry_high, skip trade & count skipped_gaps.
+      - Gap guardrail: evaluates open[t+1] using the asset-class aware, ATR-normalized
+        gap guardrail (distinguishing normal US overnight opens from shock gaps while
+        enforcing minimum effective R:R). Non-actionable gaps are skipped and counted.
       - Conservative same-bar tie-breaker: if low <= stop_loss and high >= target_price
         on the same bar, Stop-Loss is assumed to hit first.
     """
@@ -62,6 +65,7 @@ def run_backtest(
 
     position: dict[str, Any] | None = None
     pending_signal: dict[str, Any] | None = None
+    pending_prev_close: float | None = None
     fee_rate = max(0.0, float(fee_bps)) / 10_000.0
     bench_idx = 0
     bench_len = len(benchmark_candles) if benchmark_candles else 0
@@ -78,11 +82,23 @@ def run_backtest(
             entry_high = float(pending_signal["entry_high"])
             stop_loss = float(pending_signal["stop_loss"])
             target_price = float(pending_signal["target_price"])
+            raw_atr = (pending_signal.get("indicators") or {}).get("atr14")
+            atr14 = float(raw_atr) if raw_atr is not None else compute_atr(candles[:i], 14)
 
-            if open_i > entry_high:
+            gap_eval = evaluate_gap_guardrail(
+                planned_entry=entry_high,
+                stop_loss=stop_loss,
+                target_price=target_price,
+                live_price=open_i,
+                market=market_norm,
+                atr=atr14,
+                prev_close=pending_prev_close,
+            )
+
+            if gap_eval.status != "ACTIONABLE":
                 skipped_gaps += 1
-            elif low_i <= entry_high and open_i > stop_loss:
-                fill_price = min(open_i, entry_high)
+            else:
+                fill_price = open_i
                 risk_per_unit = fill_price - stop_loss
                 if risk_per_unit > 0.0 and equity > 0.0:
                     risk_budget = equity * max(0.0, float(risk_per_trade_pct))
@@ -101,6 +117,7 @@ def run_backtest(
                             "strategy_name": pending_signal["strategy_name"],
                         }
             pending_signal = None
+            pending_prev_close = None
 
         # 2. Check conservative exits on open position (bar t+1 onward)
         if position is not None:
@@ -192,6 +209,7 @@ def run_backtest(
                     passed, _reason = validate_trade_plan(plan, min_rr=2.0)
                     if passed:
                         pending_signal = plan
+                        pending_prev_close = close_i
 
     total_trades = len(trades)
     wins = sum(1 for t in trades if float(t["net_pnl"]) > 0.0)

@@ -144,6 +144,58 @@ def test_gap_guardrail_unknown_price() -> None:
         assert res.effective_rr is None
 
 
+def test_gap_guardrail_atr_asset_class_us_overnight_vs_shock_vs_crypto() -> None:
+    # Setup: planned_entry=100, stop_loss=92, target=120, ATR=4.0, prev_close=101.5
+    # Live price = 103.0 -> chase = +0.75 ATR, overnight = +0.375 ATR, eff_rr = 17 / 11 = 1.55
+    # US allows chase <= 0.85 ATR and overnight <= 1.25 ATR -> ACTIONABLE
+    res_us_normal = evaluate_gap_guardrail(
+        planned_entry=100.0,
+        stop_loss=92.0,
+        target_price=120.0,
+        live_price=103.0,
+        market="US",
+        atr=4.0,
+        prev_close=101.5,
+    )
+    assert res_us_normal.status == "ACTIONABLE"
+    assert res_us_normal.mode == "atr_normalized"
+    assert res_us_normal.market == "US"
+    assert res_us_normal.gap_atr == 0.75
+    assert res_us_normal.overnight_gap_atr == 0.375
+    assert "chase_atr <= 0.85" in res_us_normal.threshold_formula
+    assert "overnight_gap_atr" in res_us_normal.threshold_formula
+
+    # Same +0.75 ATR chase on CRYPTO (24/7 tighter cap 0.60 ATR) -> WAIT_PULLBACK
+    res_crypto_chase = evaluate_gap_guardrail(
+        planned_entry=100.0,
+        stop_loss=92.0,
+        target_price=120.0,
+        live_price=103.0,
+        market="CRYPTO",
+        atr=4.0,
+        prev_close=102.8,
+    )
+    assert res_crypto_chase.status == "WAIT_PULLBACK"
+    assert res_crypto_chase.mode == "atr_normalized"
+    assert res_crypto_chase.market == "CRYPTO"
+    assert res_crypto_chase.max_chase_atr == 0.60
+    assert "max chase 0.60 atr" in res_crypto_chase.reason.lower()
+
+    # US abnormal overnight earnings shock: prev_close=97.0, live=103.0 -> +1.50 ATR overnight > 1.25 ATR
+    res_us_shock = evaluate_gap_guardrail(
+        planned_entry=100.0,
+        stop_loss=92.0,
+        target_price=120.0,
+        live_price=103.0,
+        market="US",
+        atr=4.0,
+        prev_close=97.0,
+    )
+    assert res_us_shock.status == "WAIT_PULLBACK"
+    assert res_us_shock.overnight_gap_atr == 1.5
+    assert "shock limit" in res_us_shock.reason.lower()
+
+
 # ---------------------------------------------------------------------------
 # Live Price Fetcher Unit Tests
 # ---------------------------------------------------------------------------

@@ -13,9 +13,15 @@ from app.engine.meta_labeling import (
     MetaLabelingModel,
     WalkForwardEvalReport,
     build_meta_dataset,
+    build_pooled_meta_dataset,
     generate_synthetic_meta_candles,
 )
-from app.services.market_data import fetch_crypto_candles, fetch_us_candles
+from app.services.market_data import (
+    DEFAULT_CRYPTO_WATCHLIST,
+    DEFAULT_US_WATCHLIST,
+    fetch_crypto_candles,
+    fetch_us_candles,
+)
 
 
 def _format_report_table(
@@ -78,6 +84,11 @@ def main() -> None:
         help="yfinance history period for US equities (default: 2y)",
     )
     parser.add_argument(
+        "--pooled",
+        action="store_true",
+        help="Pool training/eval signals across the entire default US/Crypto watchlist",
+    )
+    parser.add_argument(
         "--threshold",
         type=float,
         default=0.55,
@@ -86,7 +97,9 @@ def main() -> None:
     args = parser.parse_args()
 
     use_synthetic = args.synthetic or (
-        "--symbol" not in sys.argv and "--asset-class" not in sys.argv
+        not args.pooled
+        and "--symbol" not in sys.argv
+        and "--asset-class" not in sys.argv
     )
 
     if use_synthetic:
@@ -94,6 +107,21 @@ def main() -> None:
         symbol = "SYNTH"
         market = "US"
         label = f"SYNTHETIC ({len(candles)} bars)"
+        samples = build_meta_dataset(candles, symbol=symbol, market=market)
+    elif args.pooled:
+        market = "CRYPTO" if args.asset_class.upper() == "CRYPTO" else "US"
+        watchlist = DEFAULT_CRYPTO_WATCHLIST if market == "CRYPTO" else DEFAULT_US_WATCHLIST
+        universe = {}
+        for sym in watchlist:
+            c = (
+                fetch_crypto_candles(sym, interval="4h", limit=1000)
+                if market == "CRYPTO"
+                else fetch_us_candles(sym, period=args.period, interval="1d")
+            )
+            if c:
+                universe[sym] = c
+        samples = build_pooled_meta_dataset(universe, market=market)
+        label = f"POOLED {market} ({len(universe)} tickers)"
     else:
         symbol = args.symbol.upper().strip()
         market = "CRYPTO" if args.asset_class.upper() == "CRYPTO" else "US"
@@ -103,8 +131,8 @@ def main() -> None:
             else fetch_us_candles(symbol, period=args.period, interval="1d")
         )
         label = f"{symbol} ({market}, {len(candles)} bars)"
+        samples = build_meta_dataset(candles, symbol=symbol, market=market)
 
-    samples = build_meta_dataset(candles, symbol=symbol, market=market)
     model = MetaLabelingModel(threshold=args.threshold)
     report = model.fit_and_evaluate(samples, threshold=args.threshold)
     print(_format_report_table(label, report))

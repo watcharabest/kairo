@@ -12,8 +12,11 @@ from app.engine.meta_labeling import (
     MetaLabelingModel,
     WalkForwardEvalReport,
     build_meta_dataset,
+    build_pooled_meta_dataset,
     extract_signal_features,
+    fit_pooled_meta_model,
     generate_synthetic_meta_candles,
+    score_candidate_with_meta_model,
     split_purged_temporal,
 )
 from app.main import app
@@ -125,3 +128,110 @@ def test_meta_evaluate_api_demo_mode() -> None:
     assert "base_test_metrics" in data
     assert "meta_filtered_test_metrics" in data
     assert "feature_importances" in data
+
+
+def test_extract_signal_features_scale_invariance_across_price_levels() -> None:
+    """Scaling all OHLC prices by 10x must leave all pooled features bit-identical."""
+    candles_low = generate_synthetic_meta_candles(n_cycles=4, base_price=50.0)
+    candles_high = copy.deepcopy(candles_low)
+    for bar in candles_high:
+        bar["open"] = round(bar["open"] * 10.0, 4)
+        bar["high"] = round(bar["high"] * 10.0, 4)
+        bar["low"] = round(bar["low"] * 10.0, 4)
+        bar["close"] = round(bar["close"] * 10.0, 4)
+
+    plan = {"rr_ratio": 2.5, "market": "US"}
+    feats_low = extract_signal_features(
+        candles_low[:80], plan, market="US", macro_regime_bull=True
+    )
+    feats_high = extract_signal_features(
+        candles_high[:80], plan, market="US", macro_regime_bull=True
+    )
+    assert feats_low == feats_high
+    assert feats_low["macro_regime_bull"] == 1.0
+    assert feats_low["is_crypto"] == 0.0
+
+    feats_crypto = extract_signal_features(
+        candles_low[:80], plan, market="CRYPTO", macro_regime_bull=False
+    )
+    assert feats_crypto["is_crypto"] == 1.0
+    assert feats_crypto["macro_regime_bull"] == 0.0
+
+
+def test_pooled_purged_temporal_split_uses_timestamps_across_tickers() -> None:
+    """Cross-ticker split must purge any train trade whose exit_timestamp overlaps test."""
+    samples = [
+        LabeledSignal(
+            entry_bar_idx=10,
+            exit_bar_idx=15,
+            label=1,
+            realized_r=2.0,
+            features={name: 0.1 for name in FEATURE_NAMES},
+            symbol="AAPL",
+            market="US",
+            entry_timestamp=f"2025-01-{1 + i:02d}T00:00:00+00:00",
+            # Deliberately make sample 4 (MSFT) exit AFTER test window starts!
+            exit_timestamp=(
+                "2025-01-25T00:00:00+00:00"
+                if i == 4
+                else f"2025-01-{2 + i:02d}T00:00:00+00:00"
+            ),
+        )
+        for i in range(10)
+    ]
+
+    train_samples, test_samples = split_purged_temporal(samples, train_ratio=0.65)
+    assert len(test_samples) >= 1
+    first_test_ts = test_samples[0].entry_timestamp
+    assert all(s.exit_timestamp < first_test_ts for s in train_samples)
+    assert all(s.exit_timestamp != "2025-01-25T00:00:00+00:00" for s in train_samples)
+
+
+def test_pooled_multi_ticker_lightgbm_train_eval_and_inference() -> None:
+    universe = {
+        "NVDA": generate_synthetic_meta_candles(n_cycles=18, base_price=120.0),
+        "AAPL": generate_synthetic_meta_candles(n_cycles=18, base_price=210.0),
+        "BTCUSDT": generate_synthetic_meta_candles(n_cycles=18, base_price=65_000.0),
+    }
+    market_map = {"NVDA": "US", "AAPL": "US", "BTCUSDT": "CRYPTO"}
+
+    pooled = build_pooled_meta_dataset(universe, market_map=market_map)
+    assert len(pooled) >= 60
+
+    model = MetaLabelingModel(threshold=0.55)
+    report = model.fit_and_evaluate(pooled, threshold=0.55, train_ratio=0.65)
+    assert report.pooled_tickers == 3
+    assert report.total_signals == len(pooled)
+    assert report.train_size >= 20
+    assert report.test_size >= 10
+    assert report.roc_auc is not None
+    assert report.oos_accuracy is not None and 0.0 <= report.oos_accuracy <= 1.0
+
+    # Inference via fit_pooled_meta_model + score_candidate_with_meta_model
+    inf_model = fit_pooled_meta_model(universe, market_map=market_map)
+    assert inf_model.is_fitted is True
+    assert inf_model.pooled_tickers == 3
+    pred = score_candidate_with_meta_model(
+        candles=universe["NVDA"],
+        plan={"rr_ratio": 2.5, "market": "US"},
+        symbol="NVDA",
+        market="US",
+        pooled_model=inf_model,
+        macro_regime_bull=True,
+    )
+    assert pred.status == "ok"
+    assert pred.meta_prob is not None
+    assert pred.pooled_tickers == 3
+    assert pred.pooled_samples >= 60
+
+    # Pooled demo API endpoint
+    client = TestClient(app)
+    resp = client.post(
+        "/api/meta/evaluate",
+        json={"demo_mode": True, "pooled": True, "threshold": 0.55},
+    )
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["status"] == "ok"
+    assert payload["pooled_tickers"] == 2
+    assert payload["total_signals"] >= 40
