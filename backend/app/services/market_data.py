@@ -12,7 +12,11 @@ import httpx
 import pandas as pd
 import yfinance as yf
 
+from app.services.finnhub_client import get_us_quote, is_finnhub_configured
+
 logger = logging.getLogger(__name__)
+
+_US_ASSET_CLASSES = ("US", "US_EQUITY", "EQUITY", "STOCK", "ETF")
 
 _PRICE_CACHE_LOCK = threading.Lock()
 _PRICE_CACHE: dict[tuple[str, str], tuple[float, float | None]] = {}
@@ -326,6 +330,10 @@ def fetch_latest_prices_batch(
         try:
             if fetcher is not None:
                 val = fetcher(sym, mkt)
+            elif mkt in _US_ASSET_CLASSES and is_finnhub_configured():
+                val = get_us_quote(sym, timeout=timeout)
+                if _positive_finite_float(val) is None:
+                    val = fetch_latest_price(sym, mkt, timeout=timeout)
             else:
                 val = fetch_latest_price(sym, mkt, timeout=timeout)
             return key, _positive_finite_float(val)

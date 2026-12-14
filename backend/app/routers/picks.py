@@ -7,7 +7,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.core.config import Settings, get_settings
 from app.core.supabase import get_supabase_admin
+from app.engine.catalyst import evaluate_earnings_blackout
 from app.engine.sniper_watch import evaluate_pick_live_status
+from app.services.finnhub_client import (
+    get_company_news,
+    get_upcoming_earnings,
+    is_finnhub_configured,
+)
 from app.services.line_client import dispatch_pick_line_alert
 from app.services.market_data import (
     DEFAULT_PRICE_CACHE_TTL_SECONDS,
@@ -27,6 +33,96 @@ _PHASE3_OPTIONAL_FIELDS = (
 )
 
 
+_US_MARKETS = ("US", "US_EQUITY", "EQUITY", "STOCK", "ETF")
+
+
+def _normalize_news_headlines(raw: Any, limit: int = 3) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        headline = str(item.get("headline") or "").strip()
+        if not headline:
+            continue
+        out.append(
+            {
+                "headline": headline,
+                "source": str(item.get("source") or "").strip() or "Finnhub",
+                "datetime_utc": item.get("datetime_utc"),
+                "url": str(item.get("url") or "").strip(),
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _build_catalyst_context(
+    row: dict[str, Any],
+    *,
+    allow_live_enrichment: bool = True,
+) -> dict[str, Any]:
+    """Extract catalyst_context from calculation_trace['catalyst'] or cached Finnhub data."""
+    report = row.get("catalyst_report")
+    trace = (
+        report.get("calculation_trace")
+        if isinstance(report, dict) and isinstance(report.get("calculation_trace"), dict)
+        else (
+            row.get("calculation_trace")
+            if isinstance(row.get("calculation_trace"), dict)
+            else {}
+        )
+    )
+    stored_cat = trace.get("catalyst") if isinstance(trace.get("catalyst"), dict) else None
+    has_structured_catalyst = isinstance(stored_cat, dict) and any(
+        k in stored_cat
+        for k in ("next_earnings_date", "days_until_earnings", "earnings_status", "news_headlines", "data_source")
+    )
+
+    if has_structured_catalyst and stored_cat is not None:
+        next_date = stored_cat.get("next_earnings_date")
+        days_until = stored_cat.get("days_until_earnings")
+        if "is_earnings_blackout" in stored_cat:
+            is_blackout = bool(stored_cat.get("is_earnings_blackout"))
+        elif next_date is not None:
+            is_blackout = evaluate_earnings_blackout(next_date, blackout_days=5).is_blackout
+        else:
+            is_blackout = False
+        source = "finnhub" if stored_cat.get("data_source") == "finnhub" else "fallback"
+        return {
+            "next_earnings_date": next_date,
+            "days_until_earnings": days_until,
+            "is_earnings_blackout": is_blackout,
+            "news_headlines": _normalize_news_headlines(stored_cat.get("news_headlines"), limit=3),
+            "data_source": source,
+        }
+
+    symbol = str(row.get("symbol") or "").upper().strip()
+    market = str(row.get("market") or "US").upper().strip() or "US"
+    if allow_live_enrichment and symbol and market in _US_MARKETS and is_finnhub_configured():
+        upcoming = get_upcoming_earnings(symbol, lookahead_days=14)
+        news = get_company_news(symbol, lookback_days=7, limit=3)
+        next_date = upcoming.get("date") if isinstance(upcoming, dict) else None
+        blackout = evaluate_earnings_blackout(next_date, blackout_days=5)
+        return {
+            "next_earnings_date": blackout.next_earnings_date,
+            "days_until_earnings": blackout.days_until_earnings,
+            "is_earnings_blackout": blackout.is_blackout,
+            "news_headlines": _normalize_news_headlines(news, limit=3),
+            "data_source": "finnhub",
+        }
+
+    return {
+        "next_earnings_date": None,
+        "days_until_earnings": None,
+        "is_earnings_blackout": False,
+        "news_headlines": [],
+        "data_source": "fallback",
+    }
+
+
 def _build_calculation_trace(row: dict[str, Any]) -> dict[str, Any]:
     """Build a null-safe 5-stage Glass-Box calculation trace from stored row fields."""
     report = row.get("catalyst_report")
@@ -38,6 +134,7 @@ def _build_calculation_trace(row: dict[str, Any]) -> dict[str, Any]:
     stored_tech = stored.get("technical") if isinstance(stored.get("technical"), dict) else {}
     stored_gap = stored.get("gap") if isinstance(stored.get("gap"), dict) else {}
     stored_meta = stored.get("meta") if isinstance(stored.get("meta"), dict) else {}
+    stored_catalyst = stored.get("catalyst") if isinstance(stored.get("catalyst"), dict) else None
 
     return {
         "regime": stored.get("regime"),
@@ -66,7 +163,7 @@ def _build_calculation_trace(row: dict[str, Any]) -> dict[str, Any]:
             "threshold": stored_meta.get("threshold", 0.55),
             "status": stored_meta.get("status"),
         },
-        "catalyst": report if isinstance(report, dict) else None,
+        "catalyst": stored_catalyst if stored_catalyst is not None else (report if isinstance(report, dict) else None),
     }
 
 
@@ -98,6 +195,7 @@ def _normalize_pick_row(
             out["gap_status"] = "INVALIDATED_GAP"
 
     out["calculation_trace"] = _build_calculation_trace(out)
+    out["catalyst_context"] = _build_catalyst_context(out)
     return out
 
 

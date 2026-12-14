@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from app.core.config import Settings, get_settings
 from app.core.supabase import get_supabase_admin
+from app.engine.catalyst import evaluate_earnings_blackout
 from app.engine.catalyst_agent import CatalystAgent
 from app.engine.gap_guardrail import evaluate_gap_guardrail
 from app.engine.meta_labeling import (
@@ -33,6 +34,11 @@ from app.engine.telemetry import (
     build_telemetry_event,
 )
 from app.routers.ledger import fetch_risk_state
+from app.services.finnhub_client import (
+    get_company_news,
+    get_upcoming_earnings,
+    is_finnhub_configured,
+)
 from app.services.line_client import (
     dispatch_pick_line_alert,
     dispatch_sniper_line_alert,
@@ -809,6 +815,113 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 level="INFO",
             )
 
+            # Step 5: 06 Catalyst Earnings Blackout & Company News Gate (US equities)
+            catalyst_context: dict[str, Any]
+            if body.market == "US" and not body.demo_mode:
+                finnhub_enabled = is_finnhub_configured()
+                upcoming_earnings = (
+                    get_upcoming_earnings(symbol, lookahead_days=14)
+                    if finnhub_enabled
+                    else None
+                )
+                finnhub_news = (
+                    get_company_news(symbol, lookback_days=7, limit=3)
+                    if finnhub_enabled
+                    else []
+                )
+                next_earnings_date = (
+                    upcoming_earnings.get("date")
+                    if isinstance(upcoming_earnings, dict)
+                    else None
+                )
+                blackout = evaluate_earnings_blackout(
+                    next_earnings_date=next_earnings_date,
+                    blackout_days=5,
+                )
+                catalyst_context = {
+                    "next_earnings_date": blackout.next_earnings_date,
+                    "days_until_earnings": blackout.days_until_earnings,
+                    "earnings_status": blackout.status,
+                    "is_earnings_blackout": blackout.is_blackout,
+                    "earnings_hour": (
+                        upcoming_earnings.get("hour")
+                        if isinstance(upcoming_earnings, dict)
+                        else None
+                    ),
+                    "eps_estimate": (
+                        upcoming_earnings.get("eps_estimate")
+                        if isinstance(upcoming_earnings, dict)
+                        else None
+                    ),
+                    "news_headlines": finnhub_news[:3],
+                    "data_source": "finnhub" if finnhub_enabled else "fallback",
+                }
+                if blackout.is_blackout:
+                    rejected_count += 1
+                    _write_telemetry_log(
+                        db,
+                        run_id,
+                        stage="earnings_blackout",
+                        agent_id="catalyst",
+                        state="REJECT",
+                        market=body.market,
+                        ticker=symbol,
+                        formula=blackout.formula,
+                        summary=(
+                            f"{symbol}: blocked by 5-day earnings blackout "
+                            f"({blackout.summary}) to avoid overnight earnings gap."
+                        ),
+                        metrics={
+                            "days_until_earnings": blackout.days_until_earnings,
+                            "next_earnings_date": blackout.next_earnings_date,
+                            "news_count": len(finnhub_news),
+                            "finnhub_enabled": finnhub_enabled,
+                        },
+                        extra_meta={
+                            "symbol": symbol,
+                            **blackout.model_dump(),
+                            "catalyst_context": catalyst_context,
+                        },
+                        level="WARN",
+                    )
+                    continue
+
+                _write_telemetry_log(
+                    db,
+                    run_id,
+                    stage="earnings_blackout",
+                    agent_id="catalyst",
+                    state="PASS",
+                    market=body.market,
+                    ticker=symbol,
+                    formula=blackout.formula,
+                    summary=(
+                        f"{symbol}: {blackout.summary} "
+                        f"({len(finnhub_news)} recent headline(s))."
+                    ),
+                    metrics={
+                        "days_until_earnings": blackout.days_until_earnings,
+                        "next_earnings_date": blackout.next_earnings_date,
+                        "news_count": len(finnhub_news),
+                        "finnhub_enabled": finnhub_enabled,
+                    },
+                    extra_meta={
+                        "symbol": symbol,
+                        **blackout.model_dump(),
+                        "catalyst_context": catalyst_context,
+                    },
+                    level="INFO",
+                )
+            else:
+                catalyst_context = {
+                    "next_earnings_date": None,
+                    "days_until_earnings": None,
+                    "earnings_status": "NO_SCHEDULED_EARNINGS",
+                    "is_earnings_blackout": False,
+                    "news_headlines": [],
+                    "data_source": "fallback",
+                }
+
             catalyst_payload = catalyst_report.model_dump()
             catalyst_payload["calculation_trace"] = {
                 "regime": regime_info,
@@ -842,6 +955,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "pooled_samples": meta_pred.pooled_samples,
                     "pooled_tickers": meta_pred.pooled_tickers,
                 },
+                "catalyst": catalyst_context,
             }
 
             pick_row: dict[str, Any] = {

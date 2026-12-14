@@ -54,6 +54,13 @@ class Settings(BaseSettings):
     gap_max_chase_pct: float = 0.02
     gap_min_effective_rr: float = 1.5
 
+    # Phase 8: Finnhub Free API (Earnings Blackout, News & Live US Quotes)
+    finnhub_api_key: str = ""
+
+    @property
+    def FINNHUB_API_KEY(self) -> str:
+        return self.finnhub_api_key.strip()
+
     @property
     def resolved_llm_api_key(self) -> str:
         return (self.llm_api_key or self.gemini_api_key).strip()
