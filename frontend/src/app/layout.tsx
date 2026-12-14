@@ -1,0 +1,55 @@
+import type { Metadata, Viewport } from "next";
+import { IBM_Plex_Sans_Thai, JetBrains_Mono } from "next/font/google";
+import { AppShell } from "@/components/AppShell";
+import "./globals.css";
+
+const sansThai = IBM_Plex_Sans_Thai({
+  subsets: ["thai", "latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["500", "600"],
+  variable: "--font-mono",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "Kairo — Trading Signal Monitor",
+  description:
+    "Mobile-first US Stocks & Crypto rule-based signal monitor with Supabase Realtime telemetry and LINE Flex alerts.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Kairo",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#09090B",
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html
+      lang="th"
+      suppressHydrationWarning
+      className={`${sansThai.variable} ${jetbrainsMono.variable} dark`}
+      style={{ colorScheme: "dark" }}
+    >
+      <body className="bg-terminal-canvas min-h-screen text-[#FAFAFA] antialiased selection:bg-zinc-700 selection:text-white">
+        <AppShell>{children}</AppShell>
+      </body>
+    </html>
+  );
+}

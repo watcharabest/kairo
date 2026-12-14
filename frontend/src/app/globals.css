@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --kairo-canvas: #09090b;
+    --kairo-card: #111113;
+    --kairo-elevated: #18181b;
+    --kairo-border: #27272a;
+    --kairo-text-primary: #fafafa;
+    --kairo-text-secondary: #a1a1aa;
+    --kairo-text-muted: #71717a;
+    --kairo-positive: #10b981;
+    --kairo-negative: #f43f5e;
+    --kairo-caution: #f59e0b;
+  }
+
+  html {
+    color-scheme: dark;
+    background-color: #09090b;
+    color: #fafafa;
+  }
+
+  body {
+    font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+}
+
+.bg-terminal-canvas {
+  background-color: #09090b;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.024) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

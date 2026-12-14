@@ -1,0 +1,37 @@
+# Kairo Workspace Rules
+
+Hard environment, architecture, and design-system rules for **Kairo** (mobile-first US Stocks & Crypto signal monitor with Supabase Realtime and LINE alerts).
+
+---
+
+## 1. Hard Environment Rules (Windows PowerShell 5.1)
+- **Shell Syntax**: The workspace shell is Windows PowerShell 5.1. **NEVER** use `&&` or `||` command chaining. Run commands separately or use `;` with explicit `$LASTEXITCODE` checks.
+- **Node / Frontend**: **NEVER** invoke `npm` or `npx` directly (blocked by PowerShell `.ps1` execution policy). Always use `npm.cmd` and `npx.cmd`.
+- **Python / Backend**: **NEVER** invoke `pip` directly (blocked by Windows Application Control) and **NEVER** use system Python 3.14. Always use `uv` pinned to official PSF-signed **Python 3.12** with `--python-preference only-system` (`uv sync --directory backend --python 3.12 --python-preference only-system`) and run tools as Python modules (`uv run --directory backend --python-preference only-system python -m pytest` / `python -m uvicorn`) because Windows Smart App Control blocks unsigned standalone Python and `.venv/Scripts/*.exe` shims (`os error 4551`).
+- **Supabase**: No local `supabase` CLI is installed. Author local SQL migrations under `supabase/migrations/` for review, then apply via the connected `supabase` MCP server when approved.
+
+---
+
+## 2. Kairo Architecture Boundaries
+- **Production vs. Offline R&D Isolation**:
+  - `backend/app/engine/` is **Production** code (deterministic, tested, deployed).
+  - `backend/skills_rd/` is **Offline R&D** (notebooks, experimental scripts, backtesting scratchpads).
+  - Production code in `backend/app/` must **NEVER** import from `backend/skills_rd/`.
+- **Phase 1 Scope Lock**:
+  - Phase 1 uses **rule-based signal generation only** (`backend/app/engine/rules/`).
+  - **No ML models or LLM calls** in Phase 1.
+
+---
+
+## 3. Frontend Design System Lock (Adapted from TFA)
+- **Stack**: Next.js App Router + React + TypeScript + **pure Tailwind CSS v4** (zero third-party UI or chart kits).
+- **Dark-First Terminal Palette**:
+  - Canvas: `#09090B` (with subtle `32px` hairline grid)
+  - Primary Card Surface: `#111113`
+  - Elevated Surface / Tracks: `#18181B`
+  - Hairline Borders / Dividers: `#27272A` (`zinc-800`, prefer `divide-y divide-zinc-800/70` over nested box-in-box borders)
+  - Semantic Data Colors (data only—zero neon glows/gradients on UI chrome): Positive `#10B981` (`emerald-500`), Negative `#F43F5E` (`rose-500`), Caution `#F59E0B` (`amber-500`).
+- **Typography**:
+  - UI / Body: `IBM_Plex_Sans_Thai`
+  - Monospace / Telemetry: `JetBrains_Mono`
+  - Numerals: `tabular-nums` mandatory on all prices, percentages, R:R ratios, probabilities, and timestamps.
