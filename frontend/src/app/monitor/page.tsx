@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AgentInspectorDrawer } from "@/components/AgentInspectorDrawer";
 import { CommandBar } from "@/components/CommandBar";
 import { LiveMarketTape } from "@/components/LiveMarketTape";
@@ -13,6 +13,7 @@ import { ReplayControlStrip } from "@/components/ReplayControlStrip";
 import { useBinanceTicker } from "@/hooks/useBinanceTicker";
 import { useLiveTelemetry } from "@/hooks/useLiveTelemetry";
 import { usePatrolReplay } from "@/hooks/usePatrolReplay";
+import { copyTextToClipboard, formatMonitorBriefForKen } from "@/lib/kenBrief";
 import {
   getApiBaseUrl,
   getCronSecret,
@@ -56,6 +57,32 @@ export default function MonitorPage() {
   const [rtStatus, setRtStatus] = useState<RealtimeStatus>("connecting");
   const [scanningKey, setScanningKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [briefCopied, setBriefCopied] = useState<boolean>(false);
+  const briefCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (briefCopyTimerRef.current !== null) {
+        clearTimeout(briefCopyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyMonitorBrief = useCallback(async () => {
+    const brief = formatMonitorBriefForKen(telemetry, cryptoTickers);
+    const ok = await copyTextToClipboard(brief);
+    if (!ok) {
+      setError("Clipboard access denied by browser.");
+      return;
+    }
+    setBriefCopied(true);
+    if (briefCopyTimerRef.current !== null) {
+      clearTimeout(briefCopyTimerRef.current);
+    }
+    briefCopyTimerRef.current = setTimeout(() => {
+      setBriefCopied(false);
+    }, 2000);
+  }, [telemetry, cryptoTickers]);
 
   const loadInitialState = useCallback(async () => {
     const supabase = getSupabaseClient();
@@ -253,6 +280,8 @@ export default function MonitorPage() {
         isSyncingEngine={isSyncingEngine}
         isRefreshing={isRefreshing}
         onRefresh={() => void refreshTelemetry()}
+        onCopyBrief={() => void handleCopyMonitorBrief()}
+        briefCopied={briefCopied}
       />
 
       {/* 2. Live Market Tape (Binance WS Crypto + US Snapshot) */}

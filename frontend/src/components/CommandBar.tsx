@@ -15,6 +15,8 @@ interface CommandBarProps {
   isSyncingEngine: boolean;
   isRefreshing: boolean;
   onRefresh: () => void;
+  onCopyBrief?: () => void;
+  briefCopied?: boolean;
 }
 
 function formatClock(date: Date, timeZone: string): string {
@@ -76,6 +78,8 @@ export function CommandBar({
   isSyncingEngine,
   isRefreshing,
   onRefresh,
+  onCopyBrief,
+  briefCopied = false,
 }: CommandBarProps) {
   const [now, setNow] = useState<Date | null>(null);
 
@@ -178,36 +182,85 @@ export function CommandBar({
             />
           </div>
 
-          {isSyncingEngine ? (
-            <span
-              role="status"
-              className="inline-flex items-center gap-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[#F59E0B]"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B] kairo-heartbeat" />
-              SYNCING ENGINE
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={onRefresh}
-              disabled={isRefreshing}
-              className="inline-flex items-center gap-1.5 rounded border border-[#27272A] bg-[#18181B] px-2 py-1 font-mono text-[10px] font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px disabled:opacity-50"
-              title="Sync live telemetry from backend"
-            >
-              <svg
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                className={`h-3 w-3 ${isRefreshing ? "animate-spin" : ""}`}
-                aria-hidden="true"
+          <div className="flex items-center gap-1.5">
+            {onCopyBrief && (
+              <button
+                type="button"
+                onClick={onCopyBrief}
+                className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors active:translate-y-px ${
+                  briefCopied
+                    ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
+                    : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-zinc-600 hover:text-[#FAFAFA]"
+                }`}
+                title="Copy War Room snapshot brief for Ken"
               >
-                <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65" strokeLinecap="round" />
-                <path d="M13.5 3.5v2.75H10.75" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              {isRefreshing ? "SYNCING" : "SYNC"}
-            </button>
-          )}
+                {briefCopied ? (
+                  <svg
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    className="h-3 w-3"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M3.5 8.5 6.5 11.5 12.5 4.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                ) : (
+                  <svg
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    className="h-3 w-3"
+                    aria-hidden="true"
+                  >
+                    <rect x="5" y="2.5" width="6" height="2.5" rx="0.75" />
+                    <path
+                      d="M5 3.75H3.75A1.25 1.25 0 0 0 2.5 5v8.25A1.25 1.25 0 0 0 3.75 14.5h8.5a1.25 1.25 0 0 0 1.25-1.25V5a1.25 1.25 0 0 0-1.25-1.25H11"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                )}
+                {briefCopied ? "COPIED" : "COPY BRIEF"}
+              </button>
+            )}
+
+            {isSyncingEngine ? (
+              <span
+                role="status"
+                className="inline-flex items-center gap-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[#F59E0B]"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B] kairo-heartbeat" />
+                SYNCING ENGINE
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={isRefreshing}
+                className="inline-flex items-center gap-1.5 rounded border border-[#27272A] bg-[#18181B] px-2 py-1 font-mono text-[10px] font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px disabled:opacity-50"
+                title="Sync live telemetry from backend"
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  className={`h-3 w-3 ${isRefreshing ? "animate-spin" : ""}`}
+                  aria-hidden="true"
+                >
+                  <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65" strokeLinecap="round" />
+                  <path d="M13.5 3.5v2.75H10.75" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                {isRefreshing ? "SYNCING" : "SYNC"}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Paper Ledger Mini-Readout */}

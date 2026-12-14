@@ -9,7 +9,17 @@ export type PickStatus =
   | "approved"
   | "alerted"
   | "skipped_gap"
-  | "rejected";
+  | "rejected"
+  | "invalidated"
+  | "archived"
+  | "expired";
+
+export type LivePickStatus =
+  | "INVALIDATED"
+  | "IN_ZONE"
+  | "ABOVE_ZONE"
+  | "BELOW_ZONE"
+  | "UNKNOWN";
 
 export type NotificationStatus =
   | "sent"
@@ -105,6 +115,15 @@ export interface TradePick {
   effective_rr?: number | null;
   meta_prob?: number | null;
   meta_tier?: MetaTier | null;
+  current_price?: number | null;
+  live_status?: LivePickStatus | null;
+  distance_to_entry_pct?: number | null;
+  is_actionable?: boolean;
+  last_watched_price?: number | null;
+  last_watched_at?: string | null;
+  entry_alert_sent_at?: string | null;
+  invalidated_at?: string | null;
+  calculation_trace?: CalculationTrace | null;
   status: PickStatus;
   approved_at: string | null;
   created_at: string;

@@ -1,19 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
   ChevronDown,
   Layers,
-  RefreshCw,
   Send,
   Sparkles,
   X,
 } from "lucide-react";
+import { copyTextToClipboard, formatPickBriefForKen } from "@/lib/kenBrief";
 import { getApiBaseUrl, getSupabaseClient } from "@/lib/supabase";
 import type {
   GapStatus,
+  LivePickStatus,
+  LiveTelemetryResponse,
+  MacroRegimeTelemetry,
   Market,
   MetaTier,
   PickStatus,
@@ -24,9 +27,9 @@ type MarketFilter = "ALL" | Market;
 type StatusFilter = "pending" | "approved" | "all";
 
 function formatPrice(val: number | null | undefined): string {
-  if (val === null || val === undefined) return "—";
+  if (val === null || val === undefined) return "--";
   const num = Number(val);
-  if (!Number.isFinite(num)) return "—";
+  if (!Number.isFinite(num)) return "--";
   const decimals = num < 10 ? 4 : 2;
   return num.toLocaleString("en-US", {
     minimumFractionDigits: decimals,
@@ -35,11 +38,32 @@ function formatPrice(val: number | null | undefined): string {
 }
 
 function formatGapPct(val: number | null | undefined): string {
-  if (val === null || val === undefined) return "—";
+  if (val === null || val === undefined) return "--";
   const num = Number(val) * 100;
-  if (!Number.isFinite(num)) return "—";
+  if (!Number.isFinite(num)) return "--";
   const sign = num > 0 ? "+" : "";
   return `${sign}${num.toFixed(2)}%`;
+}
+
+function formatDistancePct(val: number | null | undefined): string {
+  if (val === null || val === undefined) return "";
+  const num = Number(val);
+  if (!Number.isFinite(num)) return "";
+  const sign = num > 0 ? "+" : "";
+  return `${sign}${num.toFixed(1)}%`;
+}
+
+function formatShortTimestamp(iso: string | null | undefined): string {
+  if (!iso) return "--";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "--";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
 }
 
 function statusPillMeta(status: PickStatus): { label: string; dot: string } {
@@ -50,10 +74,61 @@ function statusPillMeta(status: PickStatus): { label: string; dot: string } {
       return { label: "Alerted", dot: "bg-[#10B981]" };
     case "rejected":
       return { label: "Rejected", dot: "bg-[#F43F5E]" };
+    case "invalidated":
+      return { label: "Invalidated", dot: "bg-[#F43F5E]" };
     case "skipped_gap":
       return { label: "Skipped Gap", dot: "bg-[#F59E0B]" };
+    case "archived":
+      return { label: "Archived", dot: "bg-[#71717A]" };
+    case "expired":
+      return { label: "Expired", dot: "bg-[#71717A]" };
     default:
       return { label: "Pending", dot: "bg-[#F59E0B]" };
+  }
+}
+
+function liveStatusBadgeMeta(
+  status: LivePickStatus | null | undefined,
+  distancePct: number | null | undefined
+): { label: string; className: string; dotClass: string; priceClass: string } {
+  const dist = formatDistancePct(distancePct);
+  switch (status) {
+    case "IN_ZONE":
+      return {
+        label: "IN ENTRY ZONE",
+        className:
+          "border-emerald-500/40 bg-emerald-950/40 text-[#10B981]",
+        dotClass: "bg-[#10B981]",
+        priceClass: "text-[#10B981]",
+      };
+    case "ABOVE_ZONE":
+      return {
+        label: dist ? `${dist} ABOVE ZONE` : "ABOVE ZONE",
+        className: "border-cyan-500/35 bg-cyan-950/35 text-[#06B6D4]",
+        dotClass: "bg-[#06B6D4]",
+        priceClass: "text-[#06B6D4]",
+      };
+    case "BELOW_ZONE":
+      return {
+        label: dist ? `${dist} BELOW ZONE` : "BELOW ZONE",
+        className: "border-amber-500/35 bg-amber-950/35 text-[#F59E0B]",
+        dotClass: "bg-[#F59E0B]",
+        priceClass: "text-[#F59E0B]",
+      };
+    case "INVALIDATED":
+      return {
+        label: "INVALIDATED - SL BROKEN",
+        className: "border-rose-500/45 bg-rose-950/45 text-[#F43F5E]",
+        dotClass: "bg-[#F43F5E]",
+        priceClass: "text-[#F43F5E]",
+      };
+    default:
+      return {
+        label: "LIVE PRICE N/A",
+        className: "border-[#27272A] bg-[#18181B] text-[#A1A1AA]",
+        dotClass: "bg-[#71717A]",
+        priceClass: "text-[#FAFAFA]",
+      };
   }
 }
 
@@ -97,17 +172,98 @@ function metaBadgeClass(tier: MetaTier | null | undefined): string {
   }
 }
 
+function ClipboardIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="5" y="2.5" width="6" height="2.5" rx="0.75" />
+      <path
+        d="M5 3.75H3.75A1.25 1.25 0 0 0 2.5 5v8.25A1.25 1.25 0 0 0 3.75 14.5h8.5a1.25 1.25 0 0 0 1.25-1.25V5a1.25 1.25 0 0 0-1.25-1.25H11"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function RefreshSvgIcon({
+  spinning = false,
+  className = "h-3.5 w-3.5",
+}: {
+  spinning?: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      className={`${className} ${spinning ? "animate-spin" : ""}`}
+      aria-hidden="true"
+    >
+      <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65" strokeLinecap="round" />
+      <path
+        d="M13.5 3.5v2.75H10.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function CrosshairIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="8" r="4.5" />
+      <path
+        d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export default function PicksPage() {
   const [picks, setPicks] = useState<TradePick[]>([]);
+  const [macroRegime, setMacroRegime] = useState<MacroRegimeTelemetry | null>(
+    null
+  );
   const [marketFilter, setMarketFilter] = useState<MarketFilter>("ALL");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("pending");
   const [symbolFilter, setSymbolFilter] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [isRefreshingPrices, setIsRefreshingPrices] = useState<boolean>(false);
+  const [lastPriceSyncAt, setLastPriceSyncAt] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedBreakdown, setExpandedBreakdown] = useState<
     Record<string, boolean>
   >({});
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -119,27 +275,91 @@ export default function PicksPage() {
     }
   }, []);
 
-  const loadPicks = useCallback(async () => {
-    const supabase = getSupabaseClient();
-    if (!supabase) return;
-
-    const { data, error: queryError } = await supabase
-      .from("kairo_trade_picks")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(100);
-
-    if (queryError) {
-      setError(queryError.message);
-      return;
+  const loadMacroRegime = useCallback(async () => {
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/api/telemetry/live`, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const payload = (await res.json()) as LiveTelemetryResponse;
+      if (payload?.macro_regime) {
+        setMacroRegime(payload.macro_regime);
+      }
+    } catch {
+      // Non-blocking: Ken brief gracefully falls back to per-pick trace regime
     }
-    if (data) {
-      setPicks(data as TradePick[]);
+  }, []);
+
+  const loadPicks = useCallback(async () => {
+    setIsRefreshingPrices(true);
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/api/picks?limit=100`, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+
+      if (res.ok) {
+        const payload = (await res.json()) as { picks?: TradePick[] };
+        if (Array.isArray(payload.picks)) {
+          setPicks(payload.picks);
+          setLastPriceSyncAt(new Date().toISOString());
+          setError(null);
+          return;
+        }
+      }
+
+      // Fallback to direct Supabase read if backend is waking/unavailable
+      const supabase = getSupabaseClient();
+      if (!supabase) {
+        throw new Error(`Backend HTTP ${res.status} and Supabase unavailable`);
+      }
+
+      const { data, error: queryError } = await supabase
+        .from("kairo_trade_picks")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(100);
+
+      if (queryError) {
+        setError(queryError.message);
+        return;
+      }
+      if (data) {
+        setPicks(data as TradePick[]);
+        setError(
+          "Live price engine is syncing; displaying stored Supabase picks."
+        );
+      }
+    } catch (err) {
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        const { data } = await supabase
+          .from("kairo_trade_picks")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(100);
+        if (data) {
+          setPicks(data as TradePick[]);
+          setError(
+            "Live price engine unreachable; displaying stored Supabase picks."
+          );
+          return;
+        }
+      }
+      setError(
+        err instanceof Error ? err.message : "Failed to load trade picks"
+      );
+    } finally {
+      setIsRefreshingPrices(false);
     }
   }, []);
 
   useEffect(() => {
     void loadPicks();
+    void loadMacroRegime();
 
     const supabase = getSupabaseClient();
     if (!supabase) return;
@@ -158,7 +378,7 @@ export default function PicksPage() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [loadPicks]);
+  }, [loadPicks, loadMacroRegime]);
 
   const filteredPicks = useMemo(() => {
     return picks.filter((pick) => {
@@ -173,6 +393,22 @@ export default function PicksPage() {
 
   function toggleBreakdown(pickId: string) {
     setExpandedBreakdown((prev) => ({ ...prev, [pickId]: !prev[pickId] }));
+  }
+
+  async function handleCopyForKen(pick: TradePick) {
+    const brief = formatPickBriefForKen(pick, macroRegime);
+    const ok = await copyTextToClipboard(brief);
+    if (!ok) {
+      setError("Clipboard access denied by browser.");
+      return;
+    }
+    setCopiedId(pick.id);
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      setCopiedId((prev) => (prev === pick.id ? null : prev));
+    }, 2000);
   }
 
   async function handleAction(pickId: string, action: "approve" | "reject") {
@@ -197,9 +433,10 @@ export default function PicksPage() {
       );
       setFeedback(
         action === "approve"
-          ? "Pick approved and LINE Flex alert dispatched."
+          ? "Pick approved. Sniper Watch (15m auto-poll) and LINE alert pipeline armed."
           : "Pick marked as rejected."
       );
+      void loadPicks();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Action failed");
     } finally {
@@ -215,19 +452,30 @@ export default function PicksPage() {
             Trade Picks
           </h1>
           <p className="mt-0.5 text-xs text-[#A1A1AA]">
-            Validated setups (R:R ≥ 1:2.0) with full 5-stage Glass-Box
-            calculation transparency.
+            Live-priced setups (R:R &gt;= 1:2.0) with Sniper Watch 15m LINE
+            monitoring and 5-stage Glass-Box transparency.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadPicks()}
-          className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-1.5 text-xs text-[#A1A1AA] transition-colors hover:text-[#FAFAFA]"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Sync Picks
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {lastPriceSyncAt && (
+            <span className="font-mono text-[10px] tabular-nums text-[#71717A]">
+              LIVE SYNC {formatShortTimestamp(lastPriceSyncAt)}
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={isRefreshingPrices}
+            onClick={() => {
+              void loadPicks();
+              void loadMacroRegime();
+            }}
+            className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A]/70 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RefreshSvgIcon spinning={isRefreshingPrices} />
+            {isRefreshingPrices ? "REFRESHING..." : "REFRESH LIVE PRICES"}
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27272A] pb-3">
@@ -312,11 +560,36 @@ export default function PicksPage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {filteredPicks.map((pick) => {
             const pill = statusPillMeta(pick.status);
-            const gapBadge = pick.gap_status
+            const livePrice = pick.current_price ?? null;
+            const isSlBroken =
+              pick.live_status === "INVALIDATED" ||
+              pick.status === "invalidated" ||
+              (livePrice !== null &&
+                Number.isFinite(Number(livePrice)) &&
+                Number(livePrice) <= Number(pick.stop_loss));
+
+            const effectiveLiveStatus: LivePickStatus = isSlBroken
+              ? "INVALIDATED"
+              : pick.live_status ?? "UNKNOWN";
+            const liveBadge = liveStatusBadgeMeta(
+              effectiveLiveStatus,
+              pick.distance_to_entry_pct
+            );
+
+            // Safety Guardrail: NEVER show an emerald ACTIONABLE badge when SL is broken or is_actionable is false
+            const rawGapBadge = pick.gap_status
               ? gapBadgeMeta(pick.gap_status)
               : null;
+            const showGapBadge =
+              rawGapBadge !== null &&
+              !(
+                pick.gap_status === "ACTIONABLE" &&
+                (isSlBroken || pick.is_actionable === false)
+              );
+
             const report = pick.catalyst_report ?? null;
-            const trace = report?.calculation_trace ?? null;
+            const trace =
+              pick.calculation_trace ?? report?.calculation_trace ?? null;
             const regime = trace?.regime ?? null;
             const indicators = trace?.technical?.indicators ?? null;
             const metaThreshold = trace?.meta?.threshold ?? 0.55;
@@ -329,7 +602,10 @@ export default function PicksPage() {
               Number(pick.target_price) - Number(pick.entry_high);
             const metaPct =
               pick.meta_prob != null
-                ? Math.max(0, Math.min(100, Math.round(Number(pick.meta_prob) * 100)))
+                ? Math.max(
+                    0,
+                    Math.min(100, Math.round(Number(pick.meta_prob) * 100))
+                  )
                 : null;
             const isExpanded =
               expandedBreakdown[pick.id] ??
@@ -339,11 +615,19 @@ export default function PicksPage() {
               );
             const isBusy = busyId === pick.id;
             const isPending = pick.status === "pending";
+            const isApproved = pick.status === "approved";
+            const isCopied = copiedId === pick.id;
 
             return (
               <article
                 key={pick.id}
-                className="min-w-0 divide-y divide-[#27272A]/80 rounded-xl border border-[#27272A] bg-[#111113] px-4 transition-colors duration-150 hover:border-zinc-700 sm:px-5"
+                className={`min-w-0 divide-y divide-[#27272A]/80 rounded-xl border bg-[#111113] px-4 transition-colors duration-150 sm:px-5 ${
+                  isSlBroken
+                    ? "border-rose-500/35 hover:border-rose-500/50"
+                    : effectiveLiveStatus === "IN_ZONE"
+                      ? "border-emerald-500/35 hover:border-emerald-500/55"
+                      : "border-[#27272A] hover:border-zinc-700"
+                }`}
               >
                 {/* Header */}
                 <div className="flex items-start justify-between gap-3 py-4">
@@ -361,11 +645,19 @@ export default function PicksPage() {
                         />
                         {pill.label}
                       </span>
-                      {gapBadge && (
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide tabular-nums ${liveBadge.className}`}
+                      >
                         <span
-                          className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide ${gapBadge.className}`}
+                          className={`h-1.5 w-1.5 rounded-full ${liveBadge.dotClass}`}
+                        />
+                        {liveBadge.label}
+                      </span>
+                      {showGapBadge && rawGapBadge && (
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide ${rawGapBadge.className}`}
                         >
-                          {gapBadge.label}
+                          {rawGapBadge.label}
                         </span>
                       )}
                       {metaPct !== null && (
@@ -400,18 +692,28 @@ export default function PicksPage() {
                   </div>
                 </div>
 
-                {/* Core Quant Plan Metrics */}
-                <div className="grid grid-cols-3 gap-2 py-3.5 font-mono tabular-nums sm:gap-3">
-                  <div className="min-w-0">
+                {/* Live Price + Core Quant Plan Metrics */}
+                <div className="grid grid-cols-2 gap-3 py-3.5 font-mono tabular-nums sm:grid-cols-4">
+                  <div className="min-w-0 rounded-lg border border-[#27272A] bg-[#09090B] px-2.5 py-2">
+                    <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-[#71717A]">
+                      Live Price
+                    </p>
+                    <p
+                      className={`mt-1 truncate text-sm font-bold ${liveBadge.priceClass}`}
+                    >
+                      {formatPrice(livePrice)}
+                    </p>
+                  </div>
+                  <div className="min-w-0 py-1">
                     <p className="font-sans text-[11px] text-[#71717A]">
                       Entry Zone
                     </p>
                     <p className="mt-1 truncate text-xs font-semibold text-[#FAFAFA]">
-                      {formatPrice(pick.entry_low)}–
+                      {formatPrice(pick.entry_low)}-
                       {formatPrice(pick.entry_high)}
                     </p>
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 py-1">
                     <p className="font-sans text-[11px] text-[#71717A]">
                       Stop-Loss
                     </p>
@@ -419,7 +721,7 @@ export default function PicksPage() {
                       {formatPrice(pick.stop_loss)}
                     </p>
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 py-1">
                     <p className="font-sans text-[11px] text-[#71717A]">
                       Target
                     </p>
@@ -428,6 +730,50 @@ export default function PicksPage() {
                     </p>
                   </div>
                 </div>
+
+                {/* Sniper Watch Status Strip (Approved / Alerted / Invalidated) */}
+                {(isApproved ||
+                  pick.status === "alerted" ||
+                  Boolean(pick.invalidated_at)) && (
+                  <div className="py-2.5">
+                    {pick.invalidated_at ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/35 bg-rose-950/30 px-3 py-2 font-mono text-[11px] text-[#F43F5E]">
+                        <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wide">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          SNIPER WATCH INVALIDATED (SL HIT)
+                        </span>
+                        <span className="tabular-nums text-rose-300/80">
+                          {formatShortTimestamp(pick.invalidated_at)}
+                        </span>
+                      </div>
+                    ) : pick.entry_alert_sent_at ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-950/30 px-3 py-2 font-mono text-[11px] text-[#10B981]">
+                        <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wide">
+                          <Check className="h-3.5 w-3.5 shrink-0" />
+                          LINE ENTRY ALERT SENT
+                        </span>
+                        <span className="tabular-nums text-emerald-300/80">
+                          {formatShortTimestamp(pick.entry_alert_sent_at)}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-500/30 bg-cyan-950/25 px-3 py-2 font-mono text-[11px] text-[#06B6D4]">
+                        <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wide">
+                          <CrosshairIcon className="h-3.5 w-3.5 shrink-0" />
+                          SNIPER WATCH ACTIVE (15m AUTO-POLL)
+                        </span>
+                        {pick.last_watched_price != null && (
+                          <span className="tabular-nums text-[#A1A1AA]">
+                            Last: {formatPrice(pick.last_watched_price)}
+                            {pick.last_watched_at
+                              ? ` · ${formatShortTimestamp(pick.last_watched_at)}`
+                              : ""}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* High-level Summary + 5-Stage Glass-Box Breakdown Drawer */}
                 <div className="space-y-2.5 py-3.5">
@@ -522,18 +868,18 @@ export default function PicksPage() {
                           <div className="grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
                             <div className="min-w-0 rounded border border-[#27272A]/80 bg-[#111113] px-2 py-1.5">
                               <span className="block font-sans text-[10px] text-[#71717A]">
-                                Risk (Entry − SL)
+                                Risk (Entry - SL)
                               </span>
                               <span className="text-[#F43F5E]">
-                                {riskAmt > 0 ? formatPrice(riskAmt) : "—"}
+                                {riskAmt > 0 ? formatPrice(riskAmt) : "--"}
                               </span>
                             </div>
                             <div className="min-w-0 rounded border border-[#27272A]/80 bg-[#111113] px-2 py-1.5">
                               <span className="block font-sans text-[10px] text-[#71717A]">
-                                Reward (TP − Entry)
+                                Reward (TP - Entry)
                               </span>
                               <span className="text-[#10B981]">
-                                {rewardAmt > 0 ? formatPrice(rewardAmt) : "—"}
+                                {rewardAmt > 0 ? formatPrice(rewardAmt) : "--"}
                               </span>
                             </div>
                           </div>
@@ -548,7 +894,7 @@ export default function PicksPage() {
                                     {k}:{" "}
                                     {typeof v === "number"
                                       ? formatPrice(v)
-                                      : String(v ?? "—")}
+                                      : String(v ?? "--")}
                                   </span>
                                 ))}
                               </div>
@@ -568,7 +914,7 @@ export default function PicksPage() {
                           <div className="grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
                             <div className="min-w-0">
                               <span className="block font-sans text-[10px] text-[#71717A]">
-                                Live Price
+                                Check Price
                               </span>
                               <span className="text-[#FAFAFA]">
                                 {formatPrice(pick.live_price_at_check)}
@@ -604,7 +950,7 @@ export default function PicksPage() {
                               >
                                 {pick.effective_rr != null
                                   ? `1:${Number(pick.effective_rr).toFixed(2)}`
-                                  : "—"}
+                                  : "--"}
                               </span>
                             </div>
                           </div>
@@ -709,7 +1055,7 @@ export default function PicksPage() {
                                 report.bear_case.length > 0 && (
                                   <div>
                                     <p className="text-[10px] font-semibold uppercase tracking-wider text-[#F43F5E]">
-                                      − Bearish Risks
+                                      - Bearish Risks
                                     </p>
                                     <ul className="mt-1 space-y-1 text-[#D4D4D8]">
                                       {report.bear_case.map((item, idx) => (
@@ -751,17 +1097,58 @@ export default function PicksPage() {
                 </div>
 
                 {/* Footer Actions */}
-                <div className="flex items-center justify-between gap-2 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 py-3.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyForKen(pick)}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors ${
+                      isCopied
+                        ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
+                        : "border-[#27272A] bg-[#18181B] text-[#D4D4D8] hover:border-zinc-600 hover:text-[#FAFAFA]"
+                    }`}
+                    title="Copy structured decision packet for Ken"
+                  >
+                    {isCopied ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" />
+                        COPIED
+                      </>
+                    ) : (
+                      <>
+                        <ClipboardIcon className="h-3.5 w-3.5" />
+                        COPY FOR KEN
+                      </>
+                    )}
+                  </button>
+
                   {isPending ? (
-                    <>
+                    <div className="flex flex-1 items-center justify-end gap-2">
                       <button
                         type="button"
-                        disabled={isBusy}
+                        disabled={isBusy || isSlBroken}
                         onClick={() => void handleAction(pick.id, "approve")}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-2 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+                        title={
+                          isSlBroken
+                            ? "Cannot approve: live price is at or below stop-loss"
+                            : "Approve pick and hand off to 15m LINE Sniper Watch"
+                        }
+                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
+                          isSlBroken
+                            ? "border border-rose-500/35 bg-rose-950/30 font-mono text-[11px] uppercase tracking-wide text-[#F43F5E] opacity-75"
+                            : "bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-50"
+                        }`}
                       >
-                        <Send className="h-3.5 w-3.5" />
-                        {isBusy ? "Sending..." : "Approve → LINE Alert"}
+                        {isSlBroken ? (
+                          <>
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                            SL BROKEN - LOCKED
+                          </>
+                        ) : (
+                          <>
+                            <Send className="h-3.5 w-3.5" />
+                            {isBusy ? "Arming..." : "Approve & Sniper Watch"}
+                          </>
+                        )}
                       </button>
                       <button
                         type="button"
@@ -772,12 +1159,12 @@ export default function PicksPage() {
                         <X className="h-3.5 w-3.5" />
                         Reject
                       </button>
-                    </>
+                    </div>
                   ) : (
-                    <div className="flex w-full items-center justify-between text-xs text-[#71717A]">
+                    <div className="flex flex-1 items-center justify-end gap-3 text-xs text-[#71717A]">
                       <span className="inline-flex items-center gap-1.5">
                         <Check className="h-3.5 w-3.5 text-[#10B981]" />
-                        Decision recorded ({pill.label})
+                        {pill.label}
                       </span>
                       <span className="font-mono text-[11px] tabular-nums">
                         {new Date(pick.created_at).toLocaleDateString("en-GB")}
