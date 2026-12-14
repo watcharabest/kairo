@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 from app.engine.regime_gate import evaluate_macro_regime
 from app.engine.risk_gate import validate_trade_plan
 from app.engine.rules.ema_pullback import evaluate_ema_pullback
+from app.engine.skill_registry import StrategySkill
 
 
 def run_backtest(
@@ -16,6 +17,8 @@ def run_backtest(
     risk_per_trade_pct: float = 0.01,
     fee_bps: float = 10.0,
     max_hold_bars: int = 20,
+    strategy_skill: StrategySkill | None = None,
+    strategy_fn: Callable[[str, str, list[dict[str, Any]]], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     """Strict zero-look-ahead bar-by-bar backtester for Phase-2 rule strategies.
 
@@ -29,11 +32,15 @@ def run_backtest(
     """
     symbol_norm = symbol.upper().strip()
     market_norm: Literal["US", "CRYPTO"] = "CRYPTO" if market.upper().strip() == "CRYPTO" else "US"
+    resolved_strategy_id = (
+        strategy_skill.metadata.skill_id if strategy_skill is not None else "ema_pullback"
+    )
 
     if not candles or initial_capital <= 0.0:
         return {
             "symbol": symbol_norm,
             "market": market_norm,
+            "strategy_id": resolved_strategy_id,
             "total_trades": 0,
             "wins": 0,
             "losses": 0,
@@ -175,7 +182,12 @@ def run_backtest(
                 allow_longs = bool(regime["allow_longs"])
 
             if allow_longs:
-                plan = evaluate_ema_pullback(symbol_norm, market_norm, candles[: i + 1])
+                if strategy_skill is not None:
+                    plan = strategy_skill.evaluate(candles[: i + 1], symbol_norm, market_norm)
+                elif strategy_fn is not None:
+                    plan = strategy_fn(symbol_norm, market_norm, candles[: i + 1])
+                else:
+                    plan = evaluate_ema_pullback(symbol_norm, market_norm, candles[: i + 1])
                 if plan is not None:
                     passed, _reason = validate_trade_plan(plan, min_rr=2.0)
                     if passed:
@@ -217,6 +229,7 @@ def run_backtest(
     return {
         "symbol": symbol_norm,
         "market": market_norm,
+        "strategy_id": resolved_strategy_id,
         "total_trades": total_trades,
         "wins": wins,
         "losses": losses,

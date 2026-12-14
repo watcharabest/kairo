@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 import base64
+from datetime import datetime, timezone
 import hashlib
 import hmac
+import logging
 from typing import Any
 
 import httpx
+
+from app.core.config import Settings
+from app.services.line_flex import build_trade_plan_flex
+
+logger = logging.getLogger(__name__)
 
 LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push"
 LINE_REPLY_URL = "https://api.line.me/v2/bot/message/reply"
@@ -84,3 +91,91 @@ class LinePushClient:
 
     def push_text(self, line_user_id: str, text: str) -> dict[str, Any]:
         return self.push_messages(line_user_id, [{"type": "text", "text": text[:5000]}])
+
+
+def dispatch_pick_line_alert(
+    pick: dict[str, Any],
+    *,
+    settings: Settings,
+    db: Any = None,
+    demo_mode: bool = False,
+    timeout: float = 10.0,
+    transport: httpx.BaseTransport | None = None,
+) -> dict[str, Any]:
+    """Gap-aware LINE Flex notification dispatcher with audit logging.
+
+    - Skips push for INVALIDATED_GAP picks and logs `skipped_invalidated_gap`.
+    - Sends real HTTP POST only when `demo_mode=False` and credentials are configured.
+    - Never raises on HTTP or DB logging errors; returns a structured delivery dict.
+    """
+    gap_status = str(pick.get("gap_status") or "").upper().strip()
+    pick_id = pick.get("id")
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    if gap_status == "INVALIDATED_GAP":
+        reason = "Skipped LINE alert: live price broke stop loss (INVALIDATED_GAP)."
+        payload = {
+            "skipped": True,
+            "gap_status": "INVALIDATED_GAP",
+            "reason": reason,
+        }
+        if db is not None and pick_id:
+            db.table("kairo_notification_logs").insert(
+                {
+                    "pick_id": pick_id,
+                    "channel": "LINE",
+                    "payload": payload,
+                    "status": "skipped_invalidated_gap",
+                    "error_message": reason,
+                    "sent_at": now_iso,
+                }
+            ).execute()
+        return {
+            "status": "skipped_invalidated_gap",
+            "reason": reason,
+        }
+
+    flex_message = build_trade_plan_flex(
+        pick,
+        frontend_url=settings.resolved_frontend_url,
+    )
+
+    token = "" if demo_mode else settings.line_channel_access_token
+    target_user = "" if demo_mode else settings.line_target_user_id
+    clamped_timeout = max(1.0, min(float(timeout), 10.0))
+
+    notif_status = "dry_run"
+    error_message: str | None = None
+    delivery: dict[str, Any] = {}
+
+    try:
+        with LinePushClient(
+            channel_access_token=token,
+            timeout=clamped_timeout,
+            transport=transport,
+        ) as line:
+            delivery = line.push_messages(target_user, [flex_message])
+        notif_status = str(delivery.get("status") or "dry_run")
+    except Exception as exc:
+        logger.warning(
+            "LINE push failed for %s: %s",
+            pick.get("symbol"),
+            exc,
+        )
+        notif_status = "failed"
+        error_message = str(exc)
+        delivery = {"status": "failed", "error": error_message}
+
+    if db is not None and pick_id:
+        db.table("kairo_notification_logs").insert(
+            {
+                "pick_id": pick_id,
+                "channel": "LINE",
+                "payload": flex_message,
+                "status": notif_status,
+                "error_message": error_message,
+                "sent_at": now_iso,
+            }
+        ).execute()
+
+    return delivery

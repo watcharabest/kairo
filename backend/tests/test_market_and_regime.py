@@ -182,6 +182,33 @@ def test_live_scan_scans_watchlist_in_bull_regime_and_handles_symbol_error(
         return valid_candles
 
     monkeypatch.setattr(jobs_module, "fetch_us_candles", _fake_fetch_us)
+    monkeypatch.setattr(
+        jobs_module, "fetch_news_headlines", lambda _s, _m, max_items=5: []
+    )
+    monkeypatch.setattr(
+        jobs_module,
+        "fetch_latest_price",
+        lambda _s, _m: float(valid_candles[-1]["close"]),
+    )
+    monkeypatch.setattr(
+        jobs_module,
+        "CatalystAgent",
+        lambda **_kwargs: jobs_module.CatalystAgent.__new__(jobs_module.CatalystAgent)
+        if False
+        else type(
+            "_MockAgent",
+            (),
+            {
+                "analyze": lambda self, sig, headlines=None: (
+                    __import__(
+                        "app.engine.catalyst_agent", fromlist=["CatalystAgent"]
+                    )
+                    .CatalystAgent(api_key="")
+                    .analyze(sig, headlines=headlines)
+                )
+            },
+        )(),
+    )
 
     client = TestClient(app)
     cron_secret = get_settings().cron_secret

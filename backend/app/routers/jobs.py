@@ -9,14 +9,21 @@ from pydantic import BaseModel
 
 from app.core.config import Settings, get_settings
 from app.core.supabase import get_supabase_admin
+from app.engine.catalyst_agent import CatalystAgent
+from app.engine.gap_guardrail import evaluate_gap_guardrail
+from app.engine.meta_labeling import score_candidate_with_meta_model
+from app.engine.news_fetcher import fetch_news_headlines
 from app.engine.regime_gate import evaluate_macro_regime
 from app.engine.risk_gate import validate_trade_plan
 from app.engine.rules.ema_pullback import evaluate_ema_pullback
+from app.routers.ledger import fetch_risk_state
+from app.services.line_client import dispatch_pick_line_alert
 from app.services.market_data import (
     DEFAULT_CRYPTO_WATCHLIST,
     DEFAULT_US_WATCHLIST,
     fetch_benchmark_candles,
     fetch_crypto_candles,
+    fetch_latest_price,
     fetch_us_candles,
 )
 
@@ -153,9 +160,15 @@ def _finalize_run(
 @router.post("/scan", dependencies=[Depends(verify_cron_secret)])
 def run_market_scan(body: ScanRequest) -> dict[str, object]:
     """Run deterministic rule scan (live market data + macro regime gate, or demo fixtures)."""
+    settings = get_settings()
     db = get_supabase_admin()
     run_id = str(uuid4())
     started_at = datetime.now(timezone.utc).isoformat()
+    catalyst_agent = (
+        CatalystAgent(api_key="", settings=settings)
+        if body.demo_mode
+        else CatalystAgent(settings=settings)
+    )
 
     if db is not None:
         run_resp = (
@@ -182,6 +195,43 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
     regime_info: dict[str, Any] | None = None
 
     try:
+        # Step 0: Hard Kill Switch Gate (before any candle fetch, rules, LLM, or LINE)
+        risk_state = fetch_risk_state(db)
+        if risk_state.get("kill_switch_active"):
+            ks_reason = str(
+                risk_state.get("kill_switch_reason")
+                or "Portfolio kill switch is active."
+            )
+            summary = {
+                "market": body.market,
+                "demo_mode": body.demo_mode,
+                "scanned": 0,
+                "picks_created": 0,
+                "risk_rejected": 0,
+                "fetch_errors": 0,
+                "regime_blocked": False,
+                "kill_switch_blocked": True,
+                "kill_switch_reason": ks_reason,
+                "note": "Skipped: Kill Switch active",
+                "regime": None,
+            }
+            _write_log(
+                db,
+                run_id,
+                "WARN",
+                "kill_switch",
+                f"Scan aborted: Kill Switch active ({ks_reason}).",
+                summary,
+            )
+            _finalize_run(db, run_id, "completed", summary)
+            return {
+                "status": "ok",
+                "run_id": run_id,
+                "supabase_persisted": db is not None,
+                **summary,
+                "picks": [],
+            }
+
         mode_label = "DEMO" if body.demo_mode else "LIVE"
         _write_log(
             db,
@@ -329,6 +379,89 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 )
                 continue
 
+            # Step 4: Phase 3 Enrichment (ONLY for candidates passing Regime + Rule + Risk Gate)
+            headlines = (
+                []
+                if body.demo_mode
+                else fetch_news_headlines(symbol, body.market, max_items=5)
+            )
+            catalyst_report = catalyst_agent.analyze(plan, headlines=headlines)
+            _write_log(
+                db,
+                run_id,
+                "INFO" if catalyst_report.status == "ok" else "WARN",
+                "catalyst_agent",
+                (
+                    f"{symbol}: catalyst {catalyst_report.status} "
+                    f"(conviction {catalyst_report.conviction_score}/5, "
+                    f"flags={catalyst_report.risk_flags})."
+                ),
+                {
+                    "symbol": symbol,
+                    "status": catalyst_report.status,
+                    "conviction_score": catalyst_report.conviction_score,
+                    "risk_flags": catalyst_report.risk_flags,
+                    "model_used": catalyst_report.model_used,
+                },
+            )
+
+            live_price = (
+                float(candles[-1]["close"])
+                if body.demo_mode and candles
+                else fetch_latest_price(symbol, body.market)
+            )
+            gap_result = evaluate_gap_guardrail(
+                planned_entry=float(plan["entry_high"]),
+                stop_loss=float(plan["stop_loss"]),
+                target_price=float(plan["target_price"]),
+                live_price=live_price,
+                max_chase_pct=settings.gap_max_chase_pct,
+                min_effective_rr=settings.gap_min_effective_rr,
+            )
+            gap_pct_str = (
+                f"{gap_result.gap_pct * 100:+.2f}%"
+                if gap_result.gap_pct is not None
+                else "n/a"
+            )
+            eff_rr_str = (
+                f"1:{gap_result.effective_rr:.2f}"
+                if gap_result.effective_rr is not None
+                else "n/a"
+            )
+            _write_log(
+                db,
+                run_id,
+                "INFO" if gap_result.status == "ACTIONABLE" else "WARN",
+                "gap_guardrail",
+                (
+                    f"{symbol}: gap guardrail {gap_result.status} "
+                    f"(live={gap_result.live_price}, gap={gap_pct_str}, "
+                    f"eff_rr={eff_rr_str})."
+                ),
+                {
+                    "symbol": symbol,
+                    **gap_result.model_dump(),
+                },
+            )
+
+            meta_pred = score_candidate_with_meta_model(
+                candles=candles,
+                plan=plan,
+                symbol=symbol,
+                market=body.market,
+            )
+            _write_log(
+                db,
+                run_id,
+                "INFO",
+                "meta_labeling",
+                (
+                    f"{symbol}: meta-label {meta_pred.status} "
+                    f"(tier={meta_pred.meta_tier}, prob={meta_pred.meta_prob})."
+                ),
+                {"symbol": symbol, **meta_pred.model_dump()},
+            )
+
             pick_row: dict[str, Any] = {
                 "run_id": run_id,
                 "symbol": plan["symbol"],
@@ -341,6 +474,13 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 "target_price": plan["target_price"],
                 "rr_ratio": plan["rr_ratio"],
                 "catalyst_summary": plan["catalyst_summary"],
+                "catalyst_report": catalyst_report.model_dump(),
+                "gap_status": gap_result.status,
+                "gap_pct": gap_result.gap_pct,
+                "live_price_at_check": gap_result.live_price,
+                "effective_rr": gap_result.effective_rr,
+                "meta_prob": meta_pred.meta_prob,
+                "meta_tier": meta_pred.meta_tier,
                 "status": "pending",
             }
             if db is not None:
@@ -359,6 +499,30 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "rr_ratio": plan["rr_ratio"],
                     "win_prob": plan["win_prob"],
                 },
+            )
+
+            line_delivery = dispatch_pick_line_alert(
+                pick_row,
+                settings=settings,
+                db=db,
+                demo_mode=body.demo_mode,
+            )
+            delivery_status = str(line_delivery.get("status") or "dry_run")
+            _write_log(
+                db,
+                run_id,
+                (
+                    "ERROR"
+                    if delivery_status == "failed"
+                    else (
+                        "WARN"
+                        if delivery_status == "skipped_invalidated_gap"
+                        else "INFO"
+                    )
+                ),
+                "line_notify",
+                f"{symbol}: LINE alert {delivery_status}.",
+                {"symbol": symbol, "delivery": line_delivery},
             )
 
         summary = {

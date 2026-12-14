@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import logging
 import math
 from typing import Any, Literal
 
@@ -8,7 +9,10 @@ import httpx
 import pandas as pd
 import yfinance as yf
 
+logger = logging.getLogger(__name__)
+
 BINANCE_KLINES_URL = "https://api.binance.com/api/v3/klines"
+BINANCE_TICKER_PRICE_URL = "https://api.binance.com/api/v3/ticker/price"
 
 DEFAULT_US_WATCHLIST: list[str] = [
     "AAPL",
@@ -163,3 +167,97 @@ def fetch_benchmark_candles(
     if market == "US":
         return fetch_us_candles("SPY", period="9mo", interval="1d")
     return fetch_crypto_candles("BTCUSDT", interval="1d", limit=150)
+
+
+def _positive_finite_float(raw: Any) -> float | None:
+    if raw is None:
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return val if math.isfinite(val) and val > 0.0 else None
+
+
+def fetch_latest_price(
+    symbol: str,
+    asset_class: str,
+    *,
+    timeout: float = 5.0,
+    transport: httpx.BaseTransport | None = None,
+) -> float | None:
+    """Fetch freshest market quote for US equity (yfinance) or Crypto (Binance).
+
+    Never raises on network errors, timeouts, or missing data; returns None instead.
+    """
+    clean_symbol = symbol.upper().strip()
+    if not clean_symbol:
+        return None
+
+    asset_norm = asset_class.upper().strip()
+    clamped_timeout = max(0.5, min(float(timeout), 5.0))
+
+    try:
+        if asset_norm in ("US", "US_EQUITY", "EQUITY", "STOCK", "ETF"):
+            ticker = yf.Ticker(clean_symbol)
+            fast_info = getattr(ticker, "fast_info", None)
+            if fast_info is not None:
+                for key in ("last_price", "lastPrice", "regularMarketPrice"):
+                    candidate = None
+                    if isinstance(fast_info, dict):
+                        candidate = fast_info.get(key)
+                    else:
+                        try:
+                            candidate = fast_info.get(key)  # type: ignore[union-attr]
+                        except Exception:
+                            candidate = getattr(fast_info, key, None)
+                    price = _positive_finite_float(candidate)
+                    if price is not None:
+                        return price
+
+            try:
+                df = ticker.history(
+                    period="5d",
+                    interval="1d",
+                    auto_adjust=True,
+                    timeout=clamped_timeout,
+                )
+            except TypeError:
+                df = ticker.history(period="5d", interval="1d", auto_adjust=True)
+            if df is not None and not getattr(df, "empty", True):
+                close_col = df["Close"]
+                if hasattr(close_col, "dropna"):
+                    close_col = close_col.dropna()
+                if len(close_col) > 0:
+                    last_val = close_col.iloc[-1]
+                    if hasattr(last_val, "iloc"):
+                        last_val = last_val.iloc[0]
+                    return _positive_finite_float(last_val)
+            return None
+
+        if asset_norm == "CRYPTO":
+            with httpx.Client(timeout=clamped_timeout, transport=transport) as client:
+                resp = client.get(
+                    BINANCE_TICKER_PRICE_URL,
+                    params={"symbol": clean_symbol},
+                )
+                resp.raise_for_status()
+                payload = resp.json()
+            if isinstance(payload, dict):
+                return _positive_finite_float(payload.get("price"))
+            return None
+
+        logger.warning(
+            "Unsupported asset_class '%s' for latest price fetch on %s.",
+            asset_class,
+            clean_symbol,
+        )
+        return None
+    except Exception as exc:
+        logger.warning(
+            "Latest price fetch failed for %s (%s): %s",
+            clean_symbol,
+            asset_norm,
+            exc,
+        )
+        return None

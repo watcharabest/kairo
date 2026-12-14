@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.engine.backtest import run_backtest
 from app.services.market_data import fetch_crypto_candles, fetch_us_candles
+from app.services.skill_loader import build_default_skill_registry
 
 router = APIRouter(prefix="/api", tags=["backtest"])
 
@@ -16,6 +17,7 @@ class BacktestRequest(BaseModel):
     market: Literal["US", "CRYPTO"]
     period: str = "2y"
     use_regime_gate: bool = True
+    strategy_id: str = "ema_pullback"
 
 
 @router.post("/backtest")
@@ -24,6 +26,12 @@ def run_backtest_endpoint(body: BacktestRequest) -> dict[str, object]:
     symbol = body.symbol.upper().strip()
     if not symbol:
         raise HTTPException(status_code=400, detail="Symbol is required")
+
+    registry = build_default_skill_registry()
+    try:
+        skill = registry.get(body.strategy_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     try:
         if body.market == "US":
@@ -57,6 +65,7 @@ def run_backtest_endpoint(body: BacktestRequest) -> dict[str, object]:
         market=body.market,
         candles=candles,
         benchmark_candles=benchmark,
+        strategy_skill=skill,
     )
     return {
         "status": "ok",

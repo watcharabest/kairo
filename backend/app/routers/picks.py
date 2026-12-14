@@ -3,14 +3,31 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.core.config import Settings, get_settings
 from app.core.supabase import get_supabase_admin
-from app.services.line_client import LinePushClient
-from app.services.line_flex import build_trade_plan_flex
+from app.services.line_client import dispatch_pick_line_alert
 
 router = APIRouter(prefix="/api/picks", tags=["picks"])
+
+_PHASE3_OPTIONAL_FIELDS = (
+    "catalyst_report",
+    "gap_status",
+    "gap_pct",
+    "live_price_at_check",
+    "effective_rr",
+    "meta_prob",
+    "meta_tier",
+)
+
+
+def _normalize_pick_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Ensure every serialized pick includes Phase 3 fields (null-safe for older rows)."""
+    out = dict(row)
+    for field in _PHASE3_OPTIONAL_FIELDS:
+        out.setdefault(field, None)
+    return out
 
 
 def _fetch_pick_or_404(db: Any, pick_id: str) -> dict[str, Any]:
@@ -18,7 +35,7 @@ def _fetch_pick_or_404(db: Any, pick_id: str) -> dict[str, Any]:
     rows = resp.data or []
     if not rows:
         raise HTTPException(status_code=404, detail=f"Trade pick {pick_id} not found")
-    return dict(rows[0])
+    return _normalize_pick_row(dict(rows[0]))
 
 
 def _log_pick_event(
@@ -43,12 +60,33 @@ def _log_pick_event(
     ).execute()
 
 
+@router.get("")
+def list_picks(
+    market: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, object]:
+    """List recent trade picks with full Phase 3 catalyst and gap guardrail fields."""
+    db = get_supabase_admin()
+    if db is None:
+        return {"status": "ok", "picks": []}
+
+    query = db.table("kairo_trade_picks").select("*")
+    if market:
+        query = query.eq("market", market.upper().strip())
+    if status:
+        query = query.eq("status", status.lower().strip())
+    resp = query.order("created_at", desc=True).limit(limit).execute()
+    rows = [_normalize_pick_row(dict(r)) for r in (resp.data or [])]
+    return {"status": "ok", "picks": rows}
+
+
 @router.post("/{pick_id}/approve")
 def approve_pick(
     pick_id: str,
     settings: Settings = Depends(get_settings),
 ) -> dict[str, object]:
-    """Approve a trade pick, log the decision, and dispatch a LINE Flex alert."""
+    """Approve a trade pick, log the decision, and dispatch a gap-aware LINE Flex alert."""
     db = get_supabase_admin()
     if db is None:
         raise HTTPException(status_code=503, detail="Supabase is not configured")
@@ -69,42 +107,31 @@ def approve_pick(
         {"pick_id": pick_id},
     )
 
-    flex_message = build_trade_plan_flex(
+    delivery = dispatch_pick_line_alert(
         pick,
-        frontend_url=settings.resolved_frontend_url,
+        settings=settings,
+        db=db,
+        demo_mode=False,
     )
+    delivery_status = str(delivery.get("status") or "dry_run")
 
-    notif_status = "sent"
-    error_message: str | None = None
-    delivery: dict[str, Any] = {}
-
-    try:
-        with LinePushClient(settings.line_channel_access_token) as line:
-            delivery = line.push_messages(settings.line_target_user_id, [flex_message])
-    except Exception as exc:
-        notif_status = "failed"
-        error_message = str(exc)
-        delivery = {"status": "failed", "error": error_message}
-
-    db.table("kairo_notification_logs").insert(
-        {
-            "pick_id": pick_id,
-            "channel": "LINE",
-            "payload": flex_message,
-            "status": notif_status,
-            "error_message": error_message,
-            "sent_at": datetime.now(timezone.utc).isoformat(),
-        }
-    ).execute()
-
-    if notif_status == "failed":
+    if delivery_status == "failed":
         _log_pick_event(
             db,
             pick,
             "ERROR",
             "line_notify",
-            f"{pick.get('symbol')}: LINE alert failed ({error_message}).",
+            f"{pick.get('symbol')}: LINE alert failed ({delivery.get('error')}).",
             {"pick_id": pick_id},
+        )
+    elif delivery_status == "skipped_invalidated_gap":
+        _log_pick_event(
+            db,
+            pick,
+            "WARN",
+            "line_notify",
+            f"{pick.get('symbol')}: LINE alert skipped (INVALIDATED_GAP).",
+            {"pick_id": pick_id, "delivery": delivery},
         )
     else:
         _log_pick_event(
@@ -112,7 +139,7 @@ def approve_pick(
             pick,
             "INFO",
             "line_notify",
-            f"{pick.get('symbol')}: LINE Flex alert dispatched ({delivery.get('status')}).",
+            f"{pick.get('symbol')}: LINE Flex alert dispatched ({delivery_status}).",
             {"pick_id": pick_id, "delivery": delivery},
         )
 

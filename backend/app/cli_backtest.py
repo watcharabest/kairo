@@ -8,6 +8,7 @@ from app.services.market_data import (
     fetch_crypto_candles,
     fetch_us_candles,
 )
+from app.services.skill_loader import build_default_skill_registry
 
 
 def _fetch_for_backtest(
@@ -33,7 +34,11 @@ def main() -> None:
     parser.add_argument("--period", default="2y", help="US yfinance history period (default: 2y)")
     parser.add_argument("--no-regime-gate", action="store_true", help="Disable SPY/BTC macro regime filter")
     parser.add_argument("--capital", type=float, default=10_000.0, help="Initial capital (default: 10000)")
+    parser.add_argument("--strategy-id", default="ema_pullback", help="Registered skill_id (default: ema_pullback)")
     args = parser.parse_args()
+
+    registry = build_default_skill_registry()
+    skill = registry.get(args.strategy_id)
 
     use_regime = not args.no_regime_gate
     candles, bench = _fetch_for_backtest(args.symbol, args.market, args.period, use_regime)
@@ -43,9 +48,10 @@ def main() -> None:
         candles=candles,
         benchmark_candles=bench,
         initial_capital=args.capital,
+        strategy_skill=skill,
     )
 
-    print(f"=== Kairo Backtest: {result['symbol']} ({result['market']}) ===")
+    print(f"=== Kairo Backtest: {result['symbol']} ({result['market']}) | Skill: {skill.metadata.skill_id} ===")
     print(f"Bars loaded     : {len(candles)} | Regime Gate: {'ON' if use_regime else 'OFF'}")
     print(f"Trades          : {result['total_trades']} (Wins: {result['wins']}, Losses: {result['losses']}, Skipped Gaps: {result['skipped_gaps']})")
     print(f"Win Rate        : {result['win_rate_pct']:.2f}%")
