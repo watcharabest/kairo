@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AgentInspectorDrawer } from "@/components/AgentInspectorDrawer";
 import { CommandBar } from "@/components/CommandBar";
 import { LiveMarketTape } from "@/components/LiveMarketTape";
-import { OperationsFloor } from "@/components/OperationsFloor";
+import { PixelWarRoom } from "@/components/PixelWarRoom";
 import {
   RawTerminalAccordion,
   type RealtimeStatus,
@@ -43,7 +43,7 @@ export default function MonitorPage() {
     data: telemetry,
     agents: liveAgents,
     isRefreshing,
-    isWakingEngine,
+    isSyncingEngine,
     refresh: refreshTelemetry,
   } = useLiveTelemetry();
 
@@ -250,7 +250,7 @@ export default function MonitorPage() {
         macroRegime={telemetry?.macro_regime}
         paperLedger={telemetry?.paper_ledger}
         nextPatrol={telemetry?.next_patrol}
-        isWakingEngine={isWakingEngine}
+        isSyncingEngine={isSyncingEngine}
         isRefreshing={isRefreshing}
         onRefresh={() => void refreshTelemetry()}
       />
@@ -283,14 +283,19 @@ export default function MonitorPage() {
         />
       )}
 
-      {/* 4. Hero Section: 24/7 6-Agent Operations Floor */}
-      <OperationsFloor
+      {/* 4. Hero Section: 24/7 Living Pixel-Art War Room + Compact Unit Strip */}
+      <PixelWarRoom
         agents={displayedAgents}
         latestRun={displayedLatestRun}
+        macroRegime={telemetry?.macro_regime}
+        cryptoTickers={cryptoTickers}
+        killSwitchActive={telemetry?.paper_ledger?.kill_switch_active ?? false}
         selectedAgentId={selectedAgentId}
-        onSelectAgent={(agent) => setSelectedAgentId(agent.agent_id)}
         isReplayMode={replay.isReplayActive}
-        activeAgentId={replay.activeEvent?.agent_id ?? null}
+        activeEvent={replay.activeEvent}
+        scanningKey={scanningKey}
+        onSelectAgent={(agent) => setSelectedAgentId(agent.agent_id)}
+        onDispatchPatrol={(market) => void triggerScan(market, false)}
         onEnterReplay={(market) => replay.enterReplay(market)}
       />
 

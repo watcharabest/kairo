@@ -12,7 +12,7 @@ interface CommandBarProps {
   macroRegime?: MacroRegimeTelemetry | null;
   paperLedger?: PaperLedgerTelemetry | null;
   nextPatrol?: NextPatrolMetadata | null;
-  isWakingEngine: boolean;
+  isSyncingEngine: boolean;
   isRefreshing: boolean;
   onRefresh: () => void;
 }
@@ -73,7 +73,7 @@ export function CommandBar({
   macroRegime,
   paperLedger,
   nextPatrol,
-  isWakingEngine,
+  isSyncingEngine,
   isRefreshing,
   onRefresh,
 }: CommandBarProps) {
@@ -178,13 +178,13 @@ export function CommandBar({
             />
           </div>
 
-          {isWakingEngine ? (
+          {isSyncingEngine ? (
             <span
               role="status"
-              className="inline-flex items-center gap-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-[#F59E0B]"
+              className="inline-flex items-center gap-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[#F59E0B]"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B] kairo-heartbeat" />
-              Waking engine...
+              SYNCING ENGINE
             </span>
           ) : (
             <button
