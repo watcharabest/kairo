@@ -834,7 +834,7 @@ export function PixelWarRoom({
   return (
     <section
       aria-label="24/7 Living Pixel-Art War Room"
-      className={`overflow-hidden rounded-lg border bg-[#111113] transition-colors ${
+      className={`overflow-hidden rounded-lg border bg-[#111114] transition-colors ${
         isReplayMode ? "border-amber-500/40" : "border-[#27272A]"
       }`}
     >
@@ -863,8 +863,8 @@ export function PixelWarRoom({
         </div>
 
         {/* Boss Controls & Status Readout */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-3 rounded border border-[#27272A] bg-[#09090B] px-3 py-1.5 font-mono text-[11px] tabular-nums">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex items-center justify-between gap-3 rounded border border-[#27272A] bg-[#09090B] px-3 py-1.5 font-mono text-[11px] tabular-nums sm:justify-start">
             <span>
               <span className="text-[#71717A]">UNITS </span>
               <strong className="text-[#FAFAFA]">{reportingCount}/6</strong>
@@ -886,79 +886,83 @@ export function PixelWarRoom({
             </span>
           </div>
 
-          {/* DISPATCH PATROL Split Control */}
-          <div className="relative">
-            <button
-              type="button"
-              disabled={scanningKey !== null}
-              onClick={() => setDispatchMenuOpen((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 font-mono text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-white active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <svg
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                className="h-3.5 w-3.5"
-                aria-hidden="true"
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+            {/* DISPATCH PATROL Split Control */}
+            <div className="relative">
+              <button
+                type="button"
+                disabled={scanningKey !== null}
+                onClick={() => setDispatchMenuOpen((prev) => !prev)}
+                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md bg-zinc-100 px-3 py-2 font-mono text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-white active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px] sm:w-auto sm:py-1.5"
               >
-                <polygon points="4,3 13,8 4,13" fill="currentColor" stroke="none" />
-              </svg>
-              {scanningKey ? "PATROL RUNNING..." : "DISPATCH PATROL"}
-            </button>
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  className="h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                >
+                  <polygon points="4,3 13,8 4,13" fill="currentColor" stroke="none" />
+                </svg>
+                <span className="truncate">
+                  {scanningKey ? "PATROL RUNNING..." : "DISPATCH PATROL"}
+                </span>
+              </button>
 
-            {dispatchMenuOpen && scanningKey === null && (
-              <div className="absolute right-0 z-30 mt-1.5 w-44 overflow-hidden rounded-md border border-[#27272A] bg-[#111113] shadow-xl">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDispatchMenuOpen(false);
-                    onDispatchPatrol("US");
-                  }}
-                  className="flex w-full items-center justify-between px-3 py-2 text-left font-mono text-[11px] text-[#FAFAFA] transition-colors hover:bg-[#18181B]"
+              {dispatchMenuOpen && scanningKey === null && (
+                <div className="absolute left-0 z-30 mt-1.5 w-48 overflow-hidden rounded-md border border-[#27272A] bg-[#111114] shadow-xl sm:right-0 sm:left-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDispatchMenuOpen(false);
+                      onDispatchPatrol("US");
+                    }}
+                    className="flex min-h-[40px] w-full items-center justify-between px-3 py-2 text-left font-mono text-[11px] text-[#FAFAFA] transition-colors hover:bg-[#18181B]"
+                  >
+                    <span>Dispatch US Patrol</span>
+                    <span className="text-[10px] text-[#22D3EE]">SPY</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDispatchMenuOpen(false);
+                      onDispatchPatrol("CRYPTO");
+                    }}
+                    className="flex min-h-[40px] w-full items-center justify-between border-t border-[#27272A] px-3 py-2 text-left font-mono text-[11px] text-[#FAFAFA] transition-colors hover:bg-[#18181B]"
+                  >
+                    <span>Dispatch Crypto Patrol</span>
+                    <span className="text-[10px] text-[#10B981]">BTC</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {!isReplayMode && (
+              <button
+                type="button"
+                onClick={() => onEnterReplay("US")}
+                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 font-mono text-[11px] font-semibold text-[#22D3EE] transition-colors hover:border-cyan-400/60 hover:bg-cyan-500/20 active:translate-y-px sm:min-h-[32px] sm:w-auto sm:py-1.5"
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  className="h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
                 >
-                  <span>Dispatch US Patrol</span>
-                  <span className="text-[10px] text-[#06B6D4]">SPY</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDispatchMenuOpen(false);
-                    onDispatchPatrol("CRYPTO");
-                  }}
-                  className="flex w-full items-center justify-between border-t border-[#27272A] px-3 py-2 text-left font-mono text-[11px] text-[#FAFAFA] transition-colors hover:bg-[#18181B]"
-                >
-                  <span>Dispatch Crypto Patrol</span>
-                  <span className="text-[10px] text-[#10B981]">BTC</span>
-                </button>
-              </div>
+                  <path d="M3.5 8a4.5 4.5 0 1 0 1.25-3.12" strokeLinecap="round" />
+                  <path
+                    d="M3.5 3.25V6h2.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span className="truncate">PATROL REPLAY</span>
+              </button>
             )}
           </div>
-
-          {!isReplayMode && (
-            <button
-              type="button"
-              onClick={() => onEnterReplay("US")}
-              className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/35 bg-cyan-500/10 px-3 py-1.5 font-mono text-[11px] font-semibold text-[#06B6D4] transition-colors hover:border-cyan-400/60 hover:bg-cyan-500/20 active:translate-y-px"
-            >
-              <svg
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                className="h-3.5 w-3.5"
-                aria-hidden="true"
-              >
-                <path d="M3.5 8a4.5 4.5 0 1 0 1.25-3.12" strokeLinecap="round" />
-                <path
-                  d="M3.5 3.25V6h2.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              PATROL REPLAY
-            </button>
-          )}
         </div>
       </div>
 
@@ -1014,7 +1018,7 @@ export function PixelWarRoom({
               type="button"
               onClick={() => onSelectAgent(agent)}
               aria-pressed={isSelected}
-              className={`flex flex-col justify-between gap-1.5 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#06B6D4] ${
+              className={`flex min-h-[56px] min-w-0 flex-col justify-between gap-1.5 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#22D3EE] ${
                 isFiring
                   ? "bg-amber-500/10"
                   : isSelected

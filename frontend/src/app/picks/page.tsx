@@ -556,7 +556,7 @@ export default function PicksPage() {
               void loadPicks();
               void loadMacroRegime();
             }}
-            className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A]/70 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-[40px] w-fit items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A]/70 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[34px] sm:py-1.5"
           >
             <RefreshSvgIcon spinning={isRefreshingPrices} />
             {isRefreshingPrices ? "REFRESHING..." : "REFRESH LIVE PRICES"}
@@ -633,14 +633,32 @@ export default function PicksPage() {
       )}
 
       {filteredPicks.length === 0 ? (
-        <div className="rounded-xl border border-[#27272A] bg-[#111113] px-5 py-12 text-center">
-          <p className="text-sm font-medium text-[#FAFAFA]">
+        <div className="rounded-xl border border-[#27272A] bg-[#111114] px-5 py-12 text-center">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+            QUEUE STANDBY
+          </p>
+          <p className="mt-1.5 text-sm font-medium text-[#FAFAFA]">
             No trade picks match this filter
           </p>
-          <p className="mt-1 text-xs text-[#71717A]">
-            Run a US or Crypto scan from Monitor, or switch status filter to
-            All.
+          <p className="mx-auto mt-1 max-w-md text-xs text-[#71717A]">
+            Run a US or Crypto patrol from Monitor, or reset active filters to
+            inspect archived and approved setups.
           </p>
+          {(marketFilter !== "ALL" ||
+            statusFilter !== "all" ||
+            symbolFilter !== null) && (
+            <button
+              type="button"
+              onClick={() => {
+                setMarketFilter("ALL");
+                setStatusFilter("all");
+                setSymbolFilter(null);
+              }}
+              className="mt-4 inline-flex min-h-[40px] items-center justify-center rounded-lg border border-[#27272A] bg-[#18181B] px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A] active:translate-y-px"
+            >
+              SHOW ALL PICKS
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -714,7 +732,7 @@ export default function PicksPage() {
             return (
               <article
                 key={pick.id}
-                className={`min-w-0 divide-y divide-[#27272A]/80 rounded-xl border bg-[#111113] px-4 transition-colors duration-150 sm:px-5 ${
+                className={`min-w-0 divide-y divide-[#27272A]/80 rounded-xl border bg-[#111114] px-4 transition-colors duration-150 sm:px-5 ${
                   isSlBroken
                     ? "border-rose-500/35 hover:border-rose-500/50"
                     : effectiveLiveStatus === "IN_ZONE"
@@ -722,81 +740,87 @@ export default function PicksPage() {
                       : "border-[#27272A] hover:border-zinc-700"
                 }`}
               >
-                {/* Header */}
-                <div className="flex items-start justify-between gap-3 py-4">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <h2 className="font-mono text-base font-semibold text-[#FAFAFA]">
-                        {pick.symbol}
-                      </h2>
-                      <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#A1A1AA]">
-                        {pick.market}
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-[10px] font-medium text-[#A1A1AA]">
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${pill.dot}`}
-                        />
-                        {pill.label}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide tabular-nums ${liveBadge.className}`}
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${liveBadge.dotClass}`}
-                        />
-                        {liveBadge.label}
-                      </span>
-                      {showGapBadge && rawGapBadge && (
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide ${rawGapBadge.className}`}
-                        >
-                          {rawGapBadge.label}
+                {/* Header: 2-Second Scan Anchor */}
+                <div className="space-y-2 py-4">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h2 className="font-mono text-base font-bold tracking-tight text-[#FAFAFA]">
+                          {pick.symbol}
+                        </h2>
+                        <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#A1A1AA]">
+                          {pick.market}
                         </span>
-                      )}
-                      {metaPct !== null && (
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${metaBadgeClass(
-                            pick.meta_tier
-                          )}`}
-                        >
-                          ML {metaPct}%
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-[10px] font-medium text-[#A1A1AA]">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${pill.dot}`}
+                          />
+                          {pill.label}
                         </span>
-                      )}
+                      </div>
+                      <p className="mt-1 truncate text-xs text-[#71717A]">
+                        {pick.strategy_name}
+                        {report?.status === "ok"
+                          ? ` | AI ${report.conviction_score}/5`
+                          : ""}
+                      </p>
                     </div>
-                    <p className="mt-1 truncate text-xs text-[#A1A1AA]">
-                      {pick.strategy_name}
-                      {report?.status === "ok"
-                        ? ` · AI ${report.conviction_score}/5`
-                        : ""}
-                    </p>
+
+                    <div className="flex shrink-0 flex-col items-end gap-1 font-mono tabular-nums">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-expanded={isChartOpen}
+                          onClick={() => toggleChart(pick.id)}
+                          className={`inline-flex min-h-[32px] items-center gap-1 rounded-md border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition-colors active:translate-y-px ${
+                            isChartOpen
+                              ? "border-cyan-500/45 bg-cyan-950/40 text-[#22D3EE]"
+                              : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-zinc-600 hover:text-[#FAFAFA]"
+                          }`}
+                        >
+                          <CandlestickIcon className="h-3 w-3" />
+                          CHART
+                        </button>
+                        <span
+                          className={`rounded-md border border-[#27272A] bg-[#18181B] px-2 py-1 text-xs font-semibold ${
+                            netRR >= 1.5 ? "text-[#10B981]" : "text-[#F59E0B]"
+                          }`}
+                        >
+                          1:{netRR.toFixed(2)}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-[#71717A]">
+                        {pick.effective_rr != null ? "Net R:R" : "Plan R:R"}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="flex shrink-0 flex-col items-end gap-1.5 font-mono tabular-nums">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        aria-expanded={isChartOpen}
-                        onClick={() => toggleChart(pick.id)}
-                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider transition-colors ${
-                          isChartOpen
-                            ? "border-cyan-500/45 bg-cyan-950/40 text-[#22D3EE]"
-                            : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-zinc-600 hover:text-[#FAFAFA]"
-                        }`}
-                      >
-                        <CandlestickIcon className="h-3 w-3" />
-                        CHART
-                      </button>
+                  {/* Secondary Signal Strip */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide tabular-nums ${liveBadge.className}`}
+                    >
                       <span
-                        className={`rounded-md border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-xs font-semibold ${
-                          netRR >= 1.5 ? "text-[#10B981]" : "text-[#F59E0B]"
-                        }`}
-                      >
-                        1:{netRR.toFixed(2)}
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-[#71717A]">
-                      {pick.effective_rr != null ? "Net R:R" : "Plan R:R"}
+                        className={`h-1.5 w-1.5 rounded-full ${liveBadge.dotClass}`}
+                      />
+                      {liveBadge.label}
                     </span>
+                    {showGapBadge && rawGapBadge && (
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide ${rawGapBadge.className}`}
+                      >
+                        {rawGapBadge.label}
+                      </span>
+                    )}
+                    {metaPct !== null && (
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${metaBadgeClass(
+                          pick.meta_tier
+                        )}`}
+                      >
+                        ML {metaPct}%
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -901,11 +925,11 @@ export default function PicksPage() {
                                       rel="noopener noreferrer"
                                       className="mt-0.5 inline-flex items-start gap-1 break-words leading-snug text-[#D4D4D8] transition-colors hover:text-[#FAFAFA]"
                                     >
-                                      <span>{item.headline}</span>
+                                      <span className="line-clamp-2">{item.headline}</span>
                                       <ExternalLinkSvg className="mt-0.5 h-3 w-3 shrink-0 text-[#71717A]" />
                                     </a>
                                   ) : (
-                                    <p className="mt-0.5 break-words leading-snug text-[#D4D4D8]">
+                                    <p className="mt-0.5 line-clamp-2 break-words leading-snug text-[#D4D4D8]">
                                       {item.headline}
                                     </p>
                                   )}
@@ -1293,11 +1317,11 @@ export default function PicksPage() {
                 </div>
 
                 {/* Footer Actions */}
-                <div className="flex flex-wrap items-center justify-between gap-2 py-3.5">
+                <div className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between">
                   <button
                     type="button"
                     onClick={() => void handleCopyForKen(pick)}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors ${
+                    className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors active:translate-y-px ${
                       isCopied
                         ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
                         : "border-[#27272A] bg-[#18181B] text-[#D4D4D8] hover:border-zinc-600 hover:text-[#FAFAFA]"
@@ -1328,7 +1352,7 @@ export default function PicksPage() {
                             ? "Cannot approve: live price is at or below stop-loss"
                             : "Approve pick and hand off to 15m LINE Sniper Watch"
                         }
-                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
+                        className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors active:translate-y-px disabled:cursor-not-allowed ${
                           isSlBroken
                             ? "border border-rose-500/35 bg-rose-950/30 font-mono text-[11px] uppercase tracking-wide text-[#F43F5E] opacity-75"
                             : "bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-50"
@@ -1336,12 +1360,12 @@ export default function PicksPage() {
                       >
                         {isSlBroken ? (
                           <>
-                            <AlertTriangle className="h-3.5 w-3.5" />
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                             SL BROKEN - LOCKED
                           </>
                         ) : (
                           <>
-                            <Send className="h-3.5 w-3.5" />
+                            <Send className="h-3.5 w-3.5 shrink-0" />
                             {isBusy ? "Arming..." : "Approve & Sniper Watch"}
                           </>
                         )}
@@ -1350,14 +1374,14 @@ export default function PicksPage() {
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleAction(pick.id, "reject")}
-                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        <X className="h-3.5 w-3.5" />
+                        <X className="h-3.5 w-3.5 shrink-0" />
                         Reject
                       </button>
                     </div>
                   ) : (
-                    <div className="flex flex-1 items-center justify-end gap-3 text-xs text-[#71717A]">
+                    <div className="flex flex-1 items-center justify-between gap-3 text-xs text-[#71717A] sm:justify-end">
                       <span className="inline-flex items-center gap-1.5">
                         <Check className="h-3.5 w-3.5 text-[#10B981]" />
                         {pill.label}

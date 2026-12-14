@@ -3,13 +3,14 @@
 @layer base {
   :root {
     --kairo-canvas: #09090b;
-    --kairo-card: #111113;
+    --kairo-card: #111114;
     --kairo-elevated: #18181b;
     --kairo-border: #27272a;
     --kairo-text-primary: #fafafa;
     --kairo-text-secondary: #a1a1aa;
     --kairo-text-muted: #71717a;
     --kairo-positive: #10b981;
+    --kairo-info: #22d3ee;
     --kairo-negative: #f43f5e;
     --kairo-caution: #f59e0b;
   }
@@ -18,10 +19,12 @@
     color-scheme: dark;
     background-color: #09090b;
     color: #fafafa;
+    overflow-x: hidden;
   }
 
   body {
     font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
   }
 
   code,

@@ -118,45 +118,45 @@ export function CommandBar({
   return (
     <section
       aria-label="Operations Command Bar"
-      className="rounded-lg border border-[#27272A] bg-[#111113]"
+      className="overflow-hidden rounded-lg border border-[#27272A] bg-[#111114]"
     >
       <div className="grid grid-cols-1 divide-y divide-[#27272A] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
         {/* Shift Clock & Next Patrol Countdown */}
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 lg:col-span-4">
-          <div className="flex items-center gap-4">
-            <div>
+        <div className="flex items-center justify-between gap-3 px-3.5 py-3 sm:px-4 lg:col-span-4">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            <div className="min-w-0">
               <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
                 UTC Shift
               </span>
-              <span className="font-mono text-sm font-semibold tabular-nums text-[#FAFAFA]">
+              <span className="font-mono text-xs font-semibold tabular-nums text-[#FAFAFA] sm:text-sm">
                 {utcClock}
               </span>
             </div>
-            <div className="h-6 w-px bg-[#27272A]" aria-hidden="true" />
-            <div>
+            <div className="h-6 w-px shrink-0 bg-[#27272A]" aria-hidden="true" />
+            <div className="min-w-0">
               <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
                 BKK +07
               </span>
-              <span className="font-mono text-sm font-semibold tabular-nums text-[#A1A1AA]">
+              <span className="font-mono text-xs font-semibold tabular-nums text-[#A1A1AA] sm:text-sm">
                 {bkkClock}
               </span>
             </div>
           </div>
 
-          <div className="text-right">
+          <div className="shrink-0 text-right">
             <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
               Next 4H Patrol
             </span>
-            <span className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold tabular-nums text-[#06B6D4]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#06B6D4]" />
+            <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold tabular-nums text-[#22D3EE] sm:text-sm">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#22D3EE]" />
               T-{countdownText}
             </span>
           </div>
         </div>
 
         {/* Macro Regime Status Pills */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 lg:col-span-4">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4 lg:col-span-4">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
               Regime
             </span>
@@ -182,12 +182,12 @@ export function CommandBar({
             />
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             {onCopyBrief && (
               <button
                 type="button"
                 onClick={onCopyBrief}
-                className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors active:translate-y-px ${
+                className={`inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded border px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors active:translate-y-px sm:min-h-[28px] sm:flex-none sm:px-2 sm:py-1 ${
                   briefCopied
                     ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
                     : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-zinc-600 hover:text-[#FAFAFA]"
@@ -243,7 +243,7 @@ export function CommandBar({
                 type="button"
                 onClick={onRefresh}
                 disabled={isRefreshing}
-                className="inline-flex items-center gap-1.5 rounded border border-[#27272A] bg-[#18181B] px-2 py-1 font-mono text-[10px] font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px disabled:opacity-50"
+                className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 font-mono text-[10px] font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px disabled:opacity-50 sm:min-h-[28px] sm:flex-none sm:px-2 sm:py-1"
                 title="Sync live telemetry from backend"
               >
                 <svg
@@ -264,8 +264,8 @@ export function CommandBar({
         </div>
 
         {/* Paper Ledger Mini-Readout */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 lg:col-span-4">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4 lg:col-span-4">
+          <div className="flex items-center justify-between gap-3 sm:justify-start sm:gap-4">
             <div>
               <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
                 Paper Equity

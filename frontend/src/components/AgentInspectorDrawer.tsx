@@ -153,9 +153,9 @@ export function AgentInspectorDrawer({
       />
 
       {/* Slide-over Panel */}
-      <aside className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-[#27272A] bg-[#111113] shadow-2xl">
+      <aside className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-[#27272A] bg-[#111114] shadow-2xl">
         {/* Drawer Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-[#27272A] px-5 py-4">
+        <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-[#27272A] bg-[#111114] px-4 py-4 sm:px-5">
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-md border border-[#27272A] bg-[#09090B] text-[#06B6D4]">
               <AgentEmblem agentId={agent.agent_id} className="h-5 w-5" />
@@ -184,7 +184,7 @@ export function AgentInspectorDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close Glass-Box Inspector"
-            className="flex h-8 w-8 items-center justify-center rounded-md border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA]"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px sm:h-8 sm:w-8"
           >
             <svg
               viewBox="0 0 16 16"
@@ -200,7 +200,7 @@ export function AgentInspectorDrawer({
         </div>
 
         {/* Drawer Body */}
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+        <div className="flex-1 space-y-5 overflow-y-auto px-4 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-5">
           {/* Target & Timing Metadata */}
           <div className="grid grid-cols-3 divide-x divide-[#27272A] rounded-md border border-[#27272A] bg-[#09090B]">
             <div className="px-3 py-2.5">

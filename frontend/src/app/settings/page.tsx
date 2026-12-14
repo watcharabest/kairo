@@ -200,7 +200,7 @@ export default function SettingsPage() {
       </div>
 
       {/* Phase 4: Risk Guard & Kill Switch Panel */}
-      <section className="divide-y divide-[#27272A] rounded-xl border border-[#27272A] bg-[#111113] px-4 sm:px-5">
+      <section className="divide-y divide-[#27272A] rounded-xl border border-[#27272A] bg-[#111114] px-4 sm:px-5">
         <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
             {killSwitchActive ? (
@@ -209,7 +209,7 @@ export default function SettingsPage() {
               <ShieldAlert className="h-4 w-4 shrink-0 text-[#10B981]" />
             )}
             <div>
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#FAFAFA]">
+              <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-[#FAFAFA]">
                 Risk Guard &amp; Kill Switch
               </h2>
               <p className="mt-0.5 text-[11px] text-[#71717A]">
@@ -223,12 +223,12 @@ export default function SettingsPage() {
             type="button"
             disabled={ledgerLoading}
             onClick={() => void loadLedger()}
-            className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-1.5 text-xs text-[#A1A1AA] transition-colors hover:text-[#FAFAFA] disabled:opacity-50"
+            className="inline-flex min-h-[40px] w-fit items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] active:translate-y-px disabled:opacity-50 sm:min-h-[34px] sm:py-1.5"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${ledgerLoading ? "animate-spin" : ""}`}
             />
-            Sync Ledger
+            SYNC LEDGER
           </button>
         </div>
 
@@ -274,7 +274,7 @@ export default function SettingsPage() {
                 type="button"
                 disabled={!ledger || togglingKillSwitch}
                 onClick={() => setConfirmToggle(true)}
-                className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors active:translate-y-px disabled:opacity-50 ${
                   killSwitchActive
                     ? "bg-zinc-100 text-zinc-950 hover:bg-white"
                     : "border border-rose-500/40 bg-rose-950/50 text-[#F43F5E] hover:bg-rose-950/80"
@@ -298,7 +298,7 @@ export default function SettingsPage() {
                   type="button"
                   disabled={togglingKillSwitch}
                   onClick={() => void handleKillSwitchConfirm()}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                  className={`min-h-[40px] rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors active:translate-y-px disabled:opacity-50 ${
                     killSwitchActive
                       ? "bg-[#10B981] text-zinc-950 hover:opacity-90"
                       : "bg-[#F43F5E] text-white hover:opacity-90"
@@ -314,7 +314,7 @@ export default function SettingsPage() {
                   type="button"
                   disabled={togglingKillSwitch}
                   onClick={() => setConfirmToggle(false)}
-                  className="rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-1.5 text-xs text-[#A1A1AA] hover:text-[#FAFAFA]"
+                  className="min-h-[40px] rounded-lg border border-[#27272A] bg-[#18181B] px-3.5 py-2 text-xs text-[#A1A1AA] hover:text-[#FAFAFA] active:translate-y-px"
                 >
                   Cancel
                 </button>
@@ -328,11 +328,11 @@ export default function SettingsPage() {
         </div>
 
         {/* 2x2 Portfolio Metrics Grid */}
-        <div className="grid grid-cols-2 gap-3 py-4 font-mono tabular-nums">
+        <div className="grid grid-cols-2 gap-3 py-4 font-mono tabular-nums lg:grid-cols-4">
           <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3">
             <p className="font-sans text-[11px] text-[#71717A]">Paper Equity</p>
             <p className="mt-1 text-sm font-semibold text-[#FAFAFA]">
-              {metrics ? `$${formatUsd(metrics.current_equity)}` : "—"}
+              {metrics ? `$${formatUsd(metrics.current_equity)}` : "--"}
             </p>
             {metrics && (
               <p
@@ -359,7 +359,7 @@ export default function SettingsPage() {
                   : "text-[#FAFAFA]"
               }`}
             >
-              {metrics ? `${(metrics.drawdown_pct * 100).toFixed(2)}%` : "—"}
+              {metrics ? `${(metrics.drawdown_pct * 100).toFixed(2)}%` : "--"}
             </p>
             <p className="mt-0.5 text-[11px] text-[#71717A]">
               Limit{" "}
@@ -380,7 +380,7 @@ export default function SettingsPage() {
                   : "text-[#FAFAFA]"
               }`}
             >
-              {metrics ? `${metrics.consecutive_losses}` : "—"}
+              {metrics ? `${metrics.consecutive_losses}` : "--"}
             </p>
             <p className="mt-0.5 text-[11px] text-[#71717A]">
               Limit {riskState ? riskState.max_consecutive_losses : 3} losses
@@ -394,11 +394,11 @@ export default function SettingsPage() {
             <p className="mt-1 text-sm font-semibold text-[#FAFAFA]">
               {metrics
                 ? `${metrics.open_positions_count} / ${metrics.total_closed_trades}`
-                : "—"}
+                : "--"}
             </p>
             <p className="mt-0.5 text-[11px] text-[#71717A]">
               Win rate{" "}
-              {metrics ? `${(metrics.win_rate * 100).toFixed(0)}%` : "—"}
+              {metrics ? `${(metrics.win_rate * 100).toFixed(0)}%` : "--"}
             </p>
           </div>
         </div>
@@ -468,13 +468,13 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      <section className="divide-y divide-[#27272A] rounded-xl border border-[#27272A] bg-[#111113] px-5">
-        <div className="flex items-center justify-between py-4">
-          <div>
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#FAFAFA]">
+      <section className="divide-y divide-[#27272A] rounded-xl border border-[#27272A] bg-[#111114] px-4 sm:px-5">
+        <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-[#FAFAFA]">
               Backend Health Check
             </h2>
-            <p className="mt-0.5 font-mono text-[11px] text-[#71717A]">
+            <p className="mt-0.5 break-all font-mono text-[11px] text-[#71717A]">
               GET {apiUrl}/health
             </p>
           </div>
@@ -482,12 +482,12 @@ export default function SettingsPage() {
             type="button"
             disabled={checking}
             onClick={() => void checkHealth()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-1.5 text-xs text-[#FAFAFA] transition-colors hover:border-zinc-600 disabled:opacity-50"
+            className="inline-flex min-h-[40px] w-fit shrink-0 items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 active:translate-y-px disabled:opacity-50 sm:min-h-[34px] sm:py-1.5"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`}
             />
-            Re-check
+            RE-CHECK
           </button>
         </div>
 
@@ -506,16 +506,16 @@ export default function SettingsPage() {
                   : "CHECKING"}
             </p>
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="font-sans text-[11px] text-[#71717A]">Service</p>
-            <p className="mt-1 text-sm font-semibold text-[#FAFAFA]">
-              {health?.service ?? "—"}
+            <p className="mt-1 truncate text-sm font-semibold text-[#FAFAFA]">
+              {health?.service ?? "--"}
             </p>
           </div>
           <div>
             <p className="font-sans text-[11px] text-[#71717A]">Latency</p>
             <p className="mt-1 text-sm font-semibold text-[#FAFAFA]">
-              {latencyMs !== null ? `${latencyMs} ms` : "—"}
+              {latencyMs !== null ? `${latencyMs} ms` : "--"}
             </p>
           </div>
         </div>
@@ -524,22 +524,22 @@ export default function SettingsPage() {
         )}
       </section>
 
-      <section className="divide-y divide-[#27272A] rounded-xl border border-[#27272A] bg-[#111113] px-5">
+      <section className="divide-y divide-[#27272A] rounded-xl border border-[#27272A] bg-[#111114] px-4 sm:px-5">
         <div className="flex items-center gap-2 py-4">
           <ShieldCheck className="h-4 w-4 text-[#10B981]" />
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#FAFAFA]">
+          <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-[#FAFAFA]">
             Active Quant Engine &amp; Safety Gates
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 py-4 text-xs sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 py-4 text-xs sm:grid-cols-3">
           <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3.5">
             <p className="text-[11px] text-[#71717A]">Rule Strategy</p>
             <p className="mt-1 font-mono font-semibold text-[#FAFAFA]">
               ema_pullback
             </p>
             <p className="mt-1 text-[#A1A1AA]">
-              Close &gt; EMA20 &gt; EMA50 · RSI(14) 42–65 · Deterministic Pure
+              Close &gt; EMA20 &gt; EMA50 | RSI(14) 42-65 | Deterministic Pure
               Python.
             </p>
           </div>
@@ -547,10 +547,10 @@ export default function SettingsPage() {
           <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3.5">
             <p className="text-[11px] text-[#71717A]">Risk Gatekeeper</p>
             <p className="mt-1 font-mono font-semibold tabular-nums text-[#F59E0B]">
-              min R:R ≥ 1:2.0
+              min R:R &gt;= 1:2.0
             </p>
             <p className="mt-1 text-[#A1A1AA]">
-              Enforces strict Stop &lt; Entry Low ≤ Entry High &lt; Target
+              Enforces strict Stop &lt; Entry Low &lt;= Entry High &lt; Target
               geometry before persistence.
             </p>
           </div>
@@ -569,9 +569,9 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      <section className="divide-y divide-[#27272A] rounded-xl border border-[#27272A] bg-[#111113] px-5">
+      <section className="divide-y divide-[#27272A] rounded-xl border border-[#27272A] bg-[#111114] px-4 sm:px-5">
         <div className="py-4">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#FAFAFA]">
+          <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-[#FAFAFA]">
             Environment Readiness Checklist
           </h2>
         </div>
@@ -584,13 +584,13 @@ export default function SettingsPage() {
             >
               <div className="flex items-center gap-2">
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                     item.ready ? "bg-[#10B981]" : "bg-[#F59E0B]"
                   }`}
                 />
                 <span className="font-medium text-[#FAFAFA]">{item.label}</span>
               </div>
-              <span className="font-mono text-[11px] text-[#A1A1AA]">
+              <span className="break-all font-mono text-[11px] text-[#A1A1AA]">
                 {item.detail}
               </span>
             </li>

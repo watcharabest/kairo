@@ -78,9 +78,12 @@ export function PickCandleChart({
     const el = containerRef.current;
     if (!el || loading || error || candles.length === 0) return;
 
+    const getChartHeight = () =>
+      typeof window !== "undefined" && window.innerWidth < 640 ? 220 : 260;
+
     const chart = createChart(el, {
-      width: el.clientWidth || 480,
-      height: 260,
+      width: el.clientWidth || 340,
+      height: getChartHeight(),
       layout: {
         background: { type: ColorType.Solid, color: "#09090B" },
         textColor: "#A1A1AA",
@@ -211,7 +214,7 @@ export function PickCandleChart({
       if (!entry) return;
       const nextWidth = Math.floor(entry.contentRect.width);
       if (nextWidth > 0) {
-        chart.applyOptions({ width: nextWidth });
+        chart.applyOptions({ width: nextWidth, height: getChartHeight() });
       }
     });
     observer.observe(el);
@@ -225,7 +228,7 @@ export function PickCandleChart({
   return (
     <div className="overflow-hidden rounded-lg border border-[#27272A] bg-[#09090B]">
       {/* Compact Header Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272A] bg-[#111113] px-3 py-2 font-mono text-[10px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272A] bg-[#111114] px-3 py-2 font-mono text-[10px]">
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-semibold uppercase text-[#FAFAFA]">
             {timeframe.toUpperCase()}
@@ -258,23 +261,23 @@ export function PickCandleChart({
 
       {/* Chart Canvas / States */}
       {loading ? (
-        <div className="flex h-[260px] flex-col items-center justify-center gap-2 px-4 font-mono text-[11px] text-[#71717A]">
+        <div className="flex h-[220px] flex-col items-center justify-center gap-2 px-4 font-mono text-[11px] text-[#71717A] sm:h-[260px]">
           <div className="h-24 w-full animate-pulse rounded bg-[#18181B]" />
           <span>LOADING {symbol} {timeframe.toUpperCase()} CANDLES...</span>
         </div>
       ) : error ? (
-        <div className="flex h-[260px] flex-col items-center justify-center gap-2.5 px-4 text-center font-mono text-xs">
+        <div className="flex h-[220px] flex-col items-center justify-center gap-2.5 px-4 text-center font-mono text-xs sm:h-[260px]">
           <p className="text-[#F43F5E]">{error}</p>
           <button
             type="button"
             onClick={() => void loadCandles()}
-            className="rounded-md border border-[#27272A] bg-[#18181B] px-3 py-1.5 text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A]"
+            className="inline-flex min-h-[40px] items-center justify-center rounded-md border border-[#27272A] bg-[#18181B] px-3.5 py-2 text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A] active:translate-y-px"
           >
             RETRY CHART
           </button>
         </div>
       ) : (
-        <div ref={containerRef} className="h-[260px] w-full" />
+        <div ref={containerRef} className="h-[220px] w-full sm:h-[260px]" />
       )}
     </div>
   );
