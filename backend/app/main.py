@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
-from app.routers import backtest, cron, health, jobs, ledger, meta, picks, skills
+from app.routers import backtest, cron, health, jobs, ledger, meta, picks, skills, telemetry
 
 settings = get_settings()
 
@@ -24,3 +24,4 @@ app.include_router(backtest.router)
 app.include_router(ledger.router)
 app.include_router(skills.router)
 app.include_router(meta.router)
+app.include_router(telemetry.router)

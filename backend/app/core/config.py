@@ -15,7 +15,7 @@ class Settings(BaseSettings):
 
     frontend_origin: str = "http://127.0.0.1:3000"
     frontend_url: str = ""
-    cors_origins: str = "http://localhost:3000"
+    cors_origins: str = "http://localhost:3000,https://kairo-delta-khaki.vercel.app"
 
     @property
     def resolved_frontend_url(self) -> str:

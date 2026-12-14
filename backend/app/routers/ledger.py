@@ -5,9 +5,10 @@ import logging
 from typing import Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from app.core.config import Settings, get_settings
 from app.core.supabase import get_supabase_admin
 from app.engine.risk_ledger import (
     CLOSE_EVENT_TYPES,
@@ -15,6 +16,7 @@ from app.engine.risk_ledger import (
     evaluate_kill_switch,
     extract_open_trades,
 )
+from app.services.settlement import settle_open_paper_trades
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +39,14 @@ class OpenTradeRequest(BaseModel):
     asset_class: str = Field(min_length=1, max_length=32)
     price: float = Field(gt=0.0)
     quantity: float = Field(gt=0.0)
+    stop_loss: float | None = Field(default=None, gt=0.0)
+    target_price: float | None = Field(default=None, gt=0.0)
     pick_id: str | None = None
     note: str | None = Field(default=None, max_length=500)
+
+
+class SettleTradesRequest(BaseModel):
+    market: Literal["US", "CRYPTO"] | None = None
 
 
 class CloseTradeRequest(BaseModel):
@@ -169,6 +177,10 @@ def open_paper_trade(body: OpenTradeRequest) -> dict[str, object]:
         "realized_pnl": None,
         "note": body.note,
     }
+    if body.stop_loss is not None:
+        event_row["stop_loss"] = float(body.stop_loss)
+    if body.target_price is not None:
+        event_row["target_price"] = float(body.target_price)
     ins = db.table("kairo_paper_ledger").insert(event_row).execute()
     created = dict(ins.data[0]) if ins.data else event_row
 
@@ -316,4 +328,29 @@ def set_kill_switch(body: KillSwitchRequest) -> dict[str, object]:
     return {
         "status": "ok",
         "risk_state": updated_state,
+    }
+
+
+def _verify_settle_secret(
+    x_cron_secret: str | None = Header(default=None, alias="X-CRON-SECRET"),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    if settings.cron_secret and x_cron_secret != settings.cron_secret:
+        raise HTTPException(status_code=401, detail="Invalid X-Cron-Secret")
+
+
+@router.post("/settle", dependencies=[Depends(_verify_settle_secret)])
+def trigger_paper_settlement(
+    body: SettleTradesRequest | None = None,
+) -> dict[str, object]:
+    """Manually trigger idempotent SL/TP auto-settlement for all OPEN paper trades."""
+    db = get_supabase_admin()
+    if db is None:
+        raise HTTPException(status_code=503, detail="Supabase is not configured")
+
+    req = body or SettleTradesRequest()
+    summary = settle_open_paper_trades(db, market=req.market)
+    return {
+        "status": "ok",
+        **summary.model_dump(),
     }

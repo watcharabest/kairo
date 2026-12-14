@@ -19,7 +19,18 @@ from app.engine.meta_labeling import (
 from app.engine.news_fetcher import fetch_news_headlines
 from app.engine.regime_gate import evaluate_macro_regime
 from app.engine.risk_gate import validate_trade_plan
-from app.engine.rules.ema_pullback import evaluate_ema_pullback
+from app.engine.rules.ema_pullback import (
+    compute_atr,
+    compute_ema,
+    compute_rsi,
+    evaluate_ema_pullback,
+)
+from app.engine.telemetry import (
+    AgentId,
+    AgentState,
+    TelemetryMarket,
+    build_telemetry_event,
+)
 from app.routers.ledger import fetch_risk_state
 from app.services.line_client import dispatch_pick_line_alert
 from app.services.market_data import (
@@ -30,6 +41,7 @@ from app.services.market_data import (
     fetch_latest_price,
     fetch_us_candles,
 )
+from app.services.settlement import SettlementSummary, settle_open_paper_trades
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -144,6 +156,68 @@ def _write_log(
     ).execute()
 
 
+def _write_telemetry_log(
+    db: Any,
+    run_id: str,
+    *,
+    stage: str,
+    agent_id: AgentId,
+    state: AgentState,
+    market: TelemetryMarket,
+    formula: str,
+    summary: str,
+    ticker: str | None = None,
+    metrics: dict[str, Any] | None = None,
+    extra_meta: dict[str, Any] | None = None,
+    level: Literal["INFO", "WARN", "ERROR"] | None = None,
+) -> None:
+    """Write a kairo_bot_logs row carrying both legacy fields and strict 6-agent telemetry."""
+    event = build_telemetry_event(
+        run_id=run_id,
+        agent_id=agent_id,
+        state=state,
+        market=market,
+        formula=formula,
+        summary=summary,
+        ticker=ticker,
+        metrics=metrics,
+    )
+    resolved_level: Literal["INFO", "WARN", "ERROR"] = level or (
+        "ERROR" if state == "ERROR" else ("WARN" if state == "REJECT" else "INFO")
+    )
+    payload: dict[str, Any] = dict(extra_meta or {})
+    payload.update(
+        {
+            "agent_id": event.agent_id,
+            "state": event.state,
+            "ticker": event.ticker,
+            "market": event.market,
+            "formula": event.formula,
+            "metrics": event.metrics,
+            "telemetry": event.model_dump(),
+        }
+    )
+    _write_log(db, run_id, resolved_level, stage, summary, payload)
+
+
+def _snapshot_indicator_metrics(candles: list[dict[str, Any]]) -> dict[str, Any]:
+    if not candles:
+        return {}
+    closes = [float(c["close"]) for c in candles]
+    close_val = closes[-1]
+    ema20_s = compute_ema(closes, 20)
+    ema50_s = compute_ema(closes, 50)
+    rsi14 = compute_rsi(closes, 14)
+    atr14 = compute_atr(candles, 14)
+    return {
+        "close": round(close_val, 4),
+        "ema20": round(ema20_s[-1], 4) if ema20_s else None,
+        "ema50": round(ema50_s[-1], 4) if ema50_s else None,
+        "rsi14": round(rsi14, 2) if rsi14 is not None else None,
+        "atr14": round(atr14, 4) if atr14 is not None else None,
+    }
+
+
 def _finalize_run(
     db: Any,
     run_id: str,
@@ -219,13 +293,18 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 "note": "Skipped: Kill Switch active",
                 "regime": None,
             }
-            _write_log(
+            _write_telemetry_log(
                 db,
                 run_id,
-                "WARN",
-                "kill_switch",
-                f"Scan aborted: Kill Switch active ({ks_reason}).",
-                summary,
+                stage="kill_switch",
+                agent_id="gatekeeper",
+                state="REJECT",
+                market="MACRO",
+                formula="kill_switch_active == False",
+                summary=f"Scan aborted: Kill Switch active ({ks_reason}).",
+                metrics={"kill_switch_active": True},
+                extra_meta=summary,
+                level="WARN",
             )
             _finalize_run(db, run_id, "completed", summary)
             return {
@@ -237,49 +316,101 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             }
 
         mode_label = "DEMO" if body.demo_mode else "LIVE"
-        _write_log(
+        _write_telemetry_log(
             db,
             run_id,
-            "INFO",
-            "scan_start",
-            f"Starting {body.market} {mode_label} rule scan (bypass_regime={body.bypass_regime}).",
-            {
+            stage="scan_start",
+            agent_id="scout",
+            state="ACTIVE",
+            market=body.market,
+            formula="watchlist_size >= 1",
+            summary=f"Starting {body.market} {mode_label} rule scan (bypass_regime={body.bypass_regime}).",
+            metrics={
+                "demo_mode": body.demo_mode,
+                "bypass_regime": body.bypass_regime,
+            },
+            extra_meta={
                 "market": body.market,
                 "demo_mode": body.demo_mode,
                 "bypass_regime": body.bypass_regime,
             },
+            level="INFO",
         )
 
         universe: dict[str, list[dict[str, Any]]] = {}
         benchmark_candles: list[dict[str, Any]] | None = None
+        settlement_summary: SettlementSummary | None = None
 
         if body.demo_mode:
             universe = _get_demo_universe(body.market)
-            _write_log(
+            _write_telemetry_log(
                 db,
                 run_id,
-                "INFO",
-                "fetch_candles",
-                f"Loaded {len(universe)} synthetic demo symbols for {body.market}.",
-                {"symbols": list(universe.keys())},
+                stage="fetch_candles",
+                agent_id="scout",
+                state="PASS",
+                market=body.market,
+                formula="loaded_symbols >= 1 AND min_bars >= 55",
+                summary=f"Loaded {len(universe)} synthetic demo symbols for {body.market}.",
+                metrics={"loaded_symbols": len(universe), "fetch_errors": 0},
+                extra_meta={"symbols": list(universe.keys())},
+                level="INFO",
             )
         else:
             # Step 1: Macro Regime Gate (SPY 1d / BTCUSDT 1d)
             benchmark_candles = fetch_benchmark_candles(body.market)
             regime_info = evaluate_macro_regime(body.market, benchmark_candles)
-            _write_log(
+            _write_telemetry_log(
                 db,
                 run_id,
-                "INFO" if regime_info["allow_longs"] else "WARN",
-                "regime_gate",
-                (
+                stage="regime_gate",
+                agent_id="gatekeeper",
+                state="PASS" if regime_info["allow_longs"] else "REJECT",
+                market="MACRO",
+                ticker=str(regime_info.get("benchmark") or ""),
+                formula="EMA30 > EMA90 AND close > EMA90",
+                summary=(
                     f"Macro Regime {regime_info['benchmark']}: {regime_info['regime']} "
                     f"(EMA30={regime_info['ema30']}, EMA90={regime_info['ema90']})."
                 ),
-                regime_info,
+                metrics={
+                    "close": regime_info.get("close"),
+                    "ema30": regime_info.get("ema30"),
+                    "ema90": regime_info.get("ema90"),
+                    "allow_longs": bool(regime_info["allow_longs"]),
+                },
+                extra_meta=regime_info,
+                level="INFO" if regime_info["allow_longs"] else "WARN",
             )
 
             if not regime_info["allow_longs"] and not body.bypass_regime:
+                if db is not None:
+                    settlement_summary = settle_open_paper_trades(
+                        db, market=body.market
+                    )
+                    if settlement_summary.checked_open_trades > 0:
+                        _write_telemetry_log(
+                            db,
+                            run_id,
+                            stage="auto_settlement",
+                            agent_id="catalyst",
+                            state="ALERT" if settlement_summary.settled_count > 0 else "PASS",
+                            market=body.market,
+                            formula="low <= stop_loss (SL_HIT first) OR high >= target_price (TP_HIT)",
+                            summary=(
+                                f"Auto-settlement checked {settlement_summary.checked_open_trades} open trade(s): "
+                                f"{settlement_summary.settled_count} settled "
+                                f"(TP={settlement_summary.tp_hits}, SL={settlement_summary.sl_hits})."
+                            ),
+                            metrics={
+                                "checked_open_trades": settlement_summary.checked_open_trades,
+                                "settled_count": settlement_summary.settled_count,
+                                "tp_hits": settlement_summary.tp_hits,
+                                "sl_hits": settlement_summary.sl_hits,
+                            },
+                            extra_meta=settlement_summary.model_dump(),
+                            level="INFO",
+                        )
                 summary = {
                     "market": body.market,
                     "demo_mode": False,
@@ -289,6 +420,11 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "fetch_errors": 0,
                     "regime_blocked": True,
                     "regime": regime_info,
+                    "settlement": (
+                        settlement_summary.model_dump()
+                        if settlement_summary is not None
+                        else None
+                    ),
                 }
                 _write_log(
                     db,
@@ -348,13 +484,70 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     universe[symbol] = candles
                 except Exception as sym_exc:
                     fetch_errors += 1
-                    _write_log(
+                    _write_telemetry_log(
                         db,
                         run_id,
-                        "WARN",
-                        "fetch_candles",
-                        f"{symbol}: fetch failed ({sym_exc}); skipping.",
-                        {"symbol": symbol, "error": str(sym_exc)},
+                        stage="fetch_candles",
+                        agent_id="scout",
+                        state="ERROR",
+                        market=body.market,
+                        ticker=symbol,
+                        formula="bars_loaded >= 55",
+                        summary=f"{symbol}: fetch failed ({sym_exc}); skipping.",
+                        metrics={"bars_loaded": 0},
+                        extra_meta={"symbol": symbol, "error": str(sym_exc)},
+                        level="WARN",
+                    )
+
+            _write_telemetry_log(
+                db,
+                run_id,
+                stage="fetch_candles",
+                agent_id="scout",
+                state="PASS" if universe else "ERROR",
+                market=body.market,
+                formula="loaded_symbols >= 1 AND fetch_errors < watchlist_size",
+                summary=(
+                    f"Scout loaded {len(universe)}/{len(watchlist)} {body.market} symbols "
+                    f"({fetch_errors} fetch error(s))."
+                ),
+                metrics={
+                    "watchlist_size": len(watchlist),
+                    "loaded_symbols": len(universe),
+                    "fetch_errors": fetch_errors,
+                },
+                extra_meta={"symbols": list(universe.keys())},
+                level="INFO" if universe else "ERROR",
+            )
+
+            if db is not None:
+                settlement_summary = settle_open_paper_trades(
+                    db,
+                    market=body.market,
+                    candles_by_symbol=universe,
+                )
+                if settlement_summary.checked_open_trades > 0:
+                    _write_telemetry_log(
+                        db,
+                        run_id,
+                        stage="auto_settlement",
+                        agent_id="catalyst",
+                        state="ALERT" if settlement_summary.settled_count > 0 else "PASS",
+                        market=body.market,
+                        formula="low <= stop_loss (SL_HIT first) OR high >= target_price (TP_HIT)",
+                        summary=(
+                            f"Auto-settlement checked {settlement_summary.checked_open_trades} open trade(s): "
+                            f"{settlement_summary.settled_count} settled "
+                            f"(TP={settlement_summary.tp_hits}, SL={settlement_summary.sl_hits})."
+                        ),
+                        metrics={
+                            "checked_open_trades": settlement_summary.checked_open_trades,
+                            "settled_count": settlement_summary.settled_count,
+                            "tp_hits": settlement_summary.tp_hits,
+                            "sl_hits": settlement_summary.sl_hits,
+                        },
+                        extra_meta=settlement_summary.model_dump(),
+                        level="INFO",
                     )
 
         # Step 3: Evaluate EMA20/50 pullback + Risk Gatekeeper
@@ -368,28 +561,69 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
         for symbol, candles in universe.items():
             plan = evaluate_ema_pullback(symbol, body.market, candles)
             if plan is None:
-                _write_log(
+                _write_telemetry_log(
                     db,
                     run_id,
-                    "INFO",
-                    "evaluate_rule",
-                    f"{symbol}: no EMA20/50 pullback setup.",
-                    {"symbol": symbol},
+                    stage="evaluate_rule",
+                    agent_id="strategist",
+                    state="REJECT",
+                    market=body.market,
+                    ticker=symbol,
+                    formula="close > EMA20 > EMA50 AND 42.0 <= RSI14 <= 65.0",
+                    summary=f"{symbol}: no EMA20/50 pullback setup.",
+                    metrics=_snapshot_indicator_metrics(candles),
+                    extra_meta={"symbol": symbol},
+                    level="INFO",
                 )
                 continue
 
             passed, reason = validate_trade_plan(plan, min_rr=2.0)
             if not passed:
                 rejected_count += 1
-                _write_log(
+                _write_telemetry_log(
                     db,
                     run_id,
-                    "WARN",
-                    "risk_gate",
-                    f"{symbol}: rejected by risk gate ({reason}).",
-                    {"symbol": symbol, "reason": reason},
+                    stage="risk_gate",
+                    agent_id="strategist",
+                    state="REJECT",
+                    market=body.market,
+                    ticker=symbol,
+                    formula="rr_ratio >= 2.0 AND stop_loss < entry_low <= entry_high < target_price",
+                    summary=f"{symbol}: rejected by risk gate ({reason}).",
+                    metrics={
+                        "rr_ratio": plan.get("rr_ratio"),
+                        "entry_high": plan.get("entry_high"),
+                        "stop_loss": plan.get("stop_loss"),
+                        "target_price": plan.get("target_price"),
+                    },
+                    extra_meta={"symbol": symbol, "reason": reason},
+                    level="WARN",
                 )
                 continue
+
+            _write_telemetry_log(
+                db,
+                run_id,
+                stage="evaluate_rule",
+                agent_id="strategist",
+                state="PASS",
+                market=body.market,
+                ticker=symbol,
+                formula="close > EMA20 > EMA50 AND 42.0 <= RSI14 <= 65.0 AND rr_ratio >= 2.0",
+                summary=(
+                    f"{symbol}: EMA20/50 pullback setup passed risk gate "
+                    f"(R:R 1:{plan['rr_ratio']}, entry_high={plan['entry_high']})."
+                ),
+                metrics={
+                    **(plan.get("indicators") or {}),
+                    "entry_high": plan.get("entry_high"),
+                    "stop_loss": plan.get("stop_loss"),
+                    "target_price": plan.get("target_price"),
+                    "rr_ratio": plan.get("rr_ratio"),
+                },
+                extra_meta={"symbol": symbol},
+                level="INFO",
+            )
 
             # Step 4: Phase 3 Enrichment (ONLY for candidates passing Regime + Rule + Risk Gate)
             headlines = (
@@ -398,23 +632,33 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 else fetch_news_headlines(symbol, body.market, max_items=5)
             )
             catalyst_report = catalyst_agent.analyze(plan, headlines=headlines)
-            _write_log(
+            _write_telemetry_log(
                 db,
                 run_id,
-                "INFO" if catalyst_report.status == "ok" else "WARN",
-                "catalyst_agent",
-                (
+                stage="catalyst_agent",
+                agent_id="catalyst",
+                state="PASS" if catalyst_report.status == "ok" else "ERROR",
+                market=body.market,
+                ticker=symbol,
+                formula="conviction_score >= 3 AND status == ok",
+                summary=(
                     f"{symbol}: catalyst {catalyst_report.status} "
                     f"(conviction {catalyst_report.conviction_score}/5, "
                     f"flags={catalyst_report.risk_flags})."
                 ),
-                {
+                metrics={
+                    "conviction_score": catalyst_report.conviction_score,
+                    "headlines_count": len(headlines),
+                    "risk_flags_count": len(catalyst_report.risk_flags),
+                },
+                extra_meta={
                     "symbol": symbol,
                     "status": catalyst_report.status,
                     "conviction_score": catalyst_report.conviction_score,
                     "risk_flags": catalyst_report.risk_flags,
                     "model_used": catalyst_report.model_used,
                 },
+                level="INFO" if catalyst_report.status == "ok" else "WARN",
             )
 
             live_price = (
@@ -446,20 +690,38 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 if gap_result.effective_rr is not None
                 else "n/a"
             )
-            _write_log(
+            gap_state: AgentState = (
+                "PASS"
+                if gap_result.status == "ACTIONABLE"
+                else ("ERROR" if gap_result.status == "UNKNOWN_PRICE" else "REJECT")
+            )
+            _write_telemetry_log(
                 db,
                 run_id,
-                "INFO" if gap_result.status == "ACTIONABLE" else "WARN",
-                "gap_guardrail",
-                (
+                stage="gap_guardrail",
+                agent_id="gap_sentinel",
+                state=gap_state,
+                market=body.market,
+                ticker=symbol,
+                formula=gap_result.threshold_formula or "gap_pct <= 2.00% AND effective_rr >= 1.50",
+                summary=(
                     f"{symbol}: gap guardrail {gap_result.status} "
                     f"(live={gap_result.live_price}, gap={gap_pct_str}, "
                     f"eff_rr={eff_rr_str})."
                 ),
-                {
+                metrics={
+                    "live_price": gap_result.live_price,
+                    "planned_entry": gap_result.planned_entry,
+                    "gap_pct": gap_result.gap_pct,
+                    "gap_atr": gap_result.gap_atr,
+                    "overnight_gap_atr": gap_result.overnight_gap_atr,
+                    "effective_rr": gap_result.effective_rr,
+                },
+                extra_meta={
                     "symbol": symbol,
                     **gap_result.model_dump(),
                 },
+                level="INFO" if gap_result.status == "ACTIONABLE" else "WARN",
             )
 
             if not pooled_meta_fitted:
@@ -483,16 +745,40 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 pooled_model=pooled_meta_model,
                 macro_regime_bull=macro_bull_flag,
             )
-            _write_log(
+            if meta_pred.status == "ok" and meta_pred.meta_prob is not None:
+                ml_state: AgentState = (
+                    "PASS" if meta_pred.meta_prob >= meta_pred.threshold else "REJECT"
+                )
+            elif meta_pred.status == "fallback_error":
+                ml_state = "ERROR"
+            else:
+                ml_state = "IDLE"
+
+            _write_telemetry_log(
                 db,
                 run_id,
-                "INFO",
-                "meta_labeling",
-                (
-                    f"{symbol}: meta-label {meta_pred.status} "
-                    f"(tier={meta_pred.meta_tier}, prob={meta_pred.meta_prob})."
+                stage="meta_labeling",
+                agent_id="ml_oracle",
+                state=ml_state,
+                market=body.market,
+                ticker=symbol,
+                formula=(
+                    f"pooled_lgbm_prob({body.market}) >= {meta_pred.threshold:.2f} "
+                    f"(min_samples >= 20)"
                 ),
-                {"symbol": symbol, **meta_pred.model_dump()},
+                summary=(
+                    f"{symbol}: meta-label {meta_pred.status} "
+                    f"(tier={meta_pred.meta_tier}, prob={meta_pred.meta_prob}, "
+                    f"pooled={meta_pred.pooled_samples} across {meta_pred.pooled_tickers} {body.market} tickers)."
+                ),
+                metrics={
+                    "meta_prob": meta_pred.meta_prob,
+                    "threshold": meta_pred.threshold,
+                    "pooled_samples": meta_pred.pooled_samples,
+                    "pooled_tickers": meta_pred.pooled_tickers,
+                },
+                extra_meta={"symbol": symbol, **meta_pred.model_dump()},
+                level="INFO",
             )
 
             catalyst_payload = catalyst_report.model_dump()
@@ -576,10 +862,32 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 demo_mode=body.demo_mode,
             )
             delivery_status = str(line_delivery.get("status") or "dry_run")
-            _write_log(
+            _write_telemetry_log(
                 db,
                 run_id,
-                (
+                stage="line_notify",
+                agent_id="catalyst",
+                state=(
+                    "ERROR"
+                    if delivery_status == "failed"
+                    else (
+                        "REJECT"
+                        if delivery_status == "skipped_invalidated_gap"
+                        else "ALERT"
+                    )
+                ),
+                market=body.market,
+                ticker=symbol,
+                formula="gap_status != INVALIDATED_GAP AND delivery_status in (sent, dry_run)",
+                summary=f"{symbol}: LINE alert {delivery_status}.",
+                metrics={
+                    "conviction_score": catalyst_report.conviction_score,
+                    "effective_rr": gap_result.effective_rr,
+                    "meta_prob": meta_pred.meta_prob,
+                    "delivery_status": delivery_status,
+                },
+                extra_meta={"symbol": symbol, "delivery": line_delivery},
+                level=(
                     "ERROR"
                     if delivery_status == "failed"
                     else (
@@ -588,9 +896,6 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                         else "INFO"
                     )
                 ),
-                "line_notify",
-                f"{symbol}: LINE alert {delivery_status}.",
-                {"symbol": symbol, "delivery": line_delivery},
             )
 
         summary = {
@@ -602,6 +907,11 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             "fetch_errors": fetch_errors,
             "regime_blocked": False,
             "regime": regime_info,
+            "settlement": (
+                settlement_summary.model_dump()
+                if settlement_summary is not None
+                else None
+            ),
         }
         _write_log(
             db,
