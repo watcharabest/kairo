@@ -14,11 +14,7 @@ import { useBinanceTicker } from "@/hooks/useBinanceTicker";
 import { useLiveTelemetry } from "@/hooks/useLiveTelemetry";
 import { usePatrolReplay } from "@/hooks/usePatrolReplay";
 import { copyTextToClipboard, formatMonitorBriefForKen } from "@/lib/kenBrief";
-import {
-  getApiBaseUrl,
-  getCronSecret,
-  getSupabaseClient,
-} from "@/lib/supabase";
+import { getSupabaseClient } from "@/lib/supabase";
 import type {
   AgentId,
   AgentLiveStatus,
@@ -167,17 +163,11 @@ export default function MonitorPage() {
     setError(null);
 
     try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      const cronSecret = getCronSecret();
-      if (cronSecret) {
-        headers["X-Cron-Secret"] = cronSecret;
-      }
-
-      const res = await fetch(`${getApiBaseUrl()}/jobs/scan`, {
+      const res = await fetch("/api/dispatch-patrol", {
         method: "POST",
-        headers,
+        headers: {
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({ market, demo_mode: demoMode }),
       });
 

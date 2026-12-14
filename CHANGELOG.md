@@ -22,6 +22,7 @@ Production milestone completing Phase 8: Finnhub Catalyst awareness, LightGBM na
 - Established `DESIGN.md` at repo root and completed a full-app `390px` mobile / `1440px` desktop UI polish across `/monitor`, `/picks`, `/settings`, and `AppShell` (`9437420`).
 
 ### Operations & Railway Sleep Guard
+- Added secure server-side Vercel proxy `POST /api/dispatch-patrol` (using server-only `KAIRO_CRON_SECRET`) so `/monitor` `DISPATCH PATROL` authenticates cleanly without exposing `X-Cron-Secret` to the browser.
 - Added `GET /api/sniper-preflight` on Vercel (`force-dynamic`, zero new secrets) to check active approved picks and open paper positions before waking Railway.
 - Wired the Zero-Wakeup Preflight Guard into `.github/workflows/kairo-sniper-watch.yml` with fail-safe wake fallback and `workflow_dispatch` `force_wake` override.
 - Bumped backend and frontend release version to `v0.3.0`.
