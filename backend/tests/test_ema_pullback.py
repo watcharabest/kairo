@@ -1,9 +1,11 @@
 from fastapi.testclient import TestClient
+import pytest
 
 from app.core.config import get_settings
 from app.engine.risk_gate import validate_trade_plan
 from app.engine.rules.ema_pullback import evaluate_ema_pullback
 from app.main import app
+from app.routers import jobs as jobs_module
 from app.routers.jobs import (
     _generate_downtrend_candles,
     _generate_uptrend_pullback_candles,
@@ -43,7 +45,8 @@ def test_ema_pullback_returns_none_on_insufficient_candles() -> None:
     assert evaluate_ema_pullback("AAPL", "US", candles) is None
 
 
-def test_jobs_scan_endpoint_demo_mode() -> None:
+def test_jobs_scan_endpoint_demo_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(jobs_module, "get_supabase_admin", lambda: None)
     client = TestClient(app)
     cron_secret = get_settings().cron_secret
     headers = {"X-Cron-Secret": cron_secret} if cron_secret else {}

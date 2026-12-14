@@ -7,7 +7,13 @@ import {
   getCronSecret,
   getSupabaseClient,
 } from "@/lib/supabase";
-import type { BotLog, BotRun, Market, ScanResponse } from "@/lib/types";
+import type {
+  BotLog,
+  BotRun,
+  MacroRegime,
+  Market,
+  ScanResponse,
+} from "@/lib/types";
 
 type RealtimeStatus = "connected" | "connecting" | "standby";
 
@@ -28,12 +34,31 @@ function levelBadgeStyle(level: BotLog["level"]): string {
   return "text-[#10B981]";
 }
 
+function extractMacroRegime(summary: Record<string, unknown> | undefined): MacroRegime | null {
+  if (!summary || typeof summary !== "object") return null;
+  const raw = summary.regime as Partial<MacroRegime> | undefined;
+  if (!raw || typeof raw !== "object") return null;
+  if (raw.regime !== "BULL" && raw.regime !== "BEAR") return null;
+  if (typeof raw.benchmark !== "string") return null;
+  return {
+    benchmark: raw.benchmark,
+    regime: raw.regime,
+    ema30: typeof raw.ema30 === "number" ? raw.ema30 : null,
+    ema90: typeof raw.ema90 === "number" ? raw.ema90 : null,
+    allow_longs: Boolean(raw.allow_longs),
+  };
+}
+
+function shortBenchmark(benchmark: string): string {
+  return benchmark === "BTCUSDT" ? "BTC" : benchmark;
+}
+
 export default function MonitorPage() {
   const [logs, setLogs] = useState<BotLog[]>([]);
   const [latestRun, setLatestRun] = useState<BotRun | null>(null);
   const [activePicksCount, setActivePicksCount] = useState<number>(0);
   const [rtStatus, setRtStatus] = useState<RealtimeStatus>("connecting");
-  const [scanningMarket, setScanningMarket] = useState<Market | null>(null);
+  const [scanningKey, setScanningKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadInitialState = useCallback(async () => {
@@ -113,8 +138,9 @@ export default function MonitorPage() {
     };
   }, [loadInitialState]);
 
-  async function triggerDemoScan(market: Market) {
-    setScanningMarket(market);
+  async function triggerScan(market: Market, demoMode: boolean) {
+    const key = `${demoMode ? "demo" : "live"}-${market}`;
+    setScanningKey(key);
     setError(null);
 
     try {
@@ -129,7 +155,7 @@ export default function MonitorPage() {
       const res = await fetch(`${getApiBaseUrl()}/jobs/scan`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ market, demo_mode: true }),
+        body: JSON.stringify({ market, demo_mode: demoMode }),
       });
 
       if (!res.ok) {
@@ -145,6 +171,8 @@ export default function MonitorPage() {
         summary: {
           scanned: data.scanned,
           picks_created: data.picks_created,
+          regime_blocked: data.regime_blocked ?? false,
+          regime: data.regime ?? null,
         },
         started_at: new Date().toISOString(),
         finished_at: new Date().toISOString(),
@@ -157,9 +185,11 @@ export default function MonitorPage() {
           {
             id: Date.now(),
             run_id: data.run_id,
-            level: "INFO",
-            stage: "demo_scan",
-            message: `${data.market} demo scan completed (${data.scanned} scanned, ${data.picks_created} picks created; local preview mode).`,
+            level: data.regime_blocked ? "WARN" : "INFO",
+            stage: demoMode ? "demo_scan" : "live_scan",
+            message: data.regime_blocked
+              ? `${data.market} live scan paused by Macro Regime Gate (${data.regime?.benchmark ?? ""} BEAR).`
+              : `${data.market} ${demoMode ? "demo" : "live"} scan completed (${data.scanned} scanned, ${data.picks_created} picks created).`,
             meta: { market: data.market, picks_created: data.picks_created },
             created_at: new Date().toISOString(),
           },
@@ -178,22 +208,24 @@ export default function MonitorPage() {
           level: "ERROR",
           stage: "scan_request",
           message: msg,
-          meta: { market },
+          meta: { market, demo_mode: demoMode },
           created_at: new Date().toISOString(),
         },
       ]);
     } finally {
-      setScanningMarket(null);
+      setScanningKey(null);
     }
   }
 
-  const engineStatusLabel = scanningMarket
-    ? `Scanning ${scanningMarket}`
+  const latestRegime = extractMacroRegime(latestRun?.summary);
+
+  const engineStatusLabel = scanningKey
+    ? `SCANNING`
     : latestRun
       ? latestRun.status.toUpperCase()
       : "IDLE";
 
-  const engineStatusColor = scanningMarket
+  const engineStatusColor = scanningKey
     ? "text-[#F59E0B]"
     : latestRun?.status === "failed"
       ? "text-[#F43F5E]"
@@ -205,34 +237,71 @@ export default function MonitorPage() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-[#FAFAFA]">
-            Real-time Monitor
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-lg font-semibold tracking-tight text-[#FAFAFA]">
+              Real-time Monitor
+            </h1>
+            {latestRegime && (
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border border-[#27272A] bg-[#111113] px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+                  latestRegime.regime === "BULL"
+                    ? "text-[#10B981]"
+                    : "text-[#F43F5E]"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    latestRegime.regime === "BULL"
+                      ? "bg-[#10B981]"
+                      : "bg-[#F43F5E]"
+                  }`}
+                />
+                {shortBenchmark(latestRegime.benchmark)} {latestRegime.regime}
+              </span>
+            )}
+          </div>
           <p className="mt-0.5 text-xs text-[#A1A1AA]">
-            Rule-based EMA20/50 scan telemetry streamed via Supabase Realtime.
+            Live US/Crypto EMA20/50 scan telemetry &amp; Macro Regime Gate via
+            Supabase Realtime.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={scanningMarket !== null}
-            onClick={() => void triggerDemoScan("US")}
+            disabled={scanningKey !== null}
+            onClick={() => void triggerScan("US", false)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-2 text-xs font-semibold text-zinc-950 transition-colors duration-150 hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Play className="h-3.5 w-3.5" />
-            {scanningMarket === "US" ? "Scanning US..." : "Run US Demo Scan"}
+            {scanningKey === "live-US" ? "Scanning Live US..." : "Scan Live US"}
           </button>
           <button
             type="button"
-            disabled={scanningMarket !== null}
-            onClick={() => void triggerDemoScan("CRYPTO")}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 text-xs font-semibold text-[#FAFAFA] transition-colors duration-150 hover:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={scanningKey !== null}
+            onClick={() => void triggerScan("CRYPTO", false)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-[#18181B] px-3 py-2 text-xs font-semibold text-[#FAFAFA] transition-colors duration-150 hover:border-zinc-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Play className="h-3.5 w-3.5" />
-            {scanningMarket === "CRYPTO"
-              ? "Scanning Crypto..."
-              : "Run Crypto Demo Scan"}
+            {scanningKey === "live-CRYPTO"
+              ? "Scanning Live Crypto..."
+              : "Scan Live Crypto"}
+          </button>
+          <button
+            type="button"
+            disabled={scanningKey !== null}
+            onClick={() => void triggerScan("US", true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-[#27272A] bg-[#111113] px-2.5 py-2 text-[11px] font-medium text-[#A1A1AA] transition-colors hover:border-zinc-700 hover:text-[#FAFAFA] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {scanningKey === "demo-US" ? "Demo US..." : "Demo US"}
+          </button>
+          <button
+            type="button"
+            disabled={scanningKey !== null}
+            onClick={() => void triggerScan("CRYPTO", true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-[#27272A] bg-[#111113] px-2.5 py-2 text-[11px] font-medium text-[#A1A1AA] transition-colors hover:border-zinc-700 hover:text-[#FAFAFA] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {scanningKey === "demo-CRYPTO" ? "Demo Crypto..." : "Demo Crypto"}
           </button>
         </div>
       </div>

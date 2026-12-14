@@ -17,9 +17,11 @@ Hard environment, architecture, and design-system rules for **Kairo** (mobile-fi
   - `backend/app/engine/` is **Production** code (deterministic, tested, deployed).
   - `backend/skills_rd/` is **Offline R&D** (notebooks, experimental scripts, backtesting scratchpads).
   - Production code in `backend/app/` must **NEVER** import from `backend/skills_rd/`.
-- **Phase 1 Scope Lock**:
-  - Phase 1 uses **rule-based signal generation only** (`backend/app/engine/rules/`).
-  - **No ML models or LLM calls** in Phase 1.
+- **Pragmatic Quant Roadmap (Locked)**:
+  - **Phase 1 (Complete)**: End-to-End Skeleton — Rule-based `ema_pullback` + `risk_gate`, Supabase Realtime (`kairo_*`), LINE Flex, mobile-first Next.js 15 terminal.
+  - **Phase 2 (Active)**: Real Market Data (`yfinance` US + Binance Public REST Crypto) + Macro Regime Gate (`SPY` / `BTCUSDT` EMA30/90) + Rule-Based Backtester. Still 100% Pure Python rule-based (no ML/LLM yet).
+  - **Phase 3**: LLM Catalyst Analysis with structured Bull/Bear JSON + Overnight/Intraday Gap Guardrail.
+  - **Phase 4**: ML Meta-Labeling filter (LightGBM) + Skill Registry + Paper Trade Ledger.
 
 ---
 

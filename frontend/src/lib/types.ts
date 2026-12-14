@@ -66,6 +66,14 @@ export interface HealthResponse {
   supabase_configured: boolean;
 }
 
+export interface MacroRegime {
+  benchmark: string;
+  regime: "BULL" | "BEAR";
+  ema30: number | null;
+  ema90: number | null;
+  allow_longs: boolean;
+}
+
 export interface ScanResponse {
   status: string;
   run_id: string;
@@ -75,5 +83,8 @@ export interface ScanResponse {
   scanned: number;
   picks_created: number;
   risk_rejected: number;
+  fetch_errors?: number;
+  regime_blocked?: boolean;
+  regime?: MacroRegime | null;
   picks: TradePick[];
 }

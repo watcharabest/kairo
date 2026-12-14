@@ -9,15 +9,25 @@ from pydantic import BaseModel
 
 from app.core.config import Settings, get_settings
 from app.core.supabase import get_supabase_admin
+from app.engine.regime_gate import evaluate_macro_regime
 from app.engine.risk_gate import validate_trade_plan
 from app.engine.rules.ema_pullback import evaluate_ema_pullback
+from app.services.market_data import (
+    DEFAULT_CRYPTO_WATCHLIST,
+    DEFAULT_US_WATCHLIST,
+    fetch_benchmark_candles,
+    fetch_crypto_candles,
+    fetch_us_candles,
+)
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 
 class ScanRequest(BaseModel):
     market: Literal["US", "CRYPTO"]
-    demo_mode: bool = True
+    demo_mode: bool = False
+    symbols: list[str] | None = None
+    bypass_regime: bool = False
 
 
 def verify_cron_secret(
@@ -123,9 +133,26 @@ def _write_log(
     ).execute()
 
 
+def _finalize_run(
+    db: Any,
+    run_id: str,
+    status: Literal["completed", "failed"],
+    summary: dict[str, Any],
+) -> None:
+    if db is None:
+        return
+    db.table("kairo_bot_runs").update(
+        {
+            "status": status,
+            "summary": summary,
+            "finished_at": datetime.now(timezone.utc).isoformat(),
+        }
+    ).eq("id", run_id).execute()
+
+
 @router.post("/scan", dependencies=[Depends(verify_cron_secret)])
 def run_market_scan(body: ScanRequest) -> dict[str, object]:
-    """Run Phase-1 deterministic rule scan, log realtime progress, and store valid trade picks."""
+    """Run deterministic rule scan (live market data + macro regime gate, or demo fixtures)."""
     db = get_supabase_admin()
     run_id = str(uuid4())
     started_at = datetime.now(timezone.utc).isoformat()
@@ -137,7 +164,10 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 {
                     "market": body.market,
                     "status": "running",
-                    "summary": {"demo_mode": body.demo_mode},
+                    "summary": {
+                        "demo_mode": body.demo_mode,
+                        "bypass_regime": body.bypass_regime,
+                    },
                     "started_at": started_at,
                 }
             )
@@ -148,28 +178,131 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
 
     created_picks: list[dict[str, Any]] = []
     rejected_count = 0
+    fetch_errors = 0
+    regime_info: dict[str, Any] | None = None
 
     try:
+        mode_label = "DEMO" if body.demo_mode else "LIVE"
         _write_log(
             db,
             run_id,
             "INFO",
             "scan_start",
-            f"Starting {body.market} rule scan (demo_mode={body.demo_mode}).",
-            {"market": body.market, "demo_mode": body.demo_mode},
+            f"Starting {body.market} {mode_label} rule scan (bypass_regime={body.bypass_regime}).",
+            {
+                "market": body.market,
+                "demo_mode": body.demo_mode,
+                "bypass_regime": body.bypass_regime,
+            },
         )
 
-        # Phase 1: use synthetic OHLCV fixtures in demo_mode or until live feed is wired
-        universe = _get_demo_universe(body.market)
-        _write_log(
-            db,
-            run_id,
-            "INFO",
-            "fetch_candles",
-            f"Loaded {len(universe)} symbols for {body.market} evaluation.",
-            {"symbols": list(universe.keys())},
-        )
+        universe: dict[str, list[dict[str, Any]]] = {}
 
+        if body.demo_mode:
+            universe = _get_demo_universe(body.market)
+            _write_log(
+                db,
+                run_id,
+                "INFO",
+                "fetch_candles",
+                f"Loaded {len(universe)} synthetic demo symbols for {body.market}.",
+                {"symbols": list(universe.keys())},
+            )
+        else:
+            # Step 1: Macro Regime Gate (SPY 1d / BTCUSDT 1d)
+            benchmark_candles = fetch_benchmark_candles(body.market)
+            regime_info = evaluate_macro_regime(body.market, benchmark_candles)
+            _write_log(
+                db,
+                run_id,
+                "INFO" if regime_info["allow_longs"] else "WARN",
+                "regime_gate",
+                (
+                    f"Macro Regime {regime_info['benchmark']}: {regime_info['regime']} "
+                    f"(EMA30={regime_info['ema30']}, EMA90={regime_info['ema90']})."
+                ),
+                regime_info,
+            )
+
+            if not regime_info["allow_longs"] and not body.bypass_regime:
+                summary = {
+                    "market": body.market,
+                    "demo_mode": False,
+                    "scanned": 0,
+                    "picks_created": 0,
+                    "risk_rejected": 0,
+                    "fetch_errors": 0,
+                    "regime_blocked": True,
+                    "regime": regime_info,
+                }
+                _write_log(
+                    db,
+                    run_id,
+                    "WARN",
+                    "scan_complete",
+                    f"{regime_info['benchmark']} is BEAR — skipping long setups to protect capital.",
+                    summary,
+                )
+                _finalize_run(db, run_id, "completed", summary)
+                return {
+                    "status": "ok",
+                    "run_id": run_id,
+                    "supabase_persisted": db is not None,
+                    **summary,
+                    "picks": [],
+                }
+
+            # Step 2: Fetch real candles for watchlist symbols
+            raw_symbols = (
+                body.symbols
+                if body.symbols
+                else (
+                    DEFAULT_US_WATCHLIST
+                    if body.market == "US"
+                    else DEFAULT_CRYPTO_WATCHLIST
+                )
+            )
+            watchlist = [s.upper().strip() for s in raw_symbols if s.strip()]
+            _write_log(
+                db,
+                run_id,
+                "INFO",
+                "fetch_candles",
+                f"Fetching live {body.market} candles for {len(watchlist)} symbols.",
+                {"symbols": watchlist},
+            )
+
+            for symbol in watchlist:
+                try:
+                    candles = (
+                        fetch_us_candles(symbol)
+                        if body.market == "US"
+                        else fetch_crypto_candles(symbol)
+                    )
+                    if not candles:
+                        fetch_errors += 1
+                        _write_log(
+                            db,
+                            run_id,
+                            "WARN",
+                            "fetch_candles",
+                            f"{symbol}: empty candle series returned; skipping.",
+                            {"symbol": symbol},
+                        )
+                        continue
+                    universe[symbol] = candles
+                except Exception as sym_exc:
+                    fetch_errors += 1
+                    _write_log(
+                        db,
+                        run_id,
+                        "WARN",
+                        "fetch_candles",
+                        f"{symbol}: fetch failed ({sym_exc}); skipping.",
+                        {"symbol": symbol, "error": str(sym_exc)},
+                    )
+
+        # Step 3: Evaluate EMA20/50 pullback + Risk Gatekeeper
         for symbol, candles in universe.items():
             plan = evaluate_ema_pullback(symbol, body.market, candles)
             if plan is None:
@@ -196,7 +329,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 )
                 continue
 
-            pick_row = {
+            pick_row: dict[str, Any] = {
                 "run_id": run_id,
                 "symbol": plan["symbol"],
                 "market": plan["market"],
@@ -221,7 +354,11 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 "INFO",
                 "pick_created",
                 f"{symbol}: setup passed risk gate (R:R 1:{plan['rr_ratio']}, win_prob {plan['win_prob']}%).",
-                {"symbol": symbol, "rr_ratio": plan["rr_ratio"], "win_prob": plan["win_prob"]},
+                {
+                    "symbol": symbol,
+                    "rr_ratio": plan["rr_ratio"],
+                    "win_prob": plan["win_prob"],
+                },
             )
 
         summary = {
@@ -230,23 +367,19 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             "scanned": len(universe),
             "picks_created": len(created_picks),
             "risk_rejected": rejected_count,
+            "fetch_errors": fetch_errors,
+            "regime_blocked": False,
+            "regime": regime_info,
         }
         _write_log(
             db,
             run_id,
             "INFO",
             "scan_complete",
-            f"Completed {body.market} scan: {len(created_picks)} pick(s) created.",
+            f"Completed {body.market} {mode_label} scan: {len(created_picks)} pick(s) created.",
             summary,
         )
-        if db is not None:
-            db.table("kairo_bot_runs").update(
-                {
-                    "status": "completed",
-                    "summary": summary,
-                    "finished_at": datetime.now(timezone.utc).isoformat(),
-                }
-            ).eq("id", run_id).execute()
+        _finalize_run(db, run_id, "completed", summary)
 
         return {
             "status": "ok",
@@ -263,12 +396,5 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             "scan_failed",
             f"Scan failed: {exc}",
         )
-        if db is not None:
-            db.table("kairo_bot_runs").update(
-                {
-                    "status": "failed",
-                    "summary": {"error": str(exc)},
-                    "finished_at": datetime.now(timezone.utc).isoformat(),
-                }
-            ).eq("id", run_id).execute()
+        _finalize_run(db, run_id, "failed", {"error": str(exc)})
         raise HTTPException(status_code=500, detail=f"Scan failed: {exc}") from exc
