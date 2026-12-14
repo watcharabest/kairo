@@ -305,3 +305,30 @@ export interface LiveTelemetryResponse {
   paper_ledger: PaperLedgerTelemetry;
   next_patrol: NextPatrolMetadata;
 }
+
+export type ReplaySource =
+  | "database"
+  | "deterministic_replay"
+  | "local_fallback";
+
+export interface AgentTelemetryEvent {
+  run_id: string;
+  agent_id: AgentId;
+  state: AgentState;
+  ticker: string | null;
+  market: TelemetryMarket;
+  formula: string;
+  metrics: Record<string, number | boolean | string | null>;
+  summary: string;
+  timestamp: string;
+}
+
+export interface ReplayTelemetryResponse {
+  status: "ok";
+  source: ReplaySource;
+  run_id: string;
+  market: Market;
+  started_at: string;
+  total_events: number;
+  events: AgentTelemetryEvent[];
+}

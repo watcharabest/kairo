@@ -6,6 +6,7 @@ import type {
   AgentLiveStatus,
   AgentState,
   LatestRunTelemetry,
+  Market,
 } from "@/lib/types";
 
 interface OperationsFloorProps {
@@ -13,6 +14,9 @@ interface OperationsFloorProps {
   latestRun?: LatestRunTelemetry | null;
   selectedAgentId: AgentId | null;
   onSelectAgent: (agent: AgentLiveStatus) => void;
+  isReplayMode?: boolean;
+  activeAgentId?: AgentId | null;
+  onEnterReplay?: (market: Market) => void;
 }
 
 const PIPELINE_ORDER: AgentId[] = [
@@ -81,7 +85,24 @@ function isStageLive(state: AgentState): boolean {
   return state === "ACTIVE" || state === "PASS" || state === "ALERT";
 }
 
-function HorizontalConduit({ active }: { active: boolean }) {
+function HorizontalConduit({
+  active,
+  highlighted,
+}: {
+  active: boolean;
+  highlighted?: boolean;
+}) {
+  const strokeColor = highlighted
+    ? "#F59E0B"
+    : active
+      ? "#06B6D4"
+      : "#3F3F46";
+  const arrowColor = highlighted
+    ? "#F59E0B"
+    : active
+      ? "#06B6D4"
+      : "#52525B";
+
   return (
     <div
       className="hidden items-center justify-center lg:flex"
@@ -93,23 +114,23 @@ function HorizontalConduit({ active }: { active: boolean }) {
           y1="10"
           x2="34"
           y2="10"
-          stroke="#27272A"
-          strokeWidth="1.5"
+          stroke={highlighted ? "#78350F" : "#27272A"}
+          strokeWidth={highlighted ? "2.5" : "1.5"}
         />
         <line
           x1="0"
           y1="10"
           x2="34"
           y2="10"
-          stroke={active ? "#06B6D4" : "#3F3F46"}
-          strokeWidth="1.5"
+          stroke={strokeColor}
+          strokeWidth={highlighted ? "2.25" : "1.5"}
           className="kairo-conduit-flow"
         />
         <polyline
           points="30,6 35,10 30,14"
           fill="none"
-          stroke={active ? "#06B6D4" : "#52525B"}
-          strokeWidth="1.5"
+          stroke={arrowColor}
+          strokeWidth={highlighted ? "2" : "1.5"}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -118,7 +139,19 @@ function HorizontalConduit({ active }: { active: boolean }) {
   );
 }
 
-function RowBridgeConduit({ active }: { active: boolean }) {
+function RowBridgeConduit({
+  active,
+  highlighted,
+}: {
+  active: boolean;
+  highlighted?: boolean;
+}) {
+  const strokeColor = highlighted
+    ? "#F59E0B"
+    : active
+      ? "#10B981"
+      : "#3F3F46";
+
   return (
     <div className="hidden lg:block" aria-hidden="true">
       <svg
@@ -130,27 +163,27 @@ function RowBridgeConduit({ active }: { active: boolean }) {
         <path
           d="M 1015 0 L 1015 18 L 185 18 L 185 36"
           fill="none"
-          stroke="#27272A"
-          strokeWidth="1.5"
+          stroke={highlighted ? "#78350F" : "#27272A"}
+          strokeWidth={highlighted ? "2.5" : "1.5"}
         />
         <path
           d="M 1015 0 L 1015 18 L 185 18 L 185 36"
           fill="none"
-          stroke={active ? "#10B981" : "#3F3F46"}
-          strokeWidth="1.5"
+          stroke={strokeColor}
+          strokeWidth={highlighted ? "2.25" : "1.5"}
           className="kairo-conduit-flow"
         />
         <circle
           cx="1015"
           cy="18"
-          r="3"
-          fill={active ? "#10B981" : "#52525B"}
+          r={highlighted ? "4" : "3"}
+          fill={highlighted ? "#F59E0B" : active ? "#10B981" : "#52525B"}
         />
         <circle
           cx="185"
           cy="18"
-          r="3"
-          fill={active ? "#10B981" : "#52525B"}
+          r={highlighted ? "4" : "3"}
+          fill={highlighted ? "#F59E0B" : active ? "#10B981" : "#52525B"}
         />
       </svg>
     </div>
@@ -162,6 +195,9 @@ export function OperationsFloor({
   latestRun,
   selectedAgentId,
   onSelectAgent,
+  isReplayMode = false,
+  activeAgentId = null,
+  onEnterReplay,
 }: OperationsFloorProps) {
   const byId = new Map(agents.map((a) => [a.agent_id, a]));
   const orderedAgents = PIPELINE_ORDER.map((id) => byId.get(id)).filter(
@@ -177,20 +213,31 @@ export function OperationsFloor({
 
   const rowBridgeActive =
     rowOne[2] != null && isStageLive(rowOne[2].state);
+  const rowBridgeHighlighted =
+    isReplayMode && activeAgentId === "gap_sentinel";
 
   return (
     <section
       aria-label="24/7 Autonomous Operations Floor"
-      className="rounded-lg border border-[#27272A] bg-[#111113]"
+      className={`rounded-lg border bg-[#111113] transition-colors ${
+        isReplayMode ? "border-amber-500/35" : "border-[#27272A]"
+      }`}
     >
       {/* Floor Header */}
       <div className="flex flex-col gap-3 border-b border-[#27272A] px-5 py-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#10B981]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#10B981] kairo-heartbeat" />
-              24/7 ON SHIFT
-            </span>
+            {isReplayMode ? (
+              <span className="inline-flex items-center gap-1.5 rounded border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F59E0B]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B] kairo-heartbeat" />
+                STEP-BY-STEP REPLAY
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#10B981]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#10B981] kairo-heartbeat" />
+                24/7 ON SHIFT
+              </span>
+            )}
             <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#71717A]">
               You sleep, they never do.
             </span>
@@ -216,7 +263,7 @@ export function OperationsFloor({
           <div className="h-6 w-px bg-[#27272A]" aria-hidden="true" />
           <div>
             <span className="block text-[10px] uppercase tracking-wider text-[#71717A]">
-              Last Patrol
+              {isReplayMode ? "Replay Market" : "Last Patrol"}
             </span>
             <span className="font-semibold text-[#FAFAFA]">
               {latestRun?.market
@@ -233,6 +280,27 @@ export function OperationsFloor({
               {latestRun?.picks_created ?? 0}
             </span>
           </div>
+
+          {!isReplayMode && onEnterReplay && (
+            <>
+              <div className="hidden h-6 w-px bg-[#27272A] sm:block" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => onEnterReplay("US")}
+                className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/35 bg-cyan-500/10 px-3 py-1.5 font-mono text-[11px] font-semibold text-[#06B6D4] transition-colors hover:border-cyan-400/60 hover:bg-cyan-500/20 active:translate-y-px"
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="currentColor"
+                  className="h-3 w-3"
+                  aria-hidden="true"
+                >
+                  <polygon points="4,3 13,8 4,13" />
+                </svg>
+                Patrol Replay
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -240,39 +308,64 @@ export function OperationsFloor({
       <div className="p-4 sm:p-5">
         {/* Row 1: Scout -> Gatekeeper -> Strategist */}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-[1fr_auto_1fr_auto_1fr] lg:items-stretch lg:gap-0">
-          {rowOne.map((agent, idx) => (
-            <div key={agent.agent_id} className="contents">
-              <AgentStationCard
-                stageNumber={idx + 1}
-                agent={agent}
-                selected={selectedAgentId === agent.agent_id}
-                onSelect={() => onSelectAgent(agent)}
-              />
-              {idx < rowOne.length - 1 && (
-                <HorizontalConduit active={isStageLive(agent.state)} />
-              )}
-            </div>
-          ))}
+          {rowOne.map((agent, idx) => {
+            const nextAgent = rowOne[idx + 1];
+            const conduitHighlighted =
+              isReplayMode &&
+              nextAgent != null &&
+              activeAgentId === nextAgent.agent_id;
+            return (
+              <div key={agent.agent_id} className="contents">
+                <AgentStationCard
+                  stageNumber={idx + 1}
+                  agent={agent}
+                  selected={selectedAgentId === agent.agent_id}
+                  firing={isReplayMode && activeAgentId === agent.agent_id}
+                  onSelect={() => onSelectAgent(agent)}
+                />
+                {idx < rowOne.length - 1 && (
+                  <HorizontalConduit
+                    active={isStageLive(agent.state)}
+                    highlighted={conduitHighlighted}
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
 
         {/* Inter-row Signal Bus (Desktop) */}
-        <RowBridgeConduit active={rowBridgeActive} />
+        <RowBridgeConduit
+          active={rowBridgeActive}
+          highlighted={rowBridgeHighlighted}
+        />
 
         {/* Row 2: Gap Sentinel -> ML Oracle -> Catalyst */}
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:mt-0 lg:grid-cols-[1fr_auto_1fr_auto_1fr] lg:items-stretch lg:gap-0">
-          {rowTwo.map((agent, idx) => (
-            <div key={agent.agent_id} className="contents">
-              <AgentStationCard
-                stageNumber={idx + 4}
-                agent={agent}
-                selected={selectedAgentId === agent.agent_id}
-                onSelect={() => onSelectAgent(agent)}
-              />
-              {idx < rowTwo.length - 1 && (
-                <HorizontalConduit active={isStageLive(agent.state)} />
-              )}
-            </div>
-          ))}
+          {rowTwo.map((agent, idx) => {
+            const nextAgent = rowTwo[idx + 1];
+            const conduitHighlighted =
+              isReplayMode &&
+              nextAgent != null &&
+              activeAgentId === nextAgent.agent_id;
+            return (
+              <div key={agent.agent_id} className="contents">
+                <AgentStationCard
+                  stageNumber={idx + 4}
+                  agent={agent}
+                  selected={selectedAgentId === agent.agent_id}
+                  firing={isReplayMode && activeAgentId === agent.agent_id}
+                  onSelect={() => onSelectAgent(agent)}
+                />
+                {idx < rowTwo.length - 1 && (
+                  <HorizontalConduit
+                    active={isStageLive(agent.state)}
+                    highlighted={conduitHighlighted}
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>
@@ -283,11 +376,13 @@ function AgentStationCard({
   stageNumber,
   agent,
   selected,
+  firing,
   onSelect,
 }: {
   stageNumber: number;
   agent: AgentLiveStatus;
   selected: boolean;
+  firing: boolean;
   onSelect: () => void;
 }) {
   const visual = stateVisuals(agent.state);
@@ -298,9 +393,11 @@ function AgentStationCard({
       onClick={onSelect}
       aria-pressed={selected}
       className={`group flex w-full flex-col justify-between rounded-lg border bg-[#09090B]/90 p-4 text-left transition-all duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06B6D4] active:translate-y-0 ${
-        selected
-          ? "border-[#06B6D4] bg-[#18181B]/70"
-          : `border-[#27272A] ${visual.borderAccent}`
+        firing
+          ? "border-[#F59E0B] bg-[#18181B]/90 ring-1 ring-amber-500/40"
+          : selected
+            ? "border-[#06B6D4] bg-[#18181B]/70"
+            : `border-[#27272A] ${visual.borderAccent}`
       }`}
     >
       <div>
