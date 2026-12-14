@@ -7,7 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.core.config import Settings, get_settings
 from app.core.supabase import get_supabase_admin
+from app.engine.sniper_watch import evaluate_pick_live_status
 from app.services.line_client import dispatch_pick_line_alert
+from app.services.market_data import (
+    DEFAULT_PRICE_CACHE_TTL_SECONDS,
+    fetch_latest_prices_batch,
+)
 
 router = APIRouter(prefix="/api/picks", tags=["picks"])
 
@@ -65,11 +70,33 @@ def _build_calculation_trace(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _normalize_pick_row(row: dict[str, Any]) -> dict[str, Any]:
-    """Ensure every serialized pick includes Phase 3-5 fields (null-safe for older rows)."""
+def _normalize_pick_row(
+    row: dict[str, Any],
+    *,
+    current_price: float | None = None,
+) -> dict[str, Any]:
+    """Ensure every serialized pick includes Phase 3-7 fields (null-safe for older rows)."""
     out = dict(row)
     for field in _PHASE3_OPTIONAL_FIELDS:
         out.setdefault(field, None)
+
+    live_eval = evaluate_pick_live_status(
+        current_price=current_price,
+        entry_low=out.get("entry_low"),
+        entry_high=out.get("entry_high"),
+        stop_loss=out.get("stop_loss"),
+        target_price=out.get("target_price"),
+    )
+    out["current_price"] = live_eval.current_price
+    out["live_status"] = live_eval.live_status
+    out["distance_to_entry_pct"] = live_eval.distance_to_entry_pct
+    out["is_actionable"] = live_eval.is_actionable
+
+    # Never report a pick as ACTIONABLE if current_price <= stop_loss
+    if live_eval.live_status == "INVALIDATED":
+        if str(out.get("gap_status") or "").upper().strip() == "ACTIONABLE":
+            out["gap_status"] = "INVALIDATED_GAP"
+
     out["calculation_trace"] = _build_calculation_trace(out)
     return out
 
@@ -121,7 +148,29 @@ def list_picks(
     if status:
         query = query.eq("status", status.lower().strip())
     resp = query.order("created_at", desc=True).limit(limit).execute()
-    rows = [_normalize_pick_row(dict(r)) for r in (resp.data or [])]
+    raw_rows = [dict(r) for r in (resp.data or [])]
+    price_keys = [
+        (str(r.get("symbol") or ""), str(r.get("market") or "US"))
+        for r in raw_rows
+        if r.get("symbol")
+    ]
+    prices_map = fetch_latest_prices_batch(
+        price_keys,
+        ttl_seconds=DEFAULT_PRICE_CACHE_TTL_SECONDS,
+        timeout=3.0,
+    )
+    rows = [
+        _normalize_pick_row(
+            r,
+            current_price=prices_map.get(
+                (
+                    str(r.get("symbol") or "").upper().strip(),
+                    str(r.get("market") or "US").upper().strip() or "US",
+                )
+            ),
+        )
+        for r in raw_rows
+    ]
     return {"status": "ok", "picks": rows}
 
 

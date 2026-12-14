@@ -179,3 +179,72 @@ def dispatch_pick_line_alert(
         ).execute()
 
     return delivery
+
+
+def dispatch_sniper_line_alert(
+    pick: dict[str, Any],
+    *,
+    alert_text: str,
+    alert_kind: str,
+    settings: Settings,
+    db: Any = None,
+    timeout: float = 10.0,
+    transport: httpx.BaseTransport | None = None,
+) -> dict[str, Any]:
+    """Send a concise high-level Sniper Watch LINE text alert and log audit trail.
+
+    Never raises on HTTP or DB logging errors; returns a structured delivery dict.
+    """
+    pick_id = pick.get("id")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    token = settings.line_channel_access_token
+    target_user = settings.line_target_user_id
+    clamped_timeout = max(1.0, min(float(timeout), 10.0))
+
+    notif_status = "dry_run"
+    error_message: str | None = None
+    delivery: dict[str, Any] = {}
+
+    try:
+        with LinePushClient(
+            channel_access_token=token,
+            timeout=clamped_timeout,
+            transport=transport,
+        ) as line:
+            delivery = line.push_text(target_user, alert_text)
+        notif_status = str(delivery.get("status") or "dry_run")
+    except Exception as exc:
+        logger.warning(
+            "Sniper LINE push (%s) failed for %s: %s",
+            alert_kind,
+            pick.get("symbol"),
+            exc,
+        )
+        notif_status = "failed"
+        error_message = str(exc)
+        delivery = {"status": "failed", "error": error_message}
+
+    if db is not None and pick_id:
+        try:
+            db.table("kairo_notification_logs").insert(
+                {
+                    "pick_id": pick_id,
+                    "channel": "LINE",
+                    "payload": {
+                        "type": "text",
+                        "alert_kind": alert_kind,
+                        "text": alert_text,
+                    },
+                    "status": notif_status,
+                    "error_message": error_message,
+                    "sent_at": now_iso,
+                }
+            ).execute()
+        except Exception as exc:
+            logger.warning(
+                "Sniper notification audit log failed for %s: %s",
+                pick_id,
+                exc,
+            )
+
+    return delivery

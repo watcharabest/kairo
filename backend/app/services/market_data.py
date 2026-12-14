@@ -1,15 +1,22 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import logging
 import math
-from typing import Any, Literal
+import threading
+import time
+from typing import Any, Callable, Literal
 
 import httpx
 import pandas as pd
 import yfinance as yf
 
 logger = logging.getLogger(__name__)
+
+_PRICE_CACHE_LOCK = threading.Lock()
+_PRICE_CACHE: dict[tuple[str, str], tuple[float, float | None]] = {}
+DEFAULT_PRICE_CACHE_TTL_SECONDS = 60.0
 
 BINANCE_KLINES_URL = "https://api.binance.com/api/v3/klines"
 BINANCE_TICKER_PRICE_URL = "https://api.binance.com/api/v3/ticker/price"
@@ -261,3 +268,82 @@ def fetch_latest_price(
             exc,
         )
         return None
+
+
+def clear_price_cache() -> None:
+    """Clear the in-memory live quote cache (useful for tests)."""
+    with _PRICE_CACHE_LOCK:
+        _PRICE_CACHE.clear()
+
+
+def fetch_latest_prices_batch(
+    items: list[tuple[str, str]],
+    *,
+    ttl_seconds: float = DEFAULT_PRICE_CACHE_TTL_SECONDS,
+    timeout: float = 3.0,
+    max_workers: int = 6,
+    fetcher: Callable[[str, str], float | None] | None = None,
+) -> dict[tuple[str, str], float | None]:
+    """Fetch latest prices for unique (symbol, market) pairs in parallel with short TTL cache.
+
+    When ttl_seconds <= 0, bypasses cache read (always fetches fresh quotes) and refreshes cache.
+    """
+    unique_keys: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for raw_sym, raw_mkt in items:
+        sym = str(raw_sym or "").upper().strip()
+        mkt = str(raw_mkt or "US").upper().strip() or "US"
+        if not sym:
+            continue
+        key = (sym, mkt)
+        if key not in seen:
+            seen.add(key)
+            unique_keys.append(key)
+
+    if not unique_keys:
+        return {}
+
+    now_mono = time.monotonic()
+    results: dict[tuple[str, str], float | None] = {}
+    to_fetch: list[tuple[str, str]] = []
+
+    if ttl_seconds > 0.0:
+        with _PRICE_CACHE_LOCK:
+            for key in unique_keys:
+                cached = _PRICE_CACHE.get(key)
+                if cached is not None and (now_mono - cached[0]) <= ttl_seconds:
+                    results[key] = cached[1]
+                else:
+                    to_fetch.append(key)
+    else:
+        to_fetch = list(unique_keys)
+
+    if not to_fetch:
+        return results
+
+    def _fetch_one(key: tuple[str, str]) -> tuple[tuple[str, str], float | None]:
+        sym, mkt = key
+        try:
+            if fetcher is not None:
+                val = fetcher(sym, mkt)
+            else:
+                val = fetch_latest_price(sym, mkt, timeout=timeout)
+            return key, _positive_finite_float(val)
+        except Exception as exc:
+            logger.warning("Batch price fetch failed for %s (%s): %s", sym, mkt, exc)
+            return key, None
+
+    workers = max(1, min(max_workers, len(to_fetch)))
+    if workers == 1:
+        fetched_pairs = [_fetch_one(k) for k in to_fetch]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            fetched_pairs = list(pool.map(_fetch_one, to_fetch))
+
+    store_ts = time.monotonic()
+    with _PRICE_CACHE_LOCK:
+        for key, price in fetched_pairs:
+            results[key] = price
+            _PRICE_CACHE[key] = (store_ts, price)
+
+    return results

@@ -25,6 +25,7 @@ from app.engine.rules.ema_pullback import (
     compute_rsi,
     evaluate_ema_pullback,
 )
+from app.engine.sniper_watch import evaluate_pick_live_status
 from app.engine.telemetry import (
     AgentId,
     AgentState,
@@ -32,13 +33,17 @@ from app.engine.telemetry import (
     build_telemetry_event,
 )
 from app.routers.ledger import fetch_risk_state
-from app.services.line_client import dispatch_pick_line_alert
+from app.services.line_client import (
+    dispatch_pick_line_alert,
+    dispatch_sniper_line_alert,
+)
 from app.services.market_data import (
     DEFAULT_CRYPTO_WATCHLIST,
     DEFAULT_US_WATCHLIST,
     fetch_benchmark_candles,
     fetch_crypto_candles,
     fetch_latest_price,
+    fetch_latest_prices_batch,
     fetch_us_candles,
 )
 from app.services.settlement import SettlementSummary, settle_open_paper_trades
@@ -360,30 +365,53 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             # Step 1: Macro Regime Gate (SPY 1d / BTCUSDT 1d)
             benchmark_candles = fetch_benchmark_candles(body.market)
             regime_info = evaluate_macro_regime(body.market, benchmark_candles)
+            allow_longs = bool(regime_info["allow_longs"])
+            regime_blocked = (not allow_longs) and (not body.bypass_regime)
+            benchmark = str(
+                regime_info.get("benchmark")
+                or ("SPY" if body.market == "US" else "BTCUSDT")
+            )
+            ema30 = regime_info.get("ema30")
+            ema90 = regime_info.get("ema90")
+            close_val = regime_info.get("close")
+            if allow_longs:
+                gate_summary = (
+                    f"Gatekeeper PASS ({benchmark} BULL): "
+                    f"EMA30={ema30} > EMA90={ema90}; longs enabled."
+                )
+            elif regime_blocked:
+                gate_summary = (
+                    f"Gatekeeper REJECT ({benchmark} BEAR): "
+                    f"EMA30={ema30} <= EMA90={ema90}; longs blocked."
+                )
+            else:
+                gate_summary = (
+                    f"Gatekeeper REJECT ({benchmark} BEAR): "
+                    f"EMA30={ema30} <= EMA90={ema90}; bypassed by override."
+                )
             _write_telemetry_log(
                 db,
                 run_id,
                 stage="regime_gate",
                 agent_id="gatekeeper",
-                state="PASS" if regime_info["allow_longs"] else "REJECT",
+                state="PASS" if allow_longs else "REJECT",
                 market="MACRO",
-                ticker=str(regime_info.get("benchmark") or ""),
-                formula="EMA30 > EMA90 AND close > EMA90",
-                summary=(
-                    f"Macro Regime {regime_info['benchmark']}: {regime_info['regime']} "
-                    f"(EMA30={regime_info['ema30']}, EMA90={regime_info['ema90']})."
-                ),
+                ticker=benchmark,
+                formula="EMA30 > EMA90",
+                summary=gate_summary,
                 metrics={
-                    "close": regime_info.get("close"),
-                    "ema30": regime_info.get("ema30"),
-                    "ema90": regime_info.get("ema90"),
-                    "allow_longs": bool(regime_info["allow_longs"]),
+                    "close": close_val,
+                    "ema30": ema30,
+                    "ema90": ema90,
+                    "regime": str(regime_info.get("regime") or "BEAR"),
+                    "allow_longs": allow_longs,
+                    "regime_blocked": regime_blocked,
                 },
                 extra_meta=regime_info,
-                level="INFO" if regime_info["allow_longs"] else "WARN",
+                level="INFO" if allow_longs else "WARN",
             )
 
-            if not regime_info["allow_longs"] and not body.bypass_regime:
+            if regime_blocked:
                 if db is not None:
                     settlement_summary = settle_open_paper_trades(
                         db, market=body.market
@@ -429,9 +457,9 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 _write_log(
                     db,
                     run_id,
-                    "WARN",
+                    "INFO",
                     "scan_complete",
-                    f"{regime_info['benchmark']} is BEAR — skipping long setups to protect capital.",
+                    f"{benchmark} is BEAR - skipping long setups to protect capital.",
                     summary,
                 )
                 _finalize_run(db, run_id, "completed", summary)
@@ -940,3 +968,204 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
         )
         _finalize_run(db, run_id, "failed", {"error": str(exc)})
         raise HTTPException(status_code=500, detail=f"Scan failed: {exc}") from exc
+
+
+def _fmt_alert_price(val: Any) -> str:
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return "n/a"
+    decimals = 4 if num < 10.0 else 2
+    return f"{num:.{decimals}f}"
+
+
+@router.post("/watch-approved", dependencies=[Depends(verify_cron_secret)])
+def watch_approved_picks(
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Fast Sniper Watch for operator-approved picks (no heavy ML or full scan)."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    db = get_supabase_admin()
+    if db is None:
+        return {
+            "status": "ok",
+            "watched": 0,
+            "alerts_sent": 0,
+            "entry_triggered": 0,
+            "invalidated": 0,
+            "checked_at": now_iso,
+            "results": [],
+            "settlement": None,
+        }
+
+    resp = (
+        db.table("kairo_trade_picks")
+        .select("*")
+        .eq("status", "approved")
+        .order("created_at", desc=True)
+        .execute()
+    )
+    approved_picks = [
+        dict(r)
+        for r in (resp.data or [])
+        if not r.get("invalidated_at")
+    ]
+
+    if not approved_picks:
+        settlement_summary = settle_open_paper_trades(db)
+        return {
+            "status": "ok",
+            "watched": 0,
+            "alerts_sent": 0,
+            "entry_triggered": 0,
+            "invalidated": 0,
+            "checked_at": now_iso,
+            "results": [],
+            "settlement": (
+                settlement_summary.model_dump()
+                if settlement_summary.checked_open_trades > 0
+                else None
+            ),
+        }
+
+    # Fetch live quotes ONLY for the approved tickers (fresh, uncached, batched)
+    price_keys = [
+        (str(p.get("symbol") or ""), str(p.get("market") or "US"))
+        for p in approved_picks
+        if p.get("symbol")
+    ]
+    prices_map = fetch_latest_prices_batch(
+        price_keys,
+        ttl_seconds=0.0,
+        timeout=4.0,
+    )
+
+    alerts_sent = 0
+    entry_triggered = 0
+    invalidated_count = 0
+    watch_results: list[dict[str, Any]] = []
+
+    for pick in approved_picks:
+        pick_id = str(pick.get("id") or "")
+        symbol = str(pick.get("symbol") or "").upper().strip()
+        market = str(pick.get("market") or "US").upper().strip() or "US"
+        current_price = prices_map.get((symbol, market))
+
+        live_eval = evaluate_pick_live_status(
+            current_price=current_price,
+            entry_low=pick.get("entry_low"),
+            entry_high=pick.get("entry_high"),
+            stop_loss=pick.get("stop_loss"),
+            target_price=pick.get("target_price"),
+        )
+
+        action = "watching"
+        delivery: dict[str, Any] | None = None
+
+        if live_eval.live_status == "INVALIDATED":
+            action = "invalidated"
+            update_payload: dict[str, Any] = {
+                "status": "invalidated",
+                "invalidated_at": now_iso,
+                "last_watched_price": live_eval.current_price,
+                "last_watched_at": now_iso,
+            }
+            if pick_id:
+                db.table("kairo_trade_picks").update(update_payload).eq(
+                    "id", pick_id
+                ).execute()
+            alert_text = (
+                f"PLAN INVALIDATED: {symbol} broke SL at "
+                f"${_fmt_alert_price(live_eval.current_price)} "
+                f"(SL ${_fmt_alert_price(pick.get('stop_loss'))})"
+            )
+            delivery = dispatch_sniper_line_alert(
+                pick,
+                alert_text=alert_text,
+                alert_kind="sniper_invalidated",
+                settings=settings,
+                db=db,
+            )
+            invalidated_count += 1
+            if str(delivery.get("status") or "") in ("sent", "dry_run"):
+                alerts_sent += 1
+
+        elif live_eval.live_status == "IN_ZONE" and not pick.get("entry_alert_sent_at"):
+            action = "entry_triggered"
+            update_payload = {
+                "entry_alert_sent_at": now_iso,
+                "last_watched_price": live_eval.current_price,
+                "last_watched_at": now_iso,
+            }
+            if pick_id:
+                db.table("kairo_trade_picks").update(update_payload).eq(
+                    "id", pick_id
+                ).execute()
+            alert_text = (
+                f"ENTRY ZONE HIT: {symbol} at "
+                f"${_fmt_alert_price(live_eval.current_price)} | "
+                f"Entry {_fmt_alert_price(pick.get('entry_low'))}-"
+                f"{_fmt_alert_price(pick.get('entry_high'))} | "
+                f"SL {_fmt_alert_price(pick.get('stop_loss'))} | "
+                f"TP {_fmt_alert_price(pick.get('target_price'))}"
+            )
+            delivery = dispatch_sniper_line_alert(
+                pick,
+                alert_text=alert_text,
+                alert_kind="sniper_entry_hit",
+                settings=settings,
+                db=db,
+            )
+            entry_triggered += 1
+            if str(delivery.get("status") or "") in ("sent", "dry_run"):
+                alerts_sent += 1
+
+        else:
+            if live_eval.live_status == "IN_ZONE" and pick.get("entry_alert_sent_at"):
+                action = "already_alerted"
+            if pick_id and live_eval.current_price is not None:
+                db.table("kairo_trade_picks").update(
+                    {
+                        "last_watched_price": live_eval.current_price,
+                        "last_watched_at": now_iso,
+                    }
+                ).eq("id", pick_id).execute()
+
+        watch_results.append(
+            {
+                "pick_id": pick_id,
+                "symbol": symbol,
+                "market": market,
+                "current_price": live_eval.current_price,
+                "live_status": live_eval.live_status,
+                "distance_to_entry_pct": live_eval.distance_to_entry_pct,
+                "action": action,
+                "line_delivery": delivery,
+            }
+        )
+
+    # Settle any open paper positions reusing the prices already fetched
+    live_prices_by_symbol = {
+        sym: price
+        for (sym, _mkt), price in prices_map.items()
+        if price is not None
+    }
+    settlement_summary = settle_open_paper_trades(
+        db,
+        live_prices_by_symbol=live_prices_by_symbol,
+    )
+
+    return {
+        "status": "ok",
+        "watched": len(approved_picks),
+        "alerts_sent": alerts_sent,
+        "entry_triggered": entry_triggered,
+        "invalidated": invalidated_count,
+        "checked_at": now_iso,
+        "results": watch_results,
+        "settlement": (
+            settlement_summary.model_dump()
+            if settlement_summary.checked_open_trades > 0
+            else None
+        ),
+    }

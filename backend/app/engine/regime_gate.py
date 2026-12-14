@@ -19,10 +19,12 @@ def evaluate_macro_regime(
     benchmark = "SPY" if market_norm == "US" else "BTCUSDT"
 
     closes = [float(c["close"]) for c in benchmark_candles if c.get("close") is not None]
+    last_close = round(closes[-1], 2) if closes else None
     if len(closes) < 90:
         return {
             "benchmark": benchmark,
             "regime": "BEAR",
+            "close": last_close,
             "ema30": None,
             "ema90": None,
             "allow_longs": False,
@@ -34,6 +36,7 @@ def evaluate_macro_regime(
         return {
             "benchmark": benchmark,
             "regime": "BEAR",
+            "close": last_close,
             "ema30": None,
             "ema90": None,
             "allow_longs": False,
@@ -46,6 +49,7 @@ def evaluate_macro_regime(
     return {
         "benchmark": benchmark,
         "regime": "BULL" if allow_longs else "BEAR",
+        "close": last_close,
         "ema30": ema30,
         "ema90": ema90,
         "allow_longs": allow_longs,
