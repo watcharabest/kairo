@@ -5,6 +5,12 @@ on:
     # Run every 15 minutes to monitor operator-approved picks for entry zone / SL hits
     - cron: "*/15 * * * *"
   workflow_dispatch:
+    inputs:
+      force_wake:
+        description: "Bypass Vercel preflight guard and force-wake Railway backend"
+        type: boolean
+        required: false
+        default: true
 
 concurrency:
   group: kairo-sniper-watch
@@ -15,7 +21,47 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Zero-Wakeup Vercel Sniper Preflight Guard
+        id: preflight
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_WAKE: ${{ inputs.force_wake }}
+          PREFLIGHT_URL: https://kairo-delta-khaki.vercel.app/api/sniper-preflight
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$FORCE_WAKE" != "false" ]; then
+            echo "Manual workflow_dispatch trigger (force_wake=true): waking Railway backend."
+            echo "should_wake=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BODY=$(curl -sS --max-time 10 "$PREFLIGHT_URL" || true)
+          echo "Preflight response: ${BODY:-<empty>}"
+
+          RESULT=$(BODY="$BODY" python3 - <<'PY'
+          import json, os
+          raw = os.environ.get("BODY", "").strip()
+          try:
+              data = json.loads(raw)
+              val = data.get("should_wake_backend")
+              if isinstance(val, bool):
+                  print("true" if val else "false")
+              else:
+                  print("true")
+          except Exception:
+              print("true")
+          PY
+          )
+
+          if [ "$RESULT" = "false" ]; then
+            echo "Preflight clear: 0 approved picks and 0 open positions. Skipping Railway wake-up."
+            echo "should_wake=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Preflight requires backend watch (or fail-safe fallback triggered). Proceeding to wake Railway."
+            echo "should_wake=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Wake Railway backend (/health)
+        if: steps.preflight.outputs.should_wake == 'true'
         env:
           KAIRO_API_URL: ${{ secrets.KAIRO_API_URL }}
         run: |
@@ -36,6 +82,7 @@ jobs:
           exit 1
 
       - name: Trigger Sniper Watch (/jobs/watch-approved)
+        if: steps.preflight.outputs.should_wake == 'true'
         env:
           KAIRO_API_URL: ${{ secrets.KAIRO_API_URL }}
           KAIRO_CRON_SECRET: ${{ secrets.KAIRO_CRON_SECRET }}

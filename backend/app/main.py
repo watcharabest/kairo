@@ -6,7 +6,7 @@ from app.routers import backtest, cron, health, jobs, ledger, market, meta, pick
 
 settings = get_settings()
 
-app = FastAPI(title="Kairo Trading Signal Monitor API", version="0.2.0")
+app = FastAPI(title="Kairo Trading Signal Monitor API", version="0.3.0")
 
 app.add_middleware(
     CORSMiddleware,
