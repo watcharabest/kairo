@@ -15,12 +15,22 @@ class Settings(BaseSettings):
 
     frontend_origin: str = "http://127.0.0.1:3000"
     frontend_url: str = ""
+    cors_origins: str = "http://localhost:3000"
 
     @property
     def resolved_frontend_url(self) -> str:
         return (
             self.frontend_url or self.frontend_origin or "http://127.0.0.1:3000"
         ).rstrip("/")
+
+    @property
+    def resolved_cors_origins(self) -> list[str]:
+        origins = parse_cors_origins(self.cors_origins)
+        for extra in (self.frontend_url, self.frontend_origin):
+            cleaned = extra.strip().rstrip("/")
+            if cleaned and cleaned != "*" and cleaned not in origins:
+                origins.append(cleaned)
+        return origins or ["http://localhost:3000"]
 
     supabase_url: str = ""
     supabase_anon_key: str = ""
@@ -37,7 +47,7 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     gemini_api_key: str = ""
     llm_model: str = "gemini-2.5-flash"
-    llm_timeout_seconds: float = 35.0
+    llm_timeout_seconds: float = 65.0
     llm_base_url: str = ""
 
     # Phase 3: Market-Open Gap Guardrail
@@ -47,6 +57,18 @@ class Settings(BaseSettings):
     @property
     def resolved_llm_api_key(self) -> str:
         return (self.llm_api_key or self.gemini_api_key).strip()
+
+
+def parse_cors_origins(raw: str | None) -> list[str]:
+    """Parse comma-separated CORS_ORIGINS, stripping blanks and rejecting wildcard '*'."""
+    if not raw:
+        return ["http://localhost:3000"]
+    seen: list[str] = []
+    for item in raw.split(","):
+        cleaned = item.strip().rstrip("/")
+        if cleaned and cleaned != "*" and cleaned not in seen:
+            seen.append(cleaned)
+    return seen or ["http://localhost:3000"]
 
 
 @lru_cache

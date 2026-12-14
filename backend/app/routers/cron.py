@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+import hmac
+from typing import Any, Literal
+
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
+from pydantic import BaseModel
+
+from app.core.config import Settings, get_settings
+from app.routers.jobs import ScanRequest, run_market_scan
+
+router = APIRouter(prefix="/api/cron", tags=["cron"])
+
+
+class CronScanRequest(BaseModel):
+    market: Literal["US", "CRYPTO", "ALL"] = "ALL"
+    dry_run: bool = False
+    symbols: list[str] | None = None
+    bypass_regime: bool = False
+
+
+def verify_cron_header(
+    x_cron_secret: str | None = Header(default=None, alias="X-CRON-SECRET"),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    """Require non-empty CRON_SECRET and constant-time match with X-CRON-SECRET."""
+    expected = (settings.cron_secret or "").strip()
+    provided = (x_cron_secret or "").strip()
+    if not expected or not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing X-CRON-SECRET")
+
+
+@router.post("/scan", dependencies=[Depends(verify_cron_header)])
+def trigger_cron_scan(
+    body: CronScanRequest | None = Body(default=None),
+) -> dict[str, Any]:
+    """Production scheduled scan entrypoint protected by X-CRON-SECRET."""
+    req = body or CronScanRequest()
+    markets: list[Literal["US", "CRYPTO"]] = (
+        ["US", "CRYPTO"] if req.market == "ALL" else [req.market]
+    )
+    results: dict[str, Any] = {}
+    for mkt in markets:
+        results[mkt] = run_market_scan(
+            ScanRequest(
+                market=mkt,
+                demo_mode=req.dry_run,
+                symbols=req.symbols,
+                bypass_regime=req.bypass_regime,
+            )
+        )
+
+    return {
+        "status": "ok",
+        "market": req.market,
+        "dry_run": req.dry_run,
+        "results": results,
+    }

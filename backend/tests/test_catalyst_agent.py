@@ -409,7 +409,7 @@ def test_settings_resolves_gemini_api_key_fallback() -> None:
     assert agent.api_key == "fallback-gemini-secret"
     assert agent.provider == "gemini"
     assert agent.model == "gemini-2.5-flash"
-    assert agent.timeout_seconds == 35.0
+    assert agent.timeout_seconds == 65.0
 
 
 def test_catalyst_agent_aq_key_uses_interactions_api_endpoint() -> None:
