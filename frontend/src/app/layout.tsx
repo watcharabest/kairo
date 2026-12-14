@@ -18,9 +18,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Kairo — Trading Signal Monitor",
+  title: "Kairo — 24/7 Autonomous Quantitative Operations",
   description:
-    "Mobile-first US Stocks & Crypto rule-based signal monitor with Supabase Realtime telemetry and LINE Flex alerts.",
+    "24/7 living top-down operations center for US Stocks & Crypto autonomous signal telemetry, glass-box formula tracing, and paper ledger risk governance.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

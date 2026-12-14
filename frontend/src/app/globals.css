@@ -42,3 +42,70 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+@keyframes kairoConduitFlow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes kairoTickUp {
+  0% {
+    background-color: rgba(16, 185, 129, 0.22);
+    color: #34d399;
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes kairoTickDown {
+  0% {
+    background-color: rgba(244, 63, 94, 0.22);
+    color: #fb7185;
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes kairoHeartbeat {
+  0%,
+  100% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.25;
+    transform: scale(1.9);
+  }
+}
+
+.kairo-conduit-flow {
+  stroke-dasharray: 4 8;
+  animation: kairoConduitFlow 1.6s linear infinite;
+}
+
+.kairo-tick-up {
+  animation: kairoTickUp 650ms ease-out;
+}
+
+.kairo-tick-down {
+  animation: kairoTickDown 650ms ease-out;
+}
+
+.kairo-heartbeat {
+  animation: kairoHeartbeat 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kairo-conduit-flow,
+  .kairo-tick-up,
+  .kairo-tick-down,
+  .kairo-heartbeat {
+    animation: none !important;
+  }
+}

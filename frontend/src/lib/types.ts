@@ -202,3 +202,106 @@ export interface LedgerSummaryResponse {
   open_trades: PaperLedgerEvent[];
   events: PaperLedgerEvent[];
 }
+
+export type AgentId =
+  | "scout"
+  | "gatekeeper"
+  | "strategist"
+  | "gap_sentinel"
+  | "ml_oracle"
+  | "catalyst";
+
+export type AgentState =
+  | "IDLE"
+  | "ACTIVE"
+  | "PASS"
+  | "REJECT"
+  | "ALERT"
+  | "ERROR";
+
+export type TelemetryMarket = "US" | "CRYPTO" | "MACRO";
+
+export interface AgentLiveStatus {
+  agent_id: AgentId;
+  name: string;
+  role: string;
+  state: AgentState;
+  last_active_at: string | null;
+  last_ticker: string | null;
+  last_market: TelemetryMarket | null;
+  last_formula: string;
+  last_metrics: Record<string, number | boolean | string | null>;
+  last_summary: string;
+  pass_count: number;
+  reject_count: number;
+  alert_count: number;
+  error_count: number;
+}
+
+export interface MacroRegimeTelemetryEntry {
+  benchmark: string;
+  regime: "BULL" | "BEAR";
+  allow_longs: boolean;
+  close?: number | null;
+  ema30?: number | null;
+  ema90?: number | null;
+}
+
+export interface MacroRegimeTelemetry {
+  us?: MacroRegimeTelemetryEntry | null;
+  crypto?: MacroRegimeTelemetryEntry | null;
+}
+
+export interface QuoteSnapshotItem {
+  symbol: string;
+  market: Market;
+  price: number | null;
+  timestamp: string;
+}
+
+export interface AutoSettlementSnapshot {
+  last_checked_at: string | null;
+  settled_count: number;
+  tp_hits: number;
+  sl_hits: number;
+}
+
+export interface PaperLedgerTelemetry {
+  open_positions_count: number;
+  total_closed_trades: number;
+  current_equity: number;
+  realized_pnl: number;
+  drawdown_pct: number;
+  win_rate: number;
+  kill_switch_active: boolean;
+  auto_settlement: AutoSettlementSnapshot;
+}
+
+export interface NextPatrolMetadata {
+  schedule_cron: string;
+  description: string;
+  next_run_utc: string;
+  seconds_until_next: number;
+}
+
+export interface LatestRunTelemetry {
+  run_id?: string;
+  market?: Market;
+  status?: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  demo_mode?: boolean;
+  picks_created?: number;
+  scanned?: number;
+}
+
+export interface LiveTelemetryResponse {
+  status: "ok";
+  generated_at: string;
+  latest_run: LatestRunTelemetry | null;
+  agents: AgentLiveStatus[];
+  macro_regime: MacroRegimeTelemetry;
+  quote_snapshot: QuoteSnapshotItem[];
+  paper_ledger: PaperLedgerTelemetry;
+  next_patrol: NextPatrolMetadata;
+}

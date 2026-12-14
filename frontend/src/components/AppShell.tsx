@@ -50,7 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-30 border-b border-[#27272A] bg-[#09090B]/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-7">
             <Link href="/monitor" className="flex items-center gap-2.5">
               <span className="flex h-7 w-7 items-center justify-center rounded-md border border-[#27272A] bg-[#111113] font-mono text-xs font-semibold text-[#FAFAFA]">
@@ -61,7 +61,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   KAIRO
                 </span>
                 <span className="hidden text-[10px] text-[#71717A] sm:block">
-                  Phase 1 · Rule Signal Terminal
+                  24/7 Autonomous Quantitative Operations
                 </span>
               </div>
             </Link>
@@ -96,7 +96,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pb-10">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pb-10">
         {children}
       </main>
 

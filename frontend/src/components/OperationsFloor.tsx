@@ -1,0 +1,388 @@
+"use client";
+
+import { AgentEmblem } from "@/components/AgentIcons";
+import type {
+  AgentId,
+  AgentLiveStatus,
+  AgentState,
+  LatestRunTelemetry,
+} from "@/lib/types";
+
+interface OperationsFloorProps {
+  agents: AgentLiveStatus[];
+  latestRun?: LatestRunTelemetry | null;
+  selectedAgentId: AgentId | null;
+  onSelectAgent: (agent: AgentLiveStatus) => void;
+}
+
+const PIPELINE_ORDER: AgentId[] = [
+  "scout",
+  "gatekeeper",
+  "strategist",
+  "gap_sentinel",
+  "ml_oracle",
+  "catalyst",
+];
+
+function stateVisuals(state: AgentState): {
+  badge: string;
+  dot: string;
+  borderAccent: string;
+  emblemTone: string;
+  pulse: boolean;
+} {
+  switch (state) {
+    case "ACTIVE":
+      return {
+        badge: "border-cyan-500/35 bg-cyan-500/10 text-[#06B6D4]",
+        dot: "bg-[#06B6D4]",
+        borderAccent: "hover:border-cyan-500/45",
+        emblemTone: "text-[#06B6D4]",
+        pulse: true,
+      };
+    case "PASS":
+      return {
+        badge: "border-emerald-500/35 bg-emerald-500/10 text-[#10B981]",
+        dot: "bg-[#10B981]",
+        borderAccent: "hover:border-emerald-500/45",
+        emblemTone: "text-[#10B981]",
+        pulse: true,
+      };
+    case "ALERT":
+      return {
+        badge: "border-amber-500/35 bg-amber-500/10 text-[#F59E0B]",
+        dot: "bg-[#F59E0B]",
+        borderAccent: "hover:border-amber-500/45",
+        emblemTone: "text-[#F59E0B]",
+        pulse: true,
+      };
+    case "REJECT":
+    case "ERROR":
+      return {
+        badge: "border-rose-500/35 bg-rose-500/10 text-[#F43F5E]",
+        dot: "bg-[#F43F5E]",
+        borderAccent: "hover:border-rose-500/45",
+        emblemTone: "text-[#F43F5E]",
+        pulse: false,
+      };
+    case "IDLE":
+    default:
+      return {
+        badge: "border-[#27272A] bg-[#18181B] text-[#A1A1AA]",
+        dot: "bg-zinc-500",
+        borderAccent: "hover:border-zinc-600",
+        emblemTone: "text-[#A1A1AA]",
+        pulse: false,
+      };
+  }
+}
+
+function isStageLive(state: AgentState): boolean {
+  return state === "ACTIVE" || state === "PASS" || state === "ALERT";
+}
+
+function HorizontalConduit({ active }: { active: boolean }) {
+  return (
+    <div
+      className="hidden items-center justify-center lg:flex"
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 40 20" className="h-5 w-10 overflow-visible">
+        <line
+          x1="0"
+          y1="10"
+          x2="34"
+          y2="10"
+          stroke="#27272A"
+          strokeWidth="1.5"
+        />
+        <line
+          x1="0"
+          y1="10"
+          x2="34"
+          y2="10"
+          stroke={active ? "#06B6D4" : "#3F3F46"}
+          strokeWidth="1.5"
+          className="kairo-conduit-flow"
+        />
+        <polyline
+          points="30,6 35,10 30,14"
+          fill="none"
+          stroke={active ? "#06B6D4" : "#52525B"}
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </div>
+  );
+}
+
+function RowBridgeConduit({ active }: { active: boolean }) {
+  return (
+    <div className="hidden lg:block" aria-hidden="true">
+      <svg
+        viewBox="0 0 1200 36"
+        preserveAspectRatio="none"
+        className="h-9 w-full"
+      >
+        {/* Base bus track from Row 1 Col 3 (right) to Row 2 Col 1 (left) */}
+        <path
+          d="M 1015 0 L 1015 18 L 185 18 L 185 36"
+          fill="none"
+          stroke="#27272A"
+          strokeWidth="1.5"
+        />
+        <path
+          d="M 1015 0 L 1015 18 L 185 18 L 185 36"
+          fill="none"
+          stroke={active ? "#10B981" : "#3F3F46"}
+          strokeWidth="1.5"
+          className="kairo-conduit-flow"
+        />
+        <circle
+          cx="1015"
+          cy="18"
+          r="3"
+          fill={active ? "#10B981" : "#52525B"}
+        />
+        <circle
+          cx="185"
+          cy="18"
+          r="3"
+          fill={active ? "#10B981" : "#52525B"}
+        />
+      </svg>
+    </div>
+  );
+}
+
+export function OperationsFloor({
+  agents,
+  latestRun,
+  selectedAgentId,
+  onSelectAgent,
+}: OperationsFloorProps) {
+  const byId = new Map(agents.map((a) => [a.agent_id, a]));
+  const orderedAgents = PIPELINE_ORDER.map((id) => byId.get(id)).filter(
+    (a): a is AgentLiveStatus => Boolean(a)
+  );
+
+  const rowOne = orderedAgents.slice(0, 3);
+  const rowTwo = orderedAgents.slice(3, 6);
+
+  const activeShiftCount = orderedAgents.filter(
+    (a) => a.state !== "IDLE" && a.state !== "ERROR"
+  ).length;
+
+  const rowBridgeActive =
+    rowOne[2] != null && isStageLive(rowOne[2].state);
+
+  return (
+    <section
+      aria-label="24/7 Autonomous Operations Floor"
+      className="rounded-lg border border-[#27272A] bg-[#111113]"
+    >
+      {/* Floor Header */}
+      <div className="flex flex-col gap-3 border-b border-[#27272A] px-5 py-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#10B981]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#10B981] kairo-heartbeat" />
+              24/7 ON SHIFT
+            </span>
+            <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#71717A]">
+              You sleep, they never do.
+            </span>
+          </div>
+          <h1 className="mt-1.5 text-xl font-semibold tracking-tight text-[#FAFAFA]">
+            Autonomous Operations Floor
+          </h1>
+          <p className="mt-0.5 text-xs text-[#A1A1AA]">
+            Six deterministic &amp; ML units wired end-to-end. Select any
+            station to open its Glass-Box formula and live metric telemetry.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] tabular-nums">
+          <div>
+            <span className="block text-[10px] uppercase tracking-wider text-[#71717A]">
+              Units Reporting
+            </span>
+            <span className="font-semibold text-[#FAFAFA]">
+              {activeShiftCount} / 6
+            </span>
+          </div>
+          <div className="h-6 w-px bg-[#27272A]" aria-hidden="true" />
+          <div>
+            <span className="block text-[10px] uppercase tracking-wider text-[#71717A]">
+              Last Patrol
+            </span>
+            <span className="font-semibold text-[#FAFAFA]">
+              {latestRun?.market
+                ? `${latestRun.market} · ${latestRun.scanned ?? 0} scanned`
+                : "Awaiting patrol"}
+            </span>
+          </div>
+          <div className="h-6 w-px bg-[#27272A]" aria-hidden="true" />
+          <div>
+            <span className="block text-[10px] uppercase tracking-wider text-[#71717A]">
+              Signals Emitted
+            </span>
+            <span className="font-semibold text-[#10B981]">
+              {latestRun?.picks_created ?? 0}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Top-Down 6-Unit Connected Floor */}
+      <div className="p-4 sm:p-5">
+        {/* Row 1: Scout -> Gatekeeper -> Strategist */}
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-[1fr_auto_1fr_auto_1fr] lg:items-stretch lg:gap-0">
+          {rowOne.map((agent, idx) => (
+            <div key={agent.agent_id} className="contents">
+              <AgentStationCard
+                stageNumber={idx + 1}
+                agent={agent}
+                selected={selectedAgentId === agent.agent_id}
+                onSelect={() => onSelectAgent(agent)}
+              />
+              {idx < rowOne.length - 1 && (
+                <HorizontalConduit active={isStageLive(agent.state)} />
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Inter-row Signal Bus (Desktop) */}
+        <RowBridgeConduit active={rowBridgeActive} />
+
+        {/* Row 2: Gap Sentinel -> ML Oracle -> Catalyst */}
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:mt-0 lg:grid-cols-[1fr_auto_1fr_auto_1fr] lg:items-stretch lg:gap-0">
+          {rowTwo.map((agent, idx) => (
+            <div key={agent.agent_id} className="contents">
+              <AgentStationCard
+                stageNumber={idx + 4}
+                agent={agent}
+                selected={selectedAgentId === agent.agent_id}
+                onSelect={() => onSelectAgent(agent)}
+              />
+              {idx < rowTwo.length - 1 && (
+                <HorizontalConduit active={isStageLive(agent.state)} />
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function AgentStationCard({
+  stageNumber,
+  agent,
+  selected,
+  onSelect,
+}: {
+  stageNumber: number;
+  agent: AgentLiveStatus;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const visual = stateVisuals(agent.state);
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={selected}
+      className={`group flex w-full flex-col justify-between rounded-lg border bg-[#09090B]/90 p-4 text-left transition-all duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06B6D4] active:translate-y-0 ${
+        selected
+          ? "border-[#06B6D4] bg-[#18181B]/70"
+          : `border-[#27272A] ${visual.borderAccent}`
+      }`}
+    >
+      <div>
+        {/* Station Top Row */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#27272A] bg-[#111113] ${visual.emblemTone}`}
+            >
+              <AgentEmblem agentId={agent.agent_id} className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[10px] font-semibold text-[#71717A]">
+                  {String(stageNumber).padStart(2, "0")}
+                </span>
+                <h2 className="truncate text-sm font-semibold text-[#FAFAFA]">
+                  {agent.name}
+                </h2>
+              </div>
+              <p className="truncate text-[11px] text-[#71717A]">{agent.role}</p>
+            </div>
+          </div>
+
+          <span
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${visual.badge}`}
+          >
+            <span className="relative flex h-1.5 w-1.5">
+              {visual.pulse && (
+                <span
+                  className={`absolute inline-flex h-full w-full rounded-full ${visual.dot} kairo-heartbeat`}
+                />
+              )}
+              <span
+                className={`relative inline-flex h-1.5 w-1.5 rounded-full ${visual.dot}`}
+              />
+            </span>
+            {agent.state}
+          </span>
+        </div>
+
+        {/* Telemetry Strip: Ticker + Counters */}
+        <div className="mt-3.5 flex items-center justify-between gap-2 border-y border-[#27272A]/80 py-2 font-mono text-[11px] tabular-nums">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-[10px] uppercase tracking-wider text-[#71717A]">
+              Target
+            </span>
+            <span className="truncate font-semibold text-[#FAFAFA]">
+              {agent.last_ticker ?? "STANDBY"}
+            </span>
+            {agent.last_market && (
+              <span className="rounded bg-[#18181B] px-1 py-0.5 text-[9px] text-[#A1A1AA]">
+                {agent.last_market}
+              </span>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2 text-[10px]">
+            <span className="text-[#10B981]" title="Pass count">
+              P:{agent.pass_count}
+            </span>
+            <span className="text-[#F43F5E]" title="Reject count">
+              R:{agent.reject_count}
+            </span>
+            {agent.alert_count > 0 && (
+              <span className="text-[#F59E0B]" title="Alert count">
+                A:{agent.alert_count}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 1-Line Technical Summary + Glass-Box Cue */}
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <p className="min-w-0 flex-1 truncate font-mono text-[11px] text-[#A1A1AA]">
+          {agent.last_summary || "Standing by for next scheduled patrol."}
+        </p>
+        <span className="shrink-0 font-mono text-[10px] font-medium uppercase tracking-wider text-[#71717A] transition-colors group-hover:text-[#06B6D4]">
+          Inspect
+        </span>
+      </div>
+    </button>
+  );
+}

@@ -1,0 +1,285 @@
+"use client";
+
+import { useEffect } from "react";
+import { AgentEmblem } from "@/components/AgentIcons";
+import type { AgentLiveStatus, AgentState } from "@/lib/types";
+
+interface AgentInspectorDrawerProps {
+  agent: AgentLiveStatus | null;
+  stageNumber: number | null;
+  onClose: () => void;
+}
+
+function stateBadgeTone(state: AgentState): string {
+  switch (state) {
+    case "ACTIVE":
+      return "border-cyan-500/35 bg-cyan-500/10 text-[#06B6D4]";
+    case "PASS":
+      return "border-emerald-500/35 bg-emerald-500/10 text-[#10B981]";
+    case "ALERT":
+      return "border-amber-500/35 bg-amber-500/10 text-[#F59E0B]";
+    case "REJECT":
+    case "ERROR":
+      return "border-rose-500/35 bg-rose-500/10 text-[#F43F5E]";
+    default:
+      return "border-[#27272A] bg-[#18181B] text-[#A1A1AA]";
+  }
+}
+
+function formatTimestamp(iso: string | null): string {
+  if (!iso) return "No activity recorded yet";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const utc = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(d);
+  return `${utc} UTC`;
+}
+
+function formatMetricKey(key: string): string {
+  return key
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function formatMetricValue(
+  key: string,
+  value: number | boolean | string | null
+): string {
+  if (value === null || value === undefined) return "N/A";
+  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
+  if (typeof value === "string") return value;
+  if (!Number.isFinite(value)) return "N/A";
+
+  const lower = key.toLowerCase();
+  if (lower.includes("pct") || lower.includes("rate") || lower.includes("prob")) {
+    if (Math.abs(value) <= 1.0 && !lower.includes("pct")) {
+      return `${(value * 100).toFixed(2)}%`;
+    }
+    return `${value.toFixed(2)}%`;
+  }
+  if (Number.isInteger(value)) {
+    return value.toLocaleString("en-US");
+  }
+  if (Math.abs(value) >= 1000) {
+    return value.toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  }
+  return value.toFixed(4).replace(/\.?0+$/, "");
+}
+
+export function AgentInspectorDrawer({
+  agent,
+  stageNumber,
+  onClose,
+}: AgentInspectorDrawerProps) {
+  useEffect(() => {
+    if (!agent) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [agent, onClose]);
+
+  if (!agent) return null;
+
+  const metricEntries = Object.entries(agent.last_metrics ?? {});
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${agent.name} Glass-Box Inspector`}
+    >
+      {/* Backdrop */}
+      <button
+        type="button"
+        aria-label="Close inspector"
+        onClick={onClose}
+        className="fixed inset-0 bg-black/70 backdrop-blur-[2px]"
+      />
+
+      {/* Slide-over Panel */}
+      <aside className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-[#27272A] bg-[#111113] shadow-2xl">
+        {/* Drawer Header */}
+        <div className="flex items-start justify-between gap-4 border-b border-[#27272A] px-5 py-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-md border border-[#27272A] bg-[#09090B] text-[#06B6D4]">
+              <AgentEmblem agentId={agent.agent_id} className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="flex items-center gap-2">
+                {stageNumber !== null && (
+                  <span className="font-mono text-[10px] font-semibold text-[#71717A]">
+                    STAGE {String(stageNumber).padStart(2, "0")}
+                  </span>
+                )}
+                <span
+                  className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${stateBadgeTone(agent.state)}`}
+                >
+                  {agent.state}
+                </span>
+              </div>
+              <h2 className="mt-0.5 text-base font-semibold text-[#FAFAFA]">
+                {agent.name}
+              </h2>
+              <p className="text-xs text-[#A1A1AA]">{agent.role}</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Glass-Box Inspector"
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA]"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              className="h-3.5 w-3.5"
+              aria-hidden="true"
+            >
+              <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Drawer Body */}
+        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
+          {/* Target & Timing Metadata */}
+          <div className="grid grid-cols-3 divide-x divide-[#27272A] rounded-md border border-[#27272A] bg-[#09090B]">
+            <div className="px-3 py-2.5">
+              <span className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                Ticker
+              </span>
+              <span className="mt-0.5 block font-mono text-xs font-semibold text-[#FAFAFA]">
+                {agent.last_ticker ?? "STANDBY"}
+              </span>
+            </div>
+            <div className="px-3 py-2.5">
+              <span className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                Market
+              </span>
+              <span className="mt-0.5 block font-mono text-xs font-semibold text-[#FAFAFA]">
+                {agent.last_market ?? "---"}
+              </span>
+            </div>
+            <div className="px-3 py-2.5">
+              <span className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                Last Active
+              </span>
+              <span className="mt-0.5 block truncate font-mono text-[11px] tabular-nums text-[#A1A1AA]">
+                {agent.last_active_at
+                  ? formatTimestamp(agent.last_active_at).slice(11)
+                  : "---"}
+              </span>
+            </div>
+          </div>
+
+          {/* Exact Formula Code Frame */}
+          <div>
+            <div className="flex items-center justify-between">
+              <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+                Glass-Box Formula
+              </h3>
+              <span className="font-mono text-[10px] text-[#71717A]">
+                DETERMINISTIC TRACE
+              </span>
+            </div>
+            <pre className="mt-2 overflow-x-auto rounded-md border border-[#27272A] bg-[#09090B] p-3.5 font-mono text-xs leading-relaxed text-[#10B981]">
+              <code>
+                {agent.last_formula && agent.last_formula.trim().length > 0
+                  ? agent.last_formula
+                  : "// Awaiting execution trace from next scheduled patrol."}
+              </code>
+            </pre>
+          </div>
+
+          {/* Key-Value Metrics Grid */}
+          <div>
+            <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+              Evaluated Metrics
+            </h3>
+            {metricEntries.length === 0 ? (
+              <div className="mt-2 rounded-md border border-[#27272A] bg-[#09090B] px-3.5 py-4 font-mono text-xs text-[#71717A]">
+                No numeric metrics emitted in latest cycle.
+              </div>
+            ) : (
+              <dl className="mt-2 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-[#27272A] bg-[#27272A]">
+                {metricEntries.map(([key, val]) => (
+                  <div key={key} className="bg-[#09090B] px-3 py-2.5">
+                    <dt className="truncate font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                      {formatMetricKey(key)}
+                    </dt>
+                    <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#FAFAFA]">
+                      {formatMetricValue(key, val)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+
+          {/* Technical Summary */}
+          <div>
+            <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+              Decision Summary
+            </h3>
+            <p className="mt-2 rounded-md border border-[#27272A] bg-[#09090B] px-3.5 py-3 font-mono text-xs leading-relaxed text-[#FAFAFA]">
+              {agent.last_summary || "Standing by for next scheduled patrol."}
+            </p>
+            <p className="mt-1.5 font-mono text-[10px] tabular-nums text-[#71717A]">
+              Timestamp: {formatTimestamp(agent.last_active_at)}
+            </p>
+          </div>
+
+          {/* Shift Counters */}
+          <div>
+            <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+              Shift Counters
+            </h3>
+            <div className="mt-2 grid grid-cols-4 divide-x divide-[#27272A] rounded-md border border-[#27272A] bg-[#09090B] text-center font-mono tabular-nums">
+              <div className="py-2.5">
+                <span className="block text-[10px] text-[#71717A]">PASS</span>
+                <span className="mt-0.5 block text-sm font-semibold text-[#10B981]">
+                  {agent.pass_count}
+                </span>
+              </div>
+              <div className="py-2.5">
+                <span className="block text-[10px] text-[#71717A]">REJECT</span>
+                <span className="mt-0.5 block text-sm font-semibold text-[#F43F5E]">
+                  {agent.reject_count}
+                </span>
+              </div>
+              <div className="py-2.5">
+                <span className="block text-[10px] text-[#71717A]">ALERT</span>
+                <span className="mt-0.5 block text-sm font-semibold text-[#F59E0B]">
+                  {agent.alert_count}
+                </span>
+              </div>
+              <div className="py-2.5">
+                <span className="block text-[10px] text-[#71717A]">ERROR</span>
+                <span className="mt-0.5 block text-sm font-semibold text-[#A1A1AA]">
+                  {agent.error_count}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+}
