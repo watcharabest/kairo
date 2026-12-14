@@ -2,7 +2,12 @@
 
 import { useEffect } from "react";
 import { AgentEmblem } from "@/components/AgentIcons";
-import type { AgentLiveStatus, AgentState } from "@/lib/types";
+import { ShapDriversChart } from "@/components/ShapDriversChart";
+import type {
+  AgentLiveStatus,
+  AgentState,
+  FeatureContribution,
+} from "@/lib/types";
 
 interface AgentInspectorDrawerProps {
   agent: AgentLiveStatus | null;
@@ -49,14 +54,39 @@ function formatMetricKey(key: string): string {
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
-function formatMetricValue(
-  key: string,
-  value: number | boolean | string | null
-): string {
+function parseFeatureContributions(raw: unknown): FeatureContribution[] {
+  if (!Array.isArray(raw)) return [];
+  const out: FeatureContribution[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const feature = typeof rec.feature === "string" ? rec.feature : "";
+    const value = Number(rec.value);
+    const contribution = Number(rec.contribution);
+    if (feature && Number.isFinite(value) && Number.isFinite(contribution)) {
+      out.push({ feature, value, contribution });
+    }
+  }
+  return out;
+}
+
+function formatMetricValue(key: string, value: unknown): string {
   if (value === null || value === undefined) return "N/A";
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
   if (typeof value === "string") return value;
-  if (!Number.isFinite(value)) return "N/A";
+  if (typeof value === "object") {
+    const rec = value as Record<string, unknown>;
+    if (
+      typeof rec.feature === "string" &&
+      typeof rec.contribution === "number" &&
+      Number.isFinite(rec.contribution)
+    ) {
+      const sign = rec.contribution > 0 ? "+" : "";
+      return `${sign}${rec.contribution.toFixed(3)} ${rec.feature}`;
+    }
+    return "N/A";
+  }
+  if (typeof value !== "number" || !Number.isFinite(value)) return "N/A";
 
   const lower = key.toLowerCase();
   if (lower.includes("pct") || lower.includes("rate") || lower.includes("prob")) {
@@ -93,7 +123,19 @@ export function AgentInspectorDrawer({
 
   if (!agent) return null;
 
-  const metricEntries = Object.entries(agent.last_metrics ?? {});
+  const rawMetrics = agent.last_metrics ?? {};
+  const shapContribs =
+    agent.agent_id === "ml_oracle"
+      ? parseFeatureContributions(rawMetrics.feature_contributions)
+      : [];
+  const rawShapBase = rawMetrics.shap_base_value;
+  const shapBaseValue =
+    typeof rawShapBase === "number" && Number.isFinite(rawShapBase)
+      ? rawShapBase
+      : null;
+  const metricEntries = Object.entries(rawMetrics).filter(
+    ([key]) => key !== "feature_contributions"
+  );
 
   return (
     <div
@@ -232,6 +274,19 @@ export function AgentInspectorDrawer({
               </dl>
             )}
           </div>
+
+          {/* LightGBM Native SHAP Drivers (ML Oracle) */}
+          {agent.agent_id === "ml_oracle" && shapContribs.length > 0 && (
+            <div>
+              <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+                SHAP Feature Attribution
+              </h3>
+              <ShapDriversChart
+                contributions={shapContribs}
+                baseValue={shapBaseValue}
+              />
+            </div>
+          )}
 
           {/* Technical Summary */}
           <div>

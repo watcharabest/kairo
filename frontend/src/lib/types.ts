@@ -38,6 +38,47 @@ export type CatalystStatus = "ok" | "fallback_no_key" | "fallback_error";
 
 export type MetaTier = "HIGH" | "MEDIUM" | "LOW" | "UNAVAILABLE";
 
+export interface FeatureContribution {
+  feature: string;
+  value: number;
+  contribution: number;
+}
+
+export interface CatalystHeadline {
+  headline: string;
+  source: string;
+  datetime_utc: string | null;
+  url: string;
+}
+
+export interface CatalystContext {
+  next_earnings_date: string | null;
+  days_until_earnings: number | null;
+  is_earnings_blackout: boolean;
+  news_headlines: CatalystHeadline[];
+  data_source: "finnhub" | "fallback";
+}
+
+export interface MarketCandle {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  ema20: number | null;
+  ema50: number | null;
+}
+
+export interface MarketCandlesResponse {
+  status: "ok";
+  symbol: string;
+  market: Market;
+  timeframe: "1d" | "4h";
+  cached: boolean;
+  candles: MarketCandle[];
+}
+
 export interface CalculationTrace {
   regime?: MacroRegime | null;
   technical?: {
@@ -60,7 +101,10 @@ export interface CalculationTrace {
     meta_tier?: MetaTier | null;
     threshold?: number;
     status?: string | null;
+    feature_contributions?: FeatureContribution[];
+    shap_base_value?: number | null;
   };
+  catalyst?: Record<string, unknown> | null;
 }
 
 export interface CatalystReport {
@@ -124,6 +168,7 @@ export interface TradePick {
   entry_alert_sent_at?: string | null;
   invalidated_at?: string | null;
   calculation_trace?: CalculationTrace | null;
+  catalyst_context?: CatalystContext | null;
   status: PickStatus;
   approved_at: string | null;
   created_at: string;
@@ -249,7 +294,7 @@ export interface AgentLiveStatus {
   last_ticker: string | null;
   last_market: TelemetryMarket | null;
   last_formula: string;
-  last_metrics: Record<string, number | boolean | string | null>;
+  last_metrics: Record<string, unknown>;
   last_summary: string;
   pass_count: number;
   reject_count: number;
@@ -337,7 +382,7 @@ export interface AgentTelemetryEvent {
   ticker: string | null;
   market: TelemetryMarket;
   formula: string;
-  metrics: Record<string, number | boolean | string | null>;
+  metrics: Record<string, unknown>;
   summary: string;
   timestamp: string;
 }

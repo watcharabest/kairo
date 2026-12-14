@@ -176,6 +176,59 @@ export function formatPickBriefForKen(
     lines.push("", "[Quant & Guardrail Highlights]", ...quantLines);
   }
 
+  // Catalyst & Earnings (Finnhub)
+  const catalystCtx = pick.catalyst_context ?? null;
+  if (catalystCtx) {
+    const catLines: string[] = [];
+    if (catalystCtx.is_earnings_blackout) {
+      catLines.push(
+        `- Earnings: BLACKOUT ACTIVE (${catalystCtx.days_until_earnings ?? 0}d until ${catalystCtx.next_earnings_date ?? "N/A"})`
+      );
+    } else if (
+      catalystCtx.next_earnings_date &&
+      catalystCtx.days_until_earnings != null
+    ) {
+      catLines.push(
+        `- Earnings: CLEAR (${catalystCtx.days_until_earnings}d until ${catalystCtx.next_earnings_date})`
+      );
+    } else if (pick.market === "US") {
+      catLines.push("- Earnings: No scheduled earnings within lookahead");
+    }
+
+    const headlines = (catalystCtx.news_headlines ?? []).slice(0, 3);
+    for (const h of headlines) {
+      if (h.headline) {
+        catLines.push(`- News [${h.source || "Finnhub"}]: ${h.headline}`);
+      }
+    }
+
+    if (catLines.length > 0) {
+      lines.push("", "[Catalyst & Earnings]", ...catLines);
+    }
+  }
+
+  // ML Oracle SHAP Drivers
+  const shapDrivers = trace?.meta?.feature_contributions ?? [];
+  if (Array.isArray(shapDrivers) && shapDrivers.length > 0) {
+    const shapLines = shapDrivers.slice(0, 5).map((d) => {
+      const sign = d.contribution > 0 ? "+" : "";
+      const valStr = Number.isFinite(d.value)
+        ? Number(d.value).toFixed(3).replace(/\.?0+$/, "")
+        : "N/A";
+      return `- ${sign}${d.contribution.toFixed(3)} ${d.feature} (${valStr})`;
+    });
+    if (
+      trace?.meta?.shap_base_value != null &&
+      Number.isFinite(trace.meta.shap_base_value)
+    ) {
+      const baseSign = trace.meta.shap_base_value > 0 ? "+" : "";
+      shapLines.unshift(
+        `- Base Log-Odds: ${baseSign}${trace.meta.shap_base_value.toFixed(3)}`
+      );
+    }
+    lines.push("", "[ML Oracle SHAP Drivers]", ...shapLines);
+  }
+
   // Macro Regime
   const macroLines: string[] = [];
   if (macroRegime) {

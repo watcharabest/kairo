@@ -10,9 +10,13 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { PickCandleChart } from "@/components/PickCandleChart";
+import { ShapDriversChart } from "@/components/ShapDriversChart";
 import { copyTextToClipboard, formatPickBriefForKen } from "@/lib/kenBrief";
 import { getApiBaseUrl, getSupabaseClient } from "@/lib/supabase";
 import type {
+  CatalystContext,
+  FeatureContribution,
   GapStatus,
   LivePickStatus,
   LiveTelemetryResponse,
@@ -237,6 +241,81 @@ function CrosshairIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
   );
 }
 
+function CandlestickIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M4.5 2v2.5M4.5 10.5V14" strokeLinecap="round" />
+      <rect x="3" y="4.5" width="3" height="6" rx="0.5" />
+      <path d="M11.5 2v3.5M11.5 11.5V14" strokeLinecap="round" />
+      <rect x="10" y="5.5" width="3" height="6" rx="0.5" />
+    </svg>
+  );
+}
+
+function ExternalLinkSvg({ className = "h-3 w-3" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      className={className}
+      aria-hidden="true"
+    >
+      <path
+        d="M6.5 3.5H3.75A1.25 1.25 0 0 0 2.5 4.75v7.5A1.25 1.25 0 0 0 3.75 13.5h7.5a1.25 1.25 0 0 0 1.25-1.25V9.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function formatHeadlineDate(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+  }).format(d);
+}
+
+function earningsBadgeMeta(ctx: CatalystContext): {
+  label: string;
+  className: string;
+} {
+  if (ctx.is_earnings_blackout) {
+    const days = ctx.days_until_earnings ?? 0;
+    return {
+      label: `EARNINGS BLACKOUT (${days}d)`,
+      className: "border-rose-500/45 bg-rose-950/45 text-[#F43F5E]",
+    };
+  }
+  if (ctx.next_earnings_date && ctx.days_until_earnings !== null) {
+    return {
+      label: `EARNINGS IN ${ctx.days_until_earnings}d (${ctx.next_earnings_date})`,
+      className: "border-amber-500/35 bg-amber-950/35 text-[#F59E0B]",
+    };
+  }
+  return {
+    label: "NO NEAR EARNINGS",
+    className: "border-[#27272A] bg-[#18181B] text-[#A1A1AA]",
+  };
+}
+
 export default function PicksPage() {
   const [picks, setPicks] = useState<TradePick[]>([]);
   const [macroRegime, setMacroRegime] = useState<MacroRegimeTelemetry | null>(
@@ -249,6 +328,9 @@ export default function PicksPage() {
   const [isRefreshingPrices, setIsRefreshingPrices] = useState<boolean>(false);
   const [lastPriceSyncAt, setLastPriceSyncAt] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expandedChart, setExpandedChart] = useState<Record<string, boolean>>(
+    {}
+  );
   const [expandedBreakdown, setExpandedBreakdown] = useState<
     Record<string, boolean>
   >({});
@@ -393,6 +475,10 @@ export default function PicksPage() {
 
   function toggleBreakdown(pickId: string) {
     setExpandedBreakdown((prev) => ({ ...prev, [pickId]: !prev[pickId] }));
+  }
+
+  function toggleChart(pickId: string) {
+    setExpandedChart((prev) => ({ ...prev, [pickId]: !prev[pickId] }));
   }
 
   async function handleCopyForKen(pick: TradePick) {
@@ -613,6 +699,13 @@ export default function PicksPage() {
                 symbolFilter &&
                   pick.symbol.toUpperCase() === symbolFilter
               );
+            const isChartOpen = Boolean(expandedChart[pick.id]);
+            const catalystCtx = pick.catalyst_context ?? null;
+            const metaContribs: FeatureContribution[] = Array.isArray(
+              trace?.meta?.feature_contributions
+            )
+              ? trace.meta.feature_contributions
+              : [];
             const isBusy = busyId === pick.id;
             const isPending = pick.status === "pending";
             const isApproved = pick.status === "approved";
@@ -678,14 +771,29 @@ export default function PicksPage() {
                     </p>
                   </div>
 
-                  <div className="flex shrink-0 flex-col items-end gap-1 font-mono tabular-nums">
-                    <span
-                      className={`rounded-md border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-xs font-semibold ${
-                        netRR >= 1.5 ? "text-[#10B981]" : "text-[#F59E0B]"
-                      }`}
-                    >
-                      1:{netRR.toFixed(2)}
-                    </span>
+                  <div className="flex shrink-0 flex-col items-end gap-1.5 font-mono tabular-nums">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-expanded={isChartOpen}
+                        onClick={() => toggleChart(pick.id)}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider transition-colors ${
+                          isChartOpen
+                            ? "border-cyan-500/45 bg-cyan-950/40 text-[#22D3EE]"
+                            : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-zinc-600 hover:text-[#FAFAFA]"
+                        }`}
+                      >
+                        <CandlestickIcon className="h-3 w-3" />
+                        CHART
+                      </button>
+                      <span
+                        className={`rounded-md border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-xs font-semibold ${
+                          netRR >= 1.5 ? "text-[#10B981]" : "text-[#F59E0B]"
+                        }`}
+                      >
+                        1:{netRR.toFixed(2)}
+                      </span>
+                    </div>
                     <span className="text-[10px] text-[#71717A]">
                       {pick.effective_rr != null ? "Net R:R" : "Plan R:R"}
                     </span>
@@ -730,6 +838,85 @@ export default function PicksPage() {
                     </p>
                   </div>
                 </div>
+
+                {/* Lazy-Loaded TradingView Lightweight Charts v5 */}
+                {isChartOpen && (
+                  <div className="py-3">
+                    <PickCandleChart
+                      symbol={pick.symbol}
+                      market={pick.market}
+                      entryLow={Number(pick.entry_low)}
+                      entryHigh={Number(pick.entry_high)}
+                      stopLoss={Number(pick.stop_loss)}
+                      targetPrice={Number(pick.target_price)}
+                    />
+                  </div>
+                )}
+
+                {/* Catalyst & Earnings Context (Finnhub) */}
+                {catalystCtx &&
+                  (pick.market === "US" ||
+                    catalystCtx.news_headlines.length > 0 ||
+                    catalystCtx.next_earnings_date !== null) && (
+                    <div className="space-y-2 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#71717A]">
+                          Catalyst &amp; Earnings
+                        </span>
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide ${
+                            earningsBadgeMeta(catalystCtx).className
+                          }`}
+                        >
+                          {earningsBadgeMeta(catalystCtx).label}
+                        </span>
+                      </div>
+
+                      {catalystCtx.news_headlines.length > 0 && (
+                        <ul className="space-y-1.5">
+                          {catalystCtx.news_headlines.slice(0, 3).map((item, idx) => {
+                            const dateLabel = formatHeadlineDate(
+                              item.datetime_utc
+                            );
+                            return (
+                              <li
+                                key={`${item.url || item.headline}-${idx}`}
+                                className="flex items-start justify-between gap-2 rounded-md border border-[#27272A]/70 bg-[#09090B] px-2.5 py-1.5 text-[11px]"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 font-mono text-[10px] text-[#71717A]">
+                                    <span className="truncate font-medium text-[#22D3EE]">
+                                      {item.source}
+                                    </span>
+                                    {dateLabel && (
+                                      <span className="shrink-0 tabular-nums">
+                                        {dateLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {item.url ? (
+                                    <a
+                                      href={item.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="mt-0.5 inline-flex items-start gap-1 break-words leading-snug text-[#D4D4D8] transition-colors hover:text-[#FAFAFA]"
+                                    >
+                                      <span>{item.headline}</span>
+                                      <ExternalLinkSvg className="mt-0.5 h-3 w-3 shrink-0 text-[#71717A]" />
+                                    </a>
+                                  ) : (
+                                    <p className="mt-0.5 break-words leading-snug text-[#D4D4D8]">
+                                      {item.headline}
+                                    </p>
+                                  )}
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  )}
 
                 {/* Sniper Watch Status Strip (Approved / Alerted / Invalidated) */}
                 {(isApproved ||
@@ -989,6 +1176,15 @@ export default function PicksPage() {
                               Rule Win Prob: {Number(pick.win_prob).toFixed(1)}%
                             </p>
                           </div>
+                          {metaContribs.length > 0 && (
+                            <div className="pt-2">
+                              <ShapDriversChart
+                                contributions={metaContribs}
+                                baseValue={trace?.meta?.shap_base_value ?? null}
+                                compact
+                              />
+                            </div>
+                          )}
                         </div>
 
                         {/* Stage 5: AI Catalyst Reasoning */}
