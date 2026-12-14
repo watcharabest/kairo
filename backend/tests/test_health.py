@@ -11,5 +11,5 @@ def test_health_endpoint() -> None:
     payload = response.json()
     assert payload["status"] == "ok"
     assert payload["service"] == "kairo-api"
-    assert payload["version"] == "0.4.0"
+    assert payload["version"] == "0.4.1"
     assert isinstance(payload["supabase_configured"], bool)

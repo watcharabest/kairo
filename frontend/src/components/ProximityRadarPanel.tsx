@@ -234,7 +234,7 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
               RADAR STANDBY - 0 QUALIFYING SETUPS NEAR ENTRY ZONE
             </p>
             <p className="mt-1 font-mono text-[11px] text-[#71717A]">
-              5-slot telemetry feed armed for Kairo v0.4.0 Engine (EMA20/50 Pullback
+              5-slot telemetry feed armed for Kairo v0.4.1 Engine (EMA20/50 Pullback
               + Volatility Squeeze).
             </p>
           </div>

@@ -1,5 +1,6 @@
 import type { BinanceTickerItem } from "@/hooks/useBinanceTicker";
 import type {
+  EdgeMetricsResponse,
   LivePickStatus,
   LiveTelemetryResponse,
   MacroRegime,
@@ -127,6 +128,7 @@ export function formatPickBriefForKen(
     "เคน ช่วยพิจารณาแผนนี้หน่อย (Kairo Live Brief)",
     "--------------------------------------------------",
     `Ticker: ${pick.symbol} | Market: ${pick.market} | Strategy: ${strategyTag} (${pick.strategy_name})`,
+    "Execution Mode: PAPER (Cost-Adjusted)",
     `Pick Status: ${pick.status.toUpperCase()}`,
     `Current Live Price: ${fmtPrice(livePrice)}`,
     `Live Status: ${formatLiveStatusLine(pick.live_status, pick.distance_to_entry_pct)}`,
@@ -290,7 +292,8 @@ export function formatPickBriefForKen(
 
 export function formatMonitorBriefForKen(
   telemetry: LiveTelemetryResponse | null | undefined,
-  cryptoTickers?: BinanceTickerItem[]
+  cryptoTickers?: BinanceTickerItem[],
+  edgeMetrics?: EdgeMetricsResponse | null
 ): string {
   const now = new Date();
   const bkkTime = new Intl.DateTimeFormat("en-GB", {
@@ -312,6 +315,7 @@ export function formatMonitorBriefForKen(
     "เคน ช่วยเช็กภาพรวมพอร์ตและระบบตอนนี้หน่อย (Kairo War Room Brief)",
     "--------------------------------------------------",
     `Timestamp: ${bkkTime} BKK (UTC ${now.toISOString().slice(11, 16)})`,
+    "Execution Mode: PAPER (Cost-Adjusted)",
     "",
     "[Macro Regime]",
     `- US (${usRegime?.benchmark ?? "SPY"}): ${usRegime?.regime ?? "UNKNOWN"}${
@@ -349,6 +353,19 @@ export function formatMonitorBriefForKen(
     );
   } else {
     lines.push("- Ledger telemetry not loaded yet.");
+  }
+
+  if (edgeMetrics) {
+    lines.push(
+      "",
+      "[Strategy Edge Summary]",
+      `- Profit Factor: ${edgeMetrics.profit_factor.toFixed(2)} | Expectancy: ${fmtSignedUsd(edgeMetrics.expectancy_usd)} | Total Fees: ${fmtUsd(edgeMetrics.total_fees_usd)} | Max DD: ${(edgeMetrics.max_drawdown_pct * 100).toFixed(2)}%`
+    );
+    for (const strat of edgeMetrics.strategies ?? []) {
+      lines.push(
+        `- ${strat.strategy_name}: ${strat.total_trades} trades | WR ${(strat.win_rate * 100).toFixed(1)}% | PF ${strat.profit_factor.toFixed(2)} | Exp ${fmtSignedUsd(strat.expectancy_usd)}`
+      );
+    }
   }
 
   if (agents.length > 0) {

@@ -87,7 +87,8 @@ export async function GET() {
       } else if (
         evType === "CLOSE_TP" ||
         evType === "CLOSE_SL" ||
-        evType === "CLOSE_MANUAL"
+        evType === "CLOSE_MANUAL" ||
+        evType === "CLOSE_TIME_STOP"
       ) {
         openTradeIds.delete(tradeId);
       }

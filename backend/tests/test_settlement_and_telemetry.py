@@ -147,10 +147,10 @@ def test_evaluate_position_settlement_tp_sl_same_bar_conservative_and_open() -> 
     assert dec_tp.should_settle is True
     assert dec_tp.event_type == "CLOSE_TP"
     assert dec_tp.exit_reason == "TP_HIT"
-    assert dec_tp.exit_price == 112.5
-    assert dec_tp.realized_pnl == 125.0
-    assert dec_tp.realized_pnl_pct == 12.5
-    assert dec_tp.realized_r == 2.5
+    assert dec_tp.exit_price == pytest.approx(112.44375, rel=1e-5)
+    assert dec_tp.realized_pnl == pytest.approx(124.4375, rel=1e-4)
+    assert dec_tp.realized_pnl_pct == pytest.approx(12.4438, rel=1e-4)
+    assert dec_tp.realized_r == pytest.approx(2.4888, rel=1e-4)
 
     # Case B: SL hit cleanly
     dec_sl = evaluate_position_settlement(
@@ -171,10 +171,10 @@ def test_evaluate_position_settlement_tp_sl_same_bar_conservative_and_open() -> 
     assert dec_sl.should_settle is True
     assert dec_sl.event_type == "CLOSE_SL"
     assert dec_sl.exit_reason == "SL_HIT"
-    assert dec_sl.exit_price == 95.0
-    assert dec_sl.realized_pnl == -50.0
-    assert dec_sl.realized_pnl_pct == -5.0
-    assert dec_sl.realized_r == -1.0
+    assert dec_sl.exit_price == pytest.approx(94.9525, rel=1e-5)
+    assert dec_sl.realized_pnl == pytest.approx(-50.475, rel=1e-4)
+    assert dec_sl.realized_pnl_pct == pytest.approx(-5.0475, rel=1e-4)
+    assert dec_sl.realized_r == pytest.approx(-1.0095, rel=1e-4)
 
     # Case C: Conservative same-bar tie-breaker -> BOTH SL and TP touched => SL_HIT first
     dec_tie = evaluate_position_settlement(
@@ -195,8 +195,8 @@ def test_evaluate_position_settlement_tp_sl_same_bar_conservative_and_open() -> 
     assert dec_tie.should_settle is True
     assert dec_tie.event_type == "CLOSE_SL"
     assert dec_tie.exit_reason == "SL_HIT"
-    assert dec_tie.exit_price == 95.0
-    assert dec_tie.realized_r == -1.0
+    assert dec_tie.exit_price == pytest.approx(94.9525, rel=1e-5)
+    assert dec_tie.realized_r == pytest.approx(-1.0095, rel=1e-4)
 
     # Case D: Remains OPEN when price stays strictly inside (SL, TP)
     dec_open = evaluate_position_settlement(
@@ -216,6 +216,7 @@ def test_evaluate_position_settlement_tp_sl_same_bar_conservative_and_open() -> 
         opened_at="2026-03-01T00:00:00+00:00",
     )
     assert dec_open.should_settle is False
+    assert dec_open.breakeven_triggered is True
 
 
 def test_settle_open_paper_trades_idempotency_and_pick_resolution() -> None:
@@ -301,13 +302,13 @@ def test_settle_open_paper_trades_idempotency_and_pick_resolution() -> None:
 
     nvda_rec = next(r for r in first.settled_trades if r.symbol == "NVDA")
     assert nvda_rec.exit_reason == "TP_HIT"
-    assert nvda_rec.realized_r == 2.0
-    assert nvda_rec.realized_pnl == 200.0
+    assert nvda_rec.realized_r == pytest.approx(1.9925, rel=1e-4)
+    assert nvda_rec.realized_pnl == pytest.approx(199.25, rel=1e-4)
 
     aapl_rec = next(r for r in first.settled_trades if r.symbol == "AAPL")
     assert aapl_rec.exit_reason == "SL_HIT"
-    assert aapl_rec.realized_r == -1.0
-    assert aapl_rec.realized_pnl == -50.0
+    assert aapl_rec.realized_r == pytest.approx(-1.0095, rel=1e-4)
+    assert aapl_rec.realized_pnl == pytest.approx(-50.475, rel=1e-4)
 
     # Strict idempotency: running a second time must settle 0 trades
     second = settle_open_paper_trades(

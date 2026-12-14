@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentInspectorDrawer } from "@/components/AgentInspectorDrawer";
 import { CommandBar } from "@/components/CommandBar";
+import { EdgeAnalyticsPanel } from "@/components/EdgeAnalyticsPanel";
 import { LiveMarketTape } from "@/components/LiveMarketTape";
 import { PixelWarRoom } from "@/components/PixelWarRoom";
 import { ProximityRadarPanel } from "@/components/ProximityRadarPanel";
@@ -14,6 +15,7 @@ import { ReplayControlStrip } from "@/components/ReplayControlStrip";
 import { useBinanceTicker } from "@/hooks/useBinanceTicker";
 import { useLiveTelemetry } from "@/hooks/useLiveTelemetry";
 import { usePatrolReplay } from "@/hooks/usePatrolReplay";
+import { computeEdgeMetricsFromLedger } from "@/lib/edgeAnalytics";
 import { copyTextToClipboard, formatMonitorBriefForKen } from "@/lib/kenBrief";
 import {
   applyLivePricesToRadarItems,
@@ -27,7 +29,9 @@ import type {
   AgentLiveStatus,
   BotLog,
   BotRun,
+  EdgeMetricsResponse,
   Market,
+  PaperLedgerEvent,
   ProximityRadarRow,
   ScanResponse,
   TradePick,
@@ -71,6 +75,8 @@ export default function MonitorPage() {
   const [latestRun, setLatestRun] = useState<BotRun | null>(null);
   const [activePicksCount, setActivePicksCount] = useState<number>(0);
   const [activePicks, setActivePicks] = useState<Partial<TradePick>[]>([]);
+  const [ledgerEvents, setLedgerEvents] = useState<PaperLedgerEvent[]>([]);
+  const [startingEquity, setStartingEquity] = useState<number>(10000);
   const [rtStatus, setRtStatus] = useState<RealtimeStatus>("connecting");
   const [scanningKey, setScanningKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,8 +91,13 @@ export default function MonitorPage() {
     };
   }, []);
 
+  const edgeMetrics: EdgeMetricsResponse = useMemo(
+    () => computeEdgeMetricsFromLedger(ledgerEvents, startingEquity, "PAPER"),
+    [ledgerEvents, startingEquity]
+  );
+
   const handleCopyMonitorBrief = useCallback(async () => {
-    const brief = formatMonitorBriefForKen(telemetry, cryptoTickers);
+    const brief = formatMonitorBriefForKen(telemetry, cryptoTickers, edgeMetrics);
     const ok = await copyTextToClipboard(brief);
     if (!ok) {
       setError("Clipboard access denied by browser.");
@@ -99,7 +110,7 @@ export default function MonitorPage() {
     briefCopyTimerRef.current = setTimeout(() => {
       setBriefCopied(false);
     }, 2000);
-  }, [telemetry, cryptoTickers]);
+  }, [telemetry, cryptoTickers, edgeMetrics]);
 
   const loadInitialState = useCallback(async () => {
     const supabase = getSupabaseClient();
@@ -108,33 +119,39 @@ export default function MonitorPage() {
       return;
     }
 
-    const [runsRes, logsRes, picksRes, radarRes] = await Promise.all([
-      supabase
-        .from("kairo_bot_runs")
-        .select("*")
-        .order("started_at", { ascending: false })
-        .limit(1),
-      supabase
-        .from("kairo_bot_logs")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(60),
-      supabase
-        .from("kairo_trade_picks")
-        .select(
-          "id, symbol, market, strategy, strategy_name, entry_low, entry_high, stop_loss, target_price, current_price, last_watched_price, live_price_at_check, status, created_at, last_watched_at",
-          { count: "exact" }
-        )
-        .in("status", ["pending", "approved"])
-        .order("created_at", { ascending: false })
-        .limit(20),
-      supabase
-        .from("kairo_proximity_radar")
-        .select("*")
-        .order("regime_aligned", { ascending: false })
-        .order("proximity_score", { ascending: false })
-        .limit(5),
-    ]);
+    const [runsRes, logsRes, picksRes, radarRes, ledgerRes, riskRes] =
+      await Promise.all([
+        supabase
+          .from("kairo_bot_runs")
+          .select("*")
+          .order("started_at", { ascending: false })
+          .limit(1),
+        supabase
+          .from("kairo_bot_logs")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(60),
+        supabase
+          .from("kairo_trade_picks")
+          .select(
+            "id, symbol, market, strategy, strategy_name, entry_low, entry_high, stop_loss, target_price, current_price, last_watched_price, live_price_at_check, status, created_at, last_watched_at",
+            { count: "exact" }
+          )
+          .in("status", ["pending", "approved"])
+          .order("created_at", { ascending: false })
+          .limit(20),
+        supabase
+          .from("kairo_proximity_radar")
+          .select("*")
+          .order("regime_aligned", { ascending: false })
+          .order("proximity_score", { ascending: false })
+          .limit(5),
+        supabase
+          .from("kairo_paper_ledger")
+          .select("*")
+          .order("created_at", { ascending: true }),
+        supabase.from("kairo_risk_state").select("starting_equity").limit(1),
+      ]);
 
     if (runsRes.data && runsRes.data.length > 0) {
       setLatestRun(runsRes.data[0] as BotRun);
@@ -152,6 +169,15 @@ export default function MonitorPage() {
       setDbRadarItems(
         (radarRes.data as ProximityRadarRow[]).map(mapRadarRowToItem)
       );
+    }
+    if (ledgerRes.data) {
+      setLedgerEvents(ledgerRes.data as PaperLedgerEvent[]);
+    }
+    if (riskRes.data && riskRes.data.length > 0) {
+      const eq = Number(
+        (riskRes.data[0] as { starting_equity?: number }).starting_equity ?? 10000
+      );
+      if (Number.isFinite(eq) && eq > 0) setStartingEquity(eq);
     }
   }, []);
 
@@ -187,6 +213,13 @@ export default function MonitorPage() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "kairo_proximity_radar" },
+        () => {
+          void loadInitialState();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_paper_ledger" },
         () => {
           void loadInitialState();
         }
@@ -412,6 +445,9 @@ export default function MonitorPage() {
 
       {/* 4.5. Proximity Radar (Top 5 Closest Setups / Phase 9B Standby Slot) */}
       <ProximityRadarPanel items={radarItems} />
+
+      {/* 4.6. Strategy Edge & Cost-Adjusted Analytics (v0.4.1) */}
+      <EdgeAnalyticsPanel metrics={edgeMetrics} />
 
       {/* 5. Collapsible Raw System Stream (Collapsed by Default) */}
       <RawTerminalAccordion

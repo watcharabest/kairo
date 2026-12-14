@@ -132,6 +132,8 @@ const STAGE_TO_AGENT: Record<string, AgentId> = {
   pick_created: "catalyst",
   line_notify: "catalyst",
   auto_settlement: "catalyst",
+  breakeven_armed: "catalyst",
+  paper_order_opened: "catalyst",
   scan_complete: "catalyst",
 };
 
@@ -425,7 +427,8 @@ async function hydrateFromSupabase(): Promise<LiveTelemetryResponse | null> {
       } else if (
         evType === "CLOSE_TP" ||
         evType === "CLOSE_SL" ||
-        evType === "CLOSE_MANUAL"
+        evType === "CLOSE_MANUAL" ||
+        evType === "CLOSE_TIME_STOP"
       ) {
         if (tradeId) openTradeIds.delete(tradeId);
         const pnl = Number(ev.realized_pnl ?? 0) || 0;

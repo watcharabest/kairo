@@ -11,6 +11,7 @@ from app.core.config import Settings, get_settings
 from app.core.supabase import get_supabase_admin
 from app.engine.catalyst import evaluate_earnings_blackout
 from app.engine.catalyst_agent import CatalystAgent
+from app.engine.execution_adapter import get_execution_adapter
 from app.engine.gap_guardrail import evaluate_gap_guardrail
 from app.engine.meta_labeling import (
     MetaLabelingModel,
@@ -18,6 +19,7 @@ from app.engine.meta_labeling import (
     score_candidate_with_meta_model,
 )
 from app.engine.news_fetcher import fetch_news_headlines
+from app.engine.position_sizer import calculate_position_size
 from app.engine.proximity_radar import compute_proximity_candidates
 from app.engine.regime_gate import evaluate_macro_regime
 from app.engine.risk_gate import validate_trade_plan
@@ -475,7 +477,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     radar_count = len(persisted_radar)
 
                     settlement_summary = settle_open_paper_trades(
-                        db, market=body.market
+                        db, market=body.market, run_id=run_id
                     )
                     if settlement_summary.checked_open_trades > 0:
                         _write_telemetry_log(
@@ -614,6 +616,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     db,
                     market=body.market,
                     candles_by_symbol=universe,
+                    run_id=run_id,
                 )
                 if settlement_summary.checked_open_trades > 0:
                     _write_telemetry_log(
@@ -1068,6 +1071,14 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "shap_base_value": meta_pred.shap_base_value,
                 },
                 "catalyst": catalyst_context,
+                "position_sizing": calculate_position_size(
+                    equity=float(risk_state.get("starting_equity") or 10000.0),
+                    entry_price=float(plan["entry_high"]),
+                    stop_loss=float(plan["stop_loss"]),
+                    risk_pct=settings.default_risk_pct,
+                    max_position_pct=settings.max_position_pct,
+                    asset_class=body.market,
+                ),
             }
 
             pick_row: dict[str, Any] = {
@@ -1227,6 +1238,103 @@ def _fmt_alert_price(val: Any) -> str:
     return f"{num:.{decimals}f}"
 
 
+def open_paper_position_for_pick(
+    db: Any,
+    pick: dict[str, Any],
+    entry_price: float,
+    settings: Settings,
+    *,
+    run_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Open a cost-adjusted, risk-sized paper position via PaperExecutionAdapter."""
+    if db is None or entry_price <= 0.0:
+        return None
+    risk_state = fetch_risk_state(db)
+    if risk_state.get("kill_switch_active"):
+        return None
+
+    pick_id = str(pick.get("id") or "").strip() or None
+    symbol = str(pick.get("symbol") or "").upper().strip()
+    market = str(pick.get("market") or "US").upper().strip() or "US"
+    stop_loss = float(pick.get("stop_loss") or 0.0)
+    target_price = float(pick.get("target_price") or 0.0)
+    if not symbol or stop_loss <= 0.0 or target_price <= 0.0:
+        return None
+
+    if pick_id:
+        try:
+            existing = (
+                db.table("kairo_paper_ledger")
+                .select("trade_id")
+                .eq("pick_id", pick_id)
+                .eq("event_type", "OPEN")
+                .limit(1)
+                .execute()
+            )
+            if existing.data:
+                return None
+        except Exception:
+            pass
+
+    adapter = get_execution_adapter(
+        db,
+        execution_mode=settings.resolved_execution_mode,
+        asset_class=market,
+        live_broker_enabled=settings.live_broker_enabled,
+    )
+    equity = adapter.get_account_equity()
+    sizing = calculate_position_size(
+        equity=equity,
+        entry_price=entry_price,
+        stop_loss=stop_loss,
+        risk_pct=settings.default_risk_pct,
+        max_position_pct=settings.max_position_pct,
+        asset_class=market,
+    )
+    qty = float(sizing.get("quantity") or 0.0)
+    if qty <= 0.0:
+        return None
+
+    strategy_name = str(pick.get("strategy") or pick.get("strategy_name") or "EMA_PULLBACK")
+    ml_prob = pick.get("meta_prob")
+    order = adapter.place_order(
+        symbol=symbol,
+        side="BUY",
+        quantity=qty,
+        order_type="MARKET",
+        stop_loss=stop_loss,
+        take_profit=target_price,
+        asset_class=market,
+        price=entry_price,
+        pick_id=pick_id,
+        strategy_name=strategy_name,
+        ml_prob=ml_prob,
+    )
+    if run_id and order.get("status") == "filled":
+        _write_telemetry_log(
+            db,
+            run_id,
+            stage="paper_order_opened",
+            agent_id="catalyst",
+            state="ALERT",
+            market="CRYPTO" if market == "CRYPTO" else "US",
+            ticker=symbol,
+            formula="risk_pct == 0.01 AND notional <= 0.20 * equity",
+            summary=(
+                f"{symbol}: PAPER BUY {qty} @ {order['fill_price']} "
+                f"(fee=${order['entry_fee_usd']:.4f}, slip=${order['slippage_usd']:.4f})."
+            ),
+            metrics={
+                "quantity": qty,
+                "fill_price": order["fill_price"],
+                "entry_fee_usd": order["entry_fee_usd"],
+                "slippage_usd": order["slippage_usd"],
+            },
+            level="INFO",
+        )
+    return order
+
+
 @router.post("/watch-approved", dependencies=[Depends(verify_cron_secret)])
 def watch_approved_picks(
     settings: Settings = Depends(get_settings),
@@ -1309,6 +1417,7 @@ def watch_approved_picks(
 
         action = "watching"
         delivery: dict[str, Any] | None = None
+        paper_order: dict[str, Any] | None = None
 
         if live_eval.live_status == "INVALIDATED":
             action = "invalidated"
@@ -1367,6 +1476,13 @@ def watch_approved_picks(
             entry_triggered += 1
             if str(delivery.get("status") or "") in ("sent", "dry_run"):
                 alerts_sent += 1
+            if live_eval.current_price is not None:
+                paper_order = open_paper_position_for_pick(
+                    db,
+                    pick,
+                    float(live_eval.current_price),
+                    settings,
+                )
 
         else:
             if live_eval.live_status == "IN_ZONE" and pick.get("entry_alert_sent_at"):
@@ -1389,6 +1505,7 @@ def watch_approved_picks(
                 "distance_to_entry_pct": live_eval.distance_to_entry_pct,
                 "action": action,
                 "line_delivery": delivery,
+                "paper_order": paper_order,
             }
         )
 
@@ -1400,6 +1517,7 @@ def watch_approved_picks(
     }
     settlement_summary = settle_open_paper_trades(
         db,
+        candles_by_symbol={sym: [] for sym in live_prices_by_symbol},
         live_prices_by_symbol=live_prices_by_symbol,
     )
 

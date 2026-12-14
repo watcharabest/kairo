@@ -63,6 +63,16 @@ class Settings(BaseSettings):
     kairo_model_cache_ttl_hours: float = 168.0
     kairo_model_cache_bucket: str = "kairo-models"
 
+    # Phase 9C (v0.4.1): Execution Mode & Position Sizing
+    execution_mode: str = "PAPER"
+    live_broker_enabled: bool = False
+    default_risk_pct: float = 0.01
+    max_position_pct: float = 0.20
+
+    @property
+    def resolved_execution_mode(self) -> str:
+        return (self.execution_mode or "PAPER").upper().strip() or "PAPER"
+
     @property
     def FINNHUB_API_KEY(self) -> str:
         return self.finnhub_api_key.strip()

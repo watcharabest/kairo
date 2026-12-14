@@ -239,7 +239,8 @@ export type PaperLedgerEventType =
   | "OPEN"
   | "CLOSE_TP"
   | "CLOSE_SL"
-  | "CLOSE_MANUAL";
+  | "CLOSE_MANUAL"
+  | "CLOSE_TIME_STOP";
 
 export interface PaperLedgerEvent {
   id: string;
@@ -252,8 +253,47 @@ export interface PaperLedgerEvent {
   quantity: number;
   price: number;
   realized_pnl: number | null;
+  realized_r?: number | null;
+  exit_reason?: string | null;
+  entry_fee_usd?: number | null;
+  exit_fee_usd?: number | null;
+  slippage_usd?: number | null;
+  initial_stop_loss?: number | null;
+  breakeven_armed?: boolean | null;
+  strategy_name?: string | null;
+  ml_prob?: number | null;
   note: string | null;
   created_at: string;
+}
+
+export interface StrategyEdgeMetrics {
+  strategy_name: string;
+  total_trades: number;
+  winning_trades: number;
+  losing_trades: number;
+  win_rate: number;
+  profit_factor: number;
+  expectancy_usd: number;
+  total_pnl_usd: number;
+  total_fees_usd: number;
+  total_slippage_usd: number;
+  avg_r_multiple: number;
+}
+
+export interface EdgeMetricsResponse {
+  status: "ok";
+  generated_at: string;
+  execution_mode: string;
+  total_closed_trades: number;
+  win_rate: number;
+  profit_factor: number;
+  expectancy_usd: number;
+  total_pnl_usd: number;
+  total_fees_usd: number;
+  total_slippage_usd: number;
+  avg_r_multiple: number;
+  max_drawdown_pct: number;
+  strategies: StrategyEdgeMetrics[];
 }
 
 export interface RiskState {

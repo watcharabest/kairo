@@ -7,8 +7,13 @@ from typing import Any, Literal
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
+from app.core.config import get_settings
 from app.core.supabase import get_supabase_admin
-from app.engine.risk_ledger import compute_portfolio_metrics
+from app.engine.risk_ledger import (
+    EdgeMetricsSummary,
+    compute_portfolio_metrics,
+    compute_strategy_edge_metrics,
+)
 from app.engine.telemetry import (
     AgentLiveStatus,
     AgentTelemetryEvent,
@@ -304,4 +309,43 @@ def get_telemetry_replay(
         started_at=fallback_events[0].timestamp,
         total_events=len(fallback_events),
         events=fallback_events,
+    )
+
+
+class EdgeMetricsResponse(EdgeMetricsSummary):
+    status: Literal["ok"] = "ok"
+    generated_at: str
+
+
+@router.get("/edge-metrics", response_model=EdgeMetricsResponse)
+def get_edge_metrics() -> EdgeMetricsResponse:
+    """Return cost-adjusted per-strategy edge analytics from closed paper trades."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    db = get_supabase_admin()
+    settings = get_settings()
+    risk_state = fetch_risk_state(db)
+    starting_equity = float(risk_state.get("starting_equity") or 10000.0)
+
+    ledger_events: list[dict[str, Any]] = []
+    if db is not None:
+        try:
+            resp = (
+                db.table("kairo_paper_ledger")
+                .select("*")
+                .order("created_at", desc=False)
+                .execute()
+            )
+            ledger_events = [dict(r) for r in (resp.data or [])]
+        except Exception as exc:
+            logger.warning("Edge metrics failed to read kairo_paper_ledger: %s", exc)
+
+    summary = compute_strategy_edge_metrics(
+        ledger_events,
+        starting_equity=starting_equity,
+        execution_mode=settings.resolved_execution_mode,
+    )
+    return EdgeMetricsResponse(
+        status="ok",
+        generated_at=now_iso,
+        **summary.model_dump(),
     )

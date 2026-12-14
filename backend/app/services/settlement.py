@@ -7,12 +7,17 @@ from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, Field
 
+from app.engine.position_sizer import (
+    apply_execution_costs,
+    get_round_trip_fee_buffer,
+)
 from app.engine.risk_ledger import (
     CLOSE_EVENT_TYPES,
     compute_portfolio_metrics,
     evaluate_kill_switch,
     extract_open_trades,
 )
+from app.engine.telemetry import build_telemetry_event
 from app.services.market_data import (
     fetch_crypto_candles,
     fetch_latest_price,
@@ -23,15 +28,19 @@ logger = logging.getLogger(__name__)
 
 
 class SettlementDecision(BaseModel):
-    """Deterministic SL/TP settlement evaluation for a single open paper trade."""
+    """Deterministic SL/TP/Time-Stop/Breakeven evaluation for a single open paper trade."""
 
     should_settle: bool
-    event_type: Literal["CLOSE_TP", "CLOSE_SL"] | None = None
-    exit_reason: Literal["TP_HIT", "SL_HIT"] | None = None
+    event_type: Literal["CLOSE_TP", "CLOSE_SL", "CLOSE_TIME_STOP"] | None = None
+    exit_reason: Literal["TP_HIT", "SL_HIT", "TIME_STOP"] | None = None
     exit_price: float | None = None
     realized_pnl: float | None = None
     realized_pnl_pct: float | None = None
     realized_r: float | None = None
+    exit_fee_usd: float = 0.0
+    slippage_usd: float = 0.0
+    breakeven_triggered: bool = False
+    new_stop_loss: float | None = None
     trigger_timestamp: str | None = None
     reason: str = ""
 
@@ -42,8 +51,8 @@ class SettledTradeRecord(BaseModel):
     trade_id: str
     symbol: str
     asset_class: str
-    event_type: Literal["CLOSE_TP", "CLOSE_SL"]
-    exit_reason: Literal["TP_HIT", "SL_HIT"]
+    event_type: Literal["CLOSE_TP", "CLOSE_SL", "CLOSE_TIME_STOP"]
+    exit_reason: Literal["TP_HIT", "SL_HIT", "TIME_STOP"]
     entry_price: float
     exit_price: float
     stop_loss: float
@@ -52,6 +61,10 @@ class SettledTradeRecord(BaseModel):
     realized_pnl: float
     realized_pnl_pct: float
     realized_r: float
+    entry_fee_usd: float = 0.0
+    exit_fee_usd: float = 0.0
+    slippage_usd: float = 0.0
+    breakeven_armed: bool = False
     closed_at: str
 
 
@@ -62,6 +75,9 @@ class SettlementSummary(BaseModel):
     settled_count: int = Field(default=0, ge=0)
     tp_hits: int = Field(default=0, ge=0)
     sl_hits: int = Field(default=0, ge=0)
+    time_stops: int = Field(default=0, ge=0)
+    breakeven_armed_count: int = Field(default=0, ge=0)
+    breakeven_events: list[dict[str, Any]] = Field(default_factory=list)
     skipped_count: int = Field(default=0, ge=0)
     kill_switch_triggered: bool = False
     checked_at: str = Field(
@@ -101,27 +117,59 @@ def _build_settled_decision(
     stop_loss: float,
     target_price: float,
     quantity: float,
-    exit_reason: Literal["TP_HIT", "SL_HIT"],
+    exit_reason: Literal["TP_HIT", "SL_HIT", "TIME_STOP"],
     trigger_timestamp: str | None,
     reason: str,
+    raw_exit_price: float | None = None,
+    initial_stop_loss: float | None = None,
+    asset_class: str = "US",
+    entry_fee_usd: float = 0.0,
+    apply_costs: bool = True,
+    breakeven_triggered: bool = False,
+    new_stop_loss: float | None = None,
 ) -> SettlementDecision:
     if exit_reason == "SL_HIT":
-        event_type: Literal["CLOSE_TP", "CLOSE_SL"] = "CLOSE_SL"
-        exit_price = stop_loss
+        event_type: Literal["CLOSE_TP", "CLOSE_SL", "CLOSE_TIME_STOP"] = "CLOSE_SL"
+        base_exit_price = raw_exit_price if raw_exit_price is not None else stop_loss
+    elif exit_reason == "TIME_STOP":
+        event_type = "CLOSE_TIME_STOP"
+        base_exit_price = raw_exit_price if raw_exit_price is not None else entry_price
     else:
         event_type = "CLOSE_TP"
-        exit_price = target_price
+        base_exit_price = raw_exit_price if raw_exit_price is not None else target_price
 
-    realized_pnl = round((exit_price - entry_price) * quantity, 4)
+    if apply_costs:
+        costs = apply_execution_costs(
+            price=base_exit_price,
+            side="SELL",
+            asset_class=asset_class,
+            quantity=quantity,
+        )
+        exit_price = float(costs["fill_price"])
+        exit_fee_usd = float(costs["fee_usd"])
+        exit_slippage_usd = float(costs["slippage_usd"])
+    else:
+        exit_price = float(base_exit_price)
+        exit_fee_usd = 0.0
+        exit_slippage_usd = 0.0
+
+    gross_pnl = (exit_price - entry_price) * quantity
+    realized_pnl = round(gross_pnl - float(entry_fee_usd) - exit_fee_usd, 4)
+    notional_entry = entry_price * quantity
     realized_pnl_pct = (
-        round(((exit_price - entry_price) / entry_price) * 100.0, 4)
-        if entry_price > 0.0
+        round((realized_pnl / notional_entry) * 100.0, 4)
+        if notional_entry > 0.0
         else 0.0
     )
-    risk_per_unit = entry_price - stop_loss
+    eff_initial_sl = (
+        float(initial_stop_loss)
+        if initial_stop_loss is not None and initial_stop_loss > 0.0
+        else stop_loss
+    )
+    initial_risk_usd = (entry_price - eff_initial_sl) * quantity
     realized_r = (
-        round((exit_price - entry_price) / risk_per_unit, 4)
-        if risk_per_unit > 0.0
+        round(realized_pnl / initial_risk_usd, 4)
+        if initial_risk_usd > 0.0
         else 0.0
     )
 
@@ -133,6 +181,10 @@ def _build_settled_decision(
         realized_pnl=realized_pnl,
         realized_pnl_pct=realized_pnl_pct,
         realized_r=realized_r,
+        exit_fee_usd=exit_fee_usd,
+        slippage_usd=exit_slippage_usd,
+        breakeven_triggered=breakeven_triggered,
+        new_stop_loss=new_stop_loss,
         trigger_timestamp=trigger_timestamp,
         reason=reason,
     )
@@ -147,20 +199,42 @@ def evaluate_position_settlement(
     candles: list[dict[str, Any]] | None = None,
     live_price: float | None = None,
     opened_at: str | None = None,
+    asset_class: str = "US",
+    initial_stop_loss: float | None = None,
+    entry_fee_usd: float = 0.0,
+    breakeven_armed: bool = False,
+    max_hold_hours: float | None = None,
+    now: datetime | None = None,
+    apply_costs: bool = True,
 ) -> SettlementDecision:
-    """Evaluate whether an OPEN LONG paper trade hit SL or TP.
+    """Evaluate whether an OPEN LONG paper trade hit SL, TP, 1R Breakeven, or Time-Stop.
 
     Conservative fill rule:
       - Walks candles chronologically on/after `opened_at`.
       - If BOTH `low <= stop_loss` and `high >= target_price` occur on the same
         candle, conservatively assumes `SL_HIT` first.
-      - If no candle touched SL/TP, checks `live_price` against `stop_loss` / `target_price`.
+      - Auto-Breakeven (1R): if unrealized profit >= 1.0 * initial_risk_distance
+        and `stop_loss < entry_price`, moves stop_loss to `entry_price * (1 + fee_buffer)`.
+      - Time-Stop: if held > `max_hold_hours` (72h Crypto, 168h US) and not in profit,
+        closes at current market price with `TIME_STOP`.
     """
     if entry_price <= 0.0 or stop_loss <= 0.0 or target_price <= 0.0 or quantity <= 0.0:
         return SettlementDecision(
             should_settle=False,
             reason="Invalid entry, stop_loss, target_price, or quantity.",
         )
+
+    eff_initial_sl = (
+        float(initial_stop_loss)
+        if initial_stop_loss is not None and initial_stop_loss > 0.0
+        else stop_loss
+    )
+    initial_risk_distance = max(0.0, entry_price - eff_initial_sl)
+    fee_buffer = get_round_trip_fee_buffer(asset_class)
+    active_sl = float(stop_loss)
+    be_armed = bool(breakeven_armed)
+    be_triggered_now = False
+    new_stop_loss: float | None = None
 
     opened_dt = _parse_iso_ts(opened_at)
     candidate_candles: list[dict[str, Any]] = []
@@ -175,77 +249,169 @@ def evaluate_position_settlement(
         else:
             candidate_candles = list(candles)
 
+    last_candle_close: float | None = None
     for bar in candidate_candles:
         low_val = _positive_float(bar.get("low"))
         high_val = _positive_float(bar.get("high"))
+        close_val = _positive_float(bar.get("close"))
+        if close_val is not None:
+            last_candle_close = close_val
         ts_val = str(bar.get("timestamp") or "") or None
         if low_val is None or high_val is None:
             continue
 
-        hit_sl = low_val <= stop_loss
+        hit_sl = low_val <= active_sl
         hit_tp = high_val >= target_price
 
         if hit_sl and hit_tp:
             return _build_settled_decision(
                 entry_price=entry_price,
-                stop_loss=stop_loss,
+                stop_loss=active_sl,
                 target_price=target_price,
                 quantity=quantity,
                 exit_reason="SL_HIT",
                 trigger_timestamp=ts_val,
                 reason=(
-                    f"Same-bar SL ({stop_loss}) and TP ({target_price}) touch "
+                    f"Same-bar SL ({active_sl}) and TP ({target_price}) touch "
                     f"(low={low_val}, high={high_val}); conservative SL_HIT applied."
                 ),
+                initial_stop_loss=eff_initial_sl,
+                asset_class=asset_class,
+                entry_fee_usd=entry_fee_usd,
+                apply_costs=apply_costs,
+                breakeven_triggered=be_triggered_now,
+                new_stop_loss=new_stop_loss,
             )
         if hit_sl:
             return _build_settled_decision(
                 entry_price=entry_price,
-                stop_loss=stop_loss,
+                stop_loss=active_sl,
                 target_price=target_price,
                 quantity=quantity,
                 exit_reason="SL_HIT",
                 trigger_timestamp=ts_val,
-                reason=f"Candle low {low_val} <= stop_loss {stop_loss}.",
+                reason=f"Candle low {low_val} <= stop_loss {active_sl}.",
+                initial_stop_loss=eff_initial_sl,
+                asset_class=asset_class,
+                entry_fee_usd=entry_fee_usd,
+                apply_costs=apply_costs,
+                breakeven_triggered=be_triggered_now,
+                new_stop_loss=new_stop_loss,
             )
         if hit_tp:
             return _build_settled_decision(
                 entry_price=entry_price,
-                stop_loss=stop_loss,
+                stop_loss=active_sl,
                 target_price=target_price,
                 quantity=quantity,
                 exit_reason="TP_HIT",
                 trigger_timestamp=ts_val,
                 reason=f"Candle high {high_val} >= target_price {target_price}.",
+                initial_stop_loss=eff_initial_sl,
+                asset_class=asset_class,
+                entry_fee_usd=entry_fee_usd,
+                apply_costs=apply_costs,
+                breakeven_triggered=be_triggered_now,
+                new_stop_loss=new_stop_loss,
             )
 
+        if (
+            not be_armed
+            and initial_risk_distance > 0.0
+            and active_sl < entry_price
+            and (high_val - entry_price) >= initial_risk_distance
+        ):
+            active_sl = round(entry_price * (1.0 + fee_buffer), 6)
+            be_armed = True
+            be_triggered_now = True
+            new_stop_loss = active_sl
+
     live_val = _positive_float(live_price)
+    ref_now = now or datetime.now(timezone.utc)
+    now_iso = ref_now.isoformat()
+
     if live_val is not None:
-        now_iso = datetime.now(timezone.utc).isoformat()
-        if live_val <= stop_loss:
+        if live_val <= active_sl:
             return _build_settled_decision(
                 entry_price=entry_price,
-                stop_loss=stop_loss,
+                stop_loss=active_sl,
                 target_price=target_price,
                 quantity=quantity,
                 exit_reason="SL_HIT",
                 trigger_timestamp=now_iso,
-                reason=f"Live price {live_val} <= stop_loss {stop_loss}.",
+                reason=f"Live price {live_val} <= stop_loss {active_sl}.",
+                initial_stop_loss=eff_initial_sl,
+                asset_class=asset_class,
+                entry_fee_usd=entry_fee_usd,
+                apply_costs=apply_costs,
+                breakeven_triggered=be_triggered_now,
+                new_stop_loss=new_stop_loss,
             )
         if live_val >= target_price:
             return _build_settled_decision(
                 entry_price=entry_price,
-                stop_loss=stop_loss,
+                stop_loss=active_sl,
                 target_price=target_price,
                 quantity=quantity,
                 exit_reason="TP_HIT",
                 trigger_timestamp=now_iso,
                 reason=f"Live price {live_val} >= target_price {target_price}.",
+                initial_stop_loss=eff_initial_sl,
+                asset_class=asset_class,
+                entry_fee_usd=entry_fee_usd,
+                apply_costs=apply_costs,
+                breakeven_triggered=be_triggered_now,
+                new_stop_loss=new_stop_loss,
+            )
+        if (
+            not be_armed
+            and initial_risk_distance > 0.0
+            and active_sl < entry_price
+            and (live_val - entry_price) >= initial_risk_distance
+        ):
+            active_sl = round(entry_price * (1.0 + fee_buffer), 6)
+            be_armed = True
+            be_triggered_now = True
+            new_stop_loss = active_sl
+
+    mark_price = live_val if live_val is not None else last_candle_close
+    resolved_max_hold = (
+        float(max_hold_hours)
+        if max_hold_hours is not None
+        else (72.0 if _normalize_market_from_asset_class(asset_class) == "CRYPTO" else 168.0)
+    )
+    if opened_dt is not None and mark_price is not None and resolved_max_hold > 0.0:
+        held_hours = (ref_now - opened_dt).total_seconds() / 3600.0
+        if held_hours > resolved_max_hold and mark_price <= entry_price:
+            return _build_settled_decision(
+                entry_price=entry_price,
+                stop_loss=active_sl,
+                target_price=target_price,
+                quantity=quantity,
+                exit_reason="TIME_STOP",
+                trigger_timestamp=now_iso,
+                reason=(
+                    f"Time-Stop triggered: held {held_hours:.1f}h > "
+                    f"{resolved_max_hold:.1f}h with mark {mark_price} <= entry {entry_price}."
+                ),
+                raw_exit_price=mark_price,
+                initial_stop_loss=eff_initial_sl,
+                asset_class=asset_class,
+                entry_fee_usd=entry_fee_usd,
+                apply_costs=apply_costs,
+                breakeven_triggered=be_triggered_now,
+                new_stop_loss=new_stop_loss,
             )
 
     return SettlementDecision(
         should_settle=False,
-        reason="Position remains OPEN within SL/TP bounds.",
+        breakeven_triggered=be_triggered_now,
+        new_stop_loss=new_stop_loss,
+        reason=(
+            f"Breakeven armed at {new_stop_loss}; position remains OPEN."
+            if be_triggered_now
+            else "Position remains OPEN within SL/TP bounds."
+        ),
     )
 
 
@@ -305,8 +471,80 @@ def _insert_close_row_backcompat(db: Any, full_row: dict[str, Any]) -> dict[str,
             "note",
         )
         fallback_row = {k: full_row[k] for k in base_keys if k in full_row}
+        if fallback_row.get("event_type") == "CLOSE_TIME_STOP":
+            fallback_row["event_type"] = "CLOSE_MANUAL"
         ins = db.table("kairo_paper_ledger").insert(fallback_row).execute()
         return dict(ins.data[0]) if ins.data else fallback_row
+
+
+def _emit_breakeven_telemetry(
+    db: Any,
+    *,
+    run_id: str | None,
+    symbol: str,
+    market: Literal["US", "CRYPTO"],
+    trade_id: str,
+    entry_price: float,
+    old_stop_loss: float,
+    new_stop_loss: float,
+) -> None:
+    if db is None:
+        return
+    resolved_run_id = run_id
+    if not resolved_run_id:
+        try:
+            r_resp = (
+                db.table("kairo_bot_runs")
+                .select("id")
+                .order("started_at", desc=True)
+                .limit(1)
+                .execute()
+            )
+            if r_resp.data:
+                resolved_run_id = str(r_resp.data[0]["id"])
+        except Exception:
+            resolved_run_id = None
+    if not resolved_run_id:
+        return
+
+    summary = (
+        f"{symbol}: BREAKEVEN_ARMED at 1R; moved SL from "
+        f"{old_stop_loss:.4f} to {new_stop_loss:.4f} (entry {entry_price:.4f})."
+    )
+    event = build_telemetry_event(
+        run_id=resolved_run_id,
+        agent_id="catalyst",
+        state="ALERT",
+        market=market,
+        ticker=symbol,
+        formula="unrealized_profit >= 1.0 * initial_risk_distance",
+        summary=summary,
+        metrics={
+            "trade_id": trade_id,
+            "entry_price": entry_price,
+            "old_stop_loss": old_stop_loss,
+            "new_stop_loss": new_stop_loss,
+        },
+    )
+    try:
+        db.table("kairo_bot_logs").insert(
+            {
+                "run_id": resolved_run_id,
+                "level": "INFO",
+                "stage": "breakeven_armed",
+                "message": summary,
+                "meta": {
+                    "event_type": "BREAKEVEN_ARMED",
+                    "trade_id": trade_id,
+                    "symbol": symbol,
+                    "old_stop_loss": old_stop_loss,
+                    "new_stop_loss": new_stop_loss,
+                    "telemetry": event.model_dump(),
+                },
+            }
+        ).execute()
+    except Exception as exc:
+        logger.warning("Failed to log BREAKEVEN_ARMED telemetry for %s: %s", symbol, exc)
 
 
 def settle_open_paper_trades(
@@ -317,6 +555,9 @@ def settle_open_paper_trades(
     live_prices_by_symbol: dict[str, float | None] | None = None,
     fetch_candles_fn: Callable[[str, Literal["US", "CRYPTO"]], list[dict[str, Any]]] | None = None,
     fetch_price_fn: Callable[[str, str], float | None] | None = None,
+    run_id: str | None = None,
+    now: datetime | None = None,
+    apply_costs: bool = True,
 ) -> SettlementSummary:
     """Inspect all OPEN paper trades in kairo_paper_ledger and settle SL/TP hits idempotently."""
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -358,8 +599,11 @@ def settle_open_paper_trades(
     price_loader = fetch_price_fn or fetch_latest_price
 
     settled_records: list[SettledTradeRecord] = []
+    be_events: list[dict[str, Any]] = []
     tp_hits = 0
     sl_hits = 0
+    time_stops = 0
+    breakeven_armed_count = 0
     skipped_count = 0
 
     for trade in open_trades:
@@ -411,6 +655,13 @@ def settle_open_paper_trades(
                 logger.warning("Settlement live price fetch failed for %s: %s", symbol, exc)
                 price_cache[symbol] = None
 
+        entry_fee_usd = float(trade.get("entry_fee_usd") or 0.0)
+        open_slippage_usd = float(trade.get("slippage_usd") or 0.0)
+        initial_stop_loss = _positive_float(trade.get("initial_stop_loss")) or stop_loss
+        be_armed = bool(trade.get("breakeven_armed", False))
+        strategy_name = str(trade.get("strategy_name") or "EMA_PULLBACK")
+        ml_prob = trade.get("ml_prob")
+
         decision = evaluate_position_settlement(
             entry_price=entry_price,
             stop_loss=stop_loss,
@@ -419,7 +670,54 @@ def settle_open_paper_trades(
             candles=candle_cache.get(symbol),
             live_price=price_cache.get(symbol),
             opened_at=str(trade.get("created_at") or "") or None,
+            asset_class=asset_class,
+            initial_stop_loss=initial_stop_loss,
+            entry_fee_usd=entry_fee_usd,
+            breakeven_armed=be_armed,
+            now=now,
+            apply_costs=apply_costs,
         )
+
+        if decision.breakeven_triggered and decision.new_stop_loss is not None:
+            breakeven_armed_count += 1
+            be_events.append(
+                {
+                    "trade_id": trade_id,
+                    "symbol": symbol,
+                    "old_stop_loss": stop_loss,
+                    "new_stop_loss": decision.new_stop_loss,
+                }
+            )
+            if not decision.should_settle:
+                try:
+                    db.table("kairo_paper_ledger").update(
+                        {
+                            "stop_loss": decision.new_stop_loss,
+                            "breakeven_armed": True,
+                            "initial_stop_loss": initial_stop_loss,
+                        }
+                    ).eq("trade_id", trade_id).eq("event_type", "OPEN").execute()
+                except Exception:
+                    try:
+                        db.table("kairo_paper_ledger").update(
+                            {"stop_loss": decision.new_stop_loss}
+                        ).eq("trade_id", trade_id).eq("event_type", "OPEN").execute()
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to persist breakeven stop update for %s: %s",
+                            trade_id,
+                            exc,
+                        )
+                _emit_breakeven_telemetry(
+                    db,
+                    run_id=run_id,
+                    symbol=symbol,
+                    market=trade_market,
+                    trade_id=trade_id,
+                    entry_price=entry_price,
+                    old_stop_loss=stop_loss,
+                    new_stop_loss=decision.new_stop_loss,
+                )
 
         if not decision.should_settle:
             continue
@@ -432,7 +730,14 @@ def settle_open_paper_trades(
             and decision.realized_pnl_pct is not None
             and decision.realized_r is not None
         )
-        closed_at = datetime.now(timezone.utc).isoformat()
+        effective_sl = (
+            decision.new_stop_loss
+            if decision.new_stop_loss is not None
+            else stop_loss
+        )
+        effective_be_armed = be_armed or decision.breakeven_triggered
+        total_slippage_usd = round(open_slippage_usd + decision.slippage_usd, 6)
+        closed_at = (now or datetime.now(timezone.utc)).isoformat()
         close_row: dict[str, Any] = {
             "trade_id": trade_id,
             "pick_id": trade.get("pick_id"),
@@ -442,12 +747,19 @@ def settle_open_paper_trades(
             "side": "LONG",
             "quantity": quantity,
             "price": decision.exit_price,
-            "stop_loss": stop_loss,
+            "stop_loss": effective_sl,
             "target_price": target_price,
             "realized_pnl": decision.realized_pnl,
             "exit_reason": decision.exit_reason,
             "realized_pnl_pct": decision.realized_pnl_pct,
             "realized_r": decision.realized_r,
+            "entry_fee_usd": entry_fee_usd,
+            "exit_fee_usd": decision.exit_fee_usd,
+            "slippage_usd": total_slippage_usd,
+            "initial_stop_loss": initial_stop_loss,
+            "breakeven_armed": effective_be_armed,
+            "strategy_name": strategy_name,
+            "ml_prob": ml_prob,
             "closed_at": closed_at,
             "note": (
                 f"Auto-settled ({decision.exit_reason}): "
@@ -459,6 +771,8 @@ def settle_open_paper_trades(
 
         if decision.exit_reason == "TP_HIT":
             tp_hits += 1
+        elif decision.exit_reason == "TIME_STOP":
+            time_stops += 1
         else:
             sl_hits += 1
 
@@ -471,12 +785,16 @@ def settle_open_paper_trades(
                 exit_reason=decision.exit_reason,
                 entry_price=entry_price,
                 exit_price=decision.exit_price,
-                stop_loss=stop_loss,
+                stop_loss=effective_sl,
                 target_price=target_price,
                 quantity=quantity,
                 realized_pnl=decision.realized_pnl,
                 realized_pnl_pct=decision.realized_pnl_pct,
                 realized_r=decision.realized_r,
+                entry_fee_usd=entry_fee_usd,
+                exit_fee_usd=decision.exit_fee_usd,
+                slippage_usd=total_slippage_usd,
+                breakeven_armed=effective_be_armed,
                 closed_at=closed_at,
             )
         )
@@ -523,6 +841,9 @@ def settle_open_paper_trades(
         settled_count=len(settled_records),
         tp_hits=tp_hits,
         sl_hits=sl_hits,
+        time_stops=time_stops,
+        breakeven_armed_count=breakeven_armed_count,
+        breakeven_events=be_events,
         skipped_count=skipped_count,
         kill_switch_triggered=kill_switch_triggered,
         checked_at=now_iso,

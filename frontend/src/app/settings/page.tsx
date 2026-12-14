@@ -52,6 +52,7 @@ function eventBadgeStyle(eventType: PaperLedgerEventType): string {
     case "CLOSE_SL":
       return "border-rose-500/30 bg-rose-950/30 text-[#F43F5E]";
     case "CLOSE_MANUAL":
+    case "CLOSE_TIME_STOP":
       return "border-amber-500/30 bg-amber-950/30 text-[#F59E0B]";
     default:
       return "border-[#27272A] bg-[#18181B] text-[#FAFAFA]";
@@ -663,7 +664,7 @@ export default function SettingsPage() {
               }`}
             >
               {health?.status === "ok"
-                ? `ONLINE (${health.version ?? "v0.4.0"})`
+                ? `ONLINE (${health.version ?? "v0.4.1"})`
                 : healthError
                   ? "OFFLINE"
                   : checking
@@ -704,7 +705,7 @@ export default function SettingsPage() {
 
         <div className="grid grid-cols-1 gap-3 py-4 text-xs sm:grid-cols-3">
           <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3.5">
-            <p className="text-[11px] text-[#71717A]">Rule Strategies (v0.4.0)</p>
+            <p className="text-[11px] text-[#71717A]">Rule Strategies (v0.4.1)</p>
             <p className="mt-1 font-mono font-semibold text-[#FAFAFA]">
               ema_pullback + volatility_squeeze
             </p>
