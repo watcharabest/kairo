@@ -52,15 +52,25 @@ interface PixelWarRoomProps {
   onEnterReplay: (market: Market) => void;
 }
 
-const LOGICAL_W = 480;
-const LOGICAL_H = 224;
+const LOGICAL_W = 960;
+const LOGICAL_H = 360;
+
+interface HitBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 interface StationDef {
   id: AgentId;
   stage: string;
   label: string;
+  shortName: string;
+  zone: "ops" | "governance";
   x: number;
   y: number;
+  hitBox: HitBox;
   accent: string;
   visor: string;
   body: string;
@@ -72,8 +82,11 @@ const STATIONS: StationDef[] = [
     id: "scout",
     stage: "01",
     label: "SCOUT",
-    x: 64,
-    y: 58,
+    shortName: "Scout",
+    zone: "ops",
+    x: 122,
+    y: 114,
+    hitBox: { x: 48, y: 68, w: 148, h: 92 },
     accent: "#06B6D4",
     visor: "#22D3EE",
     body: "#1E293B",
@@ -83,8 +96,11 @@ const STATIONS: StationDef[] = [
     id: "gatekeeper",
     stage: "02",
     label: "GATEKEEPER",
-    x: 180,
-    y: 58,
+    shortName: "Gatekeeper",
+    zone: "ops",
+    x: 330,
+    y: 114,
+    hitBox: { x: 256, y: 68, w: 148, h: 92 },
     accent: "#10B981",
     visor: "#34D399",
     body: "#1C2420",
@@ -94,8 +110,11 @@ const STATIONS: StationDef[] = [
     id: "strategist",
     stage: "03",
     label: "STRATEGIST",
-    x: 300,
-    y: 58,
+    shortName: "Strategist",
+    zone: "ops",
+    x: 538,
+    y: 114,
+    hitBox: { x: 464, y: 68, w: 148, h: 92 },
     accent: "#38BDF8",
     visor: "#7DD3FC",
     body: "#1E2430",
@@ -105,8 +124,11 @@ const STATIONS: StationDef[] = [
     id: "gap_sentinel",
     stage: "04",
     label: "GAP SENTINEL",
-    x: 416,
-    y: 58,
+    shortName: "Gap Sentinel",
+    zone: "ops",
+    x: 122,
+    y: 260,
+    hitBox: { x: 48, y: 214, w: 148, h: 92 },
     accent: "#F59E0B",
     visor: "#FBBF24",
     body: "#272017",
@@ -116,8 +138,11 @@ const STATIONS: StationDef[] = [
     id: "ml_oracle",
     stage: "05",
     label: "ML ORACLE",
-    x: 64,
-    y: 164,
+    shortName: "ML Oracle",
+    zone: "ops",
+    x: 330,
+    y: 260,
+    hitBox: { x: 256, y: 214, w: 148, h: 92 },
     accent: "#06B6D4",
     visor: "#67E8F9",
     body: "#17252A",
@@ -127,8 +152,11 @@ const STATIONS: StationDef[] = [
     id: "catalyst",
     stage: "06",
     label: "CATALYST",
-    x: 180,
-    y: 164,
+    shortName: "Catalyst",
+    zone: "ops",
+    x: 538,
+    y: 260,
+    hitBox: { x: 464, y: 214, w: 148, h: 92 },
     accent: "#10B981",
     visor: "#6EE7B7",
     body: "#182421",
@@ -138,8 +166,11 @@ const STATIONS: StationDef[] = [
     id: "investment_committee",
     stage: "07",
     label: "COMMITTEE",
-    x: 300,
-    y: 164,
+    shortName: "Committee",
+    zone: "governance",
+    x: 810,
+    y: 108,
+    hitBox: { x: 690, y: 44, w: 240, h: 128 },
     accent: "#A855F7",
     visor: "#C084FC",
     body: "#221A2E",
@@ -148,15 +179,22 @@ const STATIONS: StationDef[] = [
   {
     id: "risk_coach",
     stage: "08",
-    label: "RISK COACH",
-    x: 416,
-    y: 164,
-    accent: "#64748B",
-    visor: "#94A3B8",
+    label: "RISK & COACH",
+    shortName: "Risk & Coach",
+    zone: "governance",
+    x: 810,
+    y: 262,
+    hitBox: { x: 690, y: 196, w: 240, h: 132 },
+    accent: "#22D3EE",
+    visor: "#67E8F9",
     body: "#181C24",
-    trim: "#475569",
+    trim: "#0E7490",
   },
 ];
+
+const STATION_BY_ID = new Map<AgentId, StationDef>(
+  STATIONS.map((s) => [s.id, s])
+);
 
 const STATION_IDLE_PHASES = [0, 11, 23, 37, 49, 61, 73, 85] as const;
 
@@ -168,28 +206,26 @@ const BUBBLE_TONE_CLASSES: Record<BubbleTone, string> = {
   neutral: "border-zinc-700 text-[#FAFAFA]",
 };
 
-function getBubbleAnchorClass(agentId: AgentId): string {
-  switch (agentId) {
-    case "scout":
-      return "top-[3%] left-[4%]";
-    case "gatekeeper":
-      return "top-[3%] left-1/2 -translate-x-1/2";
-    case "strategist":
-      return "top-[3%] right-[4%]";
-    case "gap_sentinel":
-      return "top-[52%] left-[4%]";
-    case "ml_oracle":
-      return "top-[52%] left-1/2 -translate-x-1/2";
-    case "catalyst":
-      return "top-[52%] right-[4%]";
-    case "investment_committee":
-      return "top-[52%] right-[22%]";
-    case "risk_coach":
-      return "top-[52%] right-[4%]";
+function getBubbleAnchorStyle(agentId: AgentId): {
+  left: string;
+  top: string;
+  transform: string;
+} {
+  const st = STATION_BY_ID.get(agentId);
+  if (!st) {
+    return { left: "50%", top: "10%", transform: "translateX(-50%)" };
   }
+  const rawLeftPct = (st.x / LOGICAL_W) * 100;
+  const clampedLeftPct = Math.max(11, Math.min(89, rawLeftPct));
+  const topPct = Math.max(2, ((st.hitBox.y - 6) / LOGICAL_H) * 100);
+  return {
+    left: `${clampedLeftPct}%`,
+    top: `${topPct}%`,
+    transform: "translate(-50%, -100%)",
+  };
 }
 
-// 10x12 pixel character matrices (2 animation frames)
+// 10x10 pixel character matrices (2 animation frames)
 const SPRITE_FRAME_0 = [
   "...TTTT...",
   "..TTTTTT..",
@@ -248,6 +284,22 @@ function stateDotClass(state: AgentState): string {
   }
 }
 
+function stateBadgeClass(state: AgentState): string {
+  switch (state) {
+    case "ACTIVE":
+      return "border-cyan-500/35 bg-cyan-500/10 text-[#22D3EE]";
+    case "PASS":
+      return "border-emerald-500/35 bg-emerald-500/10 text-[#10B981]";
+    case "ALERT":
+      return "border-amber-500/35 bg-amber-500/10 text-[#F59E0B]";
+    case "REJECT":
+    case "ERROR":
+      return "border-rose-500/35 bg-rose-500/10 text-[#F43F5E]";
+    default:
+      return "border-[#27272A] bg-[#18181B] text-[#A1A1AA]";
+  }
+}
+
 function drawSprite(
   ctx: CanvasRenderingContext2D,
   matrix: string[],
@@ -299,94 +351,107 @@ function interpolatePolyline(
   return pts[pts.length - 1];
 }
 
-function drawWorkstationProp(
+function drawOpsWorkstation(
   ctx: CanvasRenderingContext2D,
   station: StationDef,
   tick: number,
   state: AgentState
 ) {
   const { x, y } = station;
-  const deskX = x - 34;
-  const deskY = y - 16;
+  const deskX = x - 56;
+  const deskY = y - 30;
+  const deskW = 112;
+  const deskH = 38;
 
-  // Base obsidian desk console
-  ctx.fillStyle = "#14151A";
-  ctx.fillRect(deskX, deskY, 68, 30);
-  ctx.strokeStyle = "#27272A";
+  // Architectural L-desk surface
+  ctx.fillStyle = "#131722";
+  ctx.fillRect(deskX, deskY, deskW, deskH);
+  ctx.fillRect(deskX, deskY + deskH, 16, 12);
+  ctx.strokeStyle = "#273043";
   ctx.lineWidth = 1;
-  ctx.strokeRect(deskX + 0.5, deskY + 0.5, 67, 29);
+  ctx.strokeRect(deskX + 0.5, deskY + 0.5, deskW - 1, deskH - 1);
 
-  // Inner desk bezel
-  ctx.fillStyle = "#0B0C10";
-  ctx.fillRect(deskX + 3, deskY + 3, 62, 16);
+  // Desk lamp glow on left wing
+  ctx.fillStyle = "#1E293B";
+  ctx.fillRect(deskX + 4, deskY + 4, 8, 4);
+  ctx.fillStyle = "rgba(34, 211, 238, 0.22)";
+  ctx.fillRect(deskX + 3, deskY + 8, 10, 6);
+
+  // Dual glowing monitor bay
+  const bayX = deskX + 16;
+  const bayY = deskY + 4;
+  const bayW = 90;
+  const bayH = 22;
+  ctx.fillStyle = "#080B12";
+  ctx.fillRect(bayX, bayY, bayW, bayH);
+  ctx.strokeStyle = "#1E293B";
+  ctx.strokeRect(bayX + 0.5, bayY + 0.5, bayW - 1, bayH - 1);
 
   const ledOn = Math.floor(tick / 18) % 2 === 0;
   const statusColor = stateHex(state);
 
   switch (station.id) {
     case "scout": {
-      // Radar circular scope + sweeping pixel beam
-      const cx = deskX + 15;
-      const cy = deskY + 11;
+      // Radar scope + sweeping beam
+      const cx = bayX + 16;
+      const cy = bayY + 11;
       ctx.strokeStyle = "#0891B2";
       ctx.beginPath();
-      ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 7, 0, Math.PI * 2);
       ctx.stroke();
       const angle = (tick * 0.07) % (Math.PI * 2);
       ctx.strokeStyle = "#22D3EE";
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.lineTo(
-        Math.round(cx + Math.cos(angle) * 5.5),
-        Math.round(cy + Math.sin(angle) * 5.5)
+        Math.round(cx + Math.cos(angle) * 6.5),
+        Math.round(cy + Math.sin(angle) * 6.5)
       );
       ctx.stroke();
       // Watchlist ticker bars
       ctx.fillStyle = "#10B981";
-      ctx.fillRect(deskX + 27, deskY + 6, 12, 2);
+      ctx.fillRect(bayX + 32, bayY + 5, 22, 3);
       ctx.fillStyle = "#06B6D4";
-      ctx.fillRect(deskX + 27, deskY + 10, 18, 2);
+      ctx.fillRect(bayX + 32, bayY + 10, 38, 3);
       ctx.fillStyle = ledOn ? "#F59E0B" : "#3F3F46";
-      ctx.fillRect(deskX + 27, deskY + 14, 9, 2);
+      ctx.fillRect(bayX + 32, bayY + 15, 28, 3);
       break;
     }
     case "gatekeeper": {
-      // Macro Regime Wall Board (US SPY + CRYPTO BTC bars)
+      // Macro Regime Wall Board (US SPY + CRYPTO BTC)
       ctx.fillStyle = "#10B981";
-      ctx.fillRect(deskX + 6, deskY + 6, 16, 4);
+      ctx.fillRect(bayX + 6, bayY + 5, 26, 4);
       ctx.fillStyle = "#06B6D4";
-      ctx.fillRect(deskX + 6, deskY + 12, 16, 4);
-      // Gate pillars
-      ctx.fillStyle = "#27272A";
-      ctx.fillRect(deskX + 30, deskY + 5, 4, 12);
-      ctx.fillRect(deskX + 54, deskY + 5, 4, 12);
+      ctx.fillRect(bayX + 6, bayY + 12, 26, 4);
+      // Gate pillars + bar
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(bayX + 42, bayY + 4, 5, 14);
+      ctx.fillRect(bayX + 76, bayY + 4, 5, 14);
       ctx.fillStyle = state === "REJECT" ? "#F43F5E" : "#10B981";
-      ctx.fillRect(deskX + 34, deskY + 10, 20, 2);
+      ctx.fillRect(bayX + 47, bayY + 10, 29, 3);
       break;
     }
     case "strategist": {
-      // Dual-Chart Quant Desk (mini EMA curves)
-      ctx.fillStyle = "#18181B";
-      ctx.fillRect(deskX + 6, deskY + 5, 24, 12);
-      ctx.fillRect(deskX + 34, deskY + 5, 26, 12);
-      // Pixel candlesticks / EMA curve
-      const pts = [14, 12, 13, 10, 9, 11, 7];
+      // Dual-Chart Quant Monitors
+      ctx.fillStyle = "#111827";
+      ctx.fillRect(bayX + 4, bayY + 3, 38, 16);
+      ctx.fillRect(bayX + 46, bayY + 3, 40, 16);
+      const pts = [14, 11, 13, 9, 8, 10, 6, 8];
       for (let i = 0; i < pts.length; i += 1) {
         ctx.fillStyle = i % 3 === 0 ? "#F43F5E" : "#10B981";
-        ctx.fillRect(deskX + 8 + i * 3, deskY + pts[i] - 1, 2, 3);
+        ctx.fillRect(bayX + 7 + i * 4, bayY + pts[i], 2, 4);
       }
       ctx.fillStyle = "#38BDF8";
-      ctx.fillRect(deskX + 37, deskY + 11, 6, 1);
-      ctx.fillRect(deskX + 43, deskY + 9, 7, 1);
-      ctx.fillRect(deskX + 50, deskY + 7, 7, 1);
+      ctx.fillRect(bayX + 50, bayY + 13, 8, 2);
+      ctx.fillRect(bayX + 58, bayY + 10, 10, 2);
+      ctx.fillRect(bayX + 68, bayY + 7, 12, 2);
       break;
     }
     case "gap_sentinel": {
       // Laser Security Checkpoint Gate
-      ctx.fillStyle = "#3F3F46";
-      ctx.fillRect(deskX + 8, deskY + 5, 5, 12);
-      ctx.fillRect(deskX + 55, deskY + 5, 5, 12);
-      // Shimmering laser beam
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(bayX + 8, bayY + 3, 6, 16);
+      ctx.fillRect(bayX + 76, bayY + 3, 6, 16);
       const beamColor =
         state === "REJECT"
           ? "#F43F5E"
@@ -394,20 +459,19 @@ function drawWorkstationProp(
             ? "#F59E0B"
             : "#B45309";
       ctx.fillStyle = beamColor;
-      ctx.fillRect(deskX + 13, deskY + 8, 42, 1);
-      ctx.fillRect(deskX + 13, deskY + 13, 42, 1);
-      // ATR scanner dot moving along beam
-      const scanX = deskX + 14 + Math.floor(((tick * 1.4) % 38));
+      ctx.fillRect(bayX + 14, bayY + 7, 62, 2);
+      ctx.fillRect(bayX + 14, bayY + 13, 62, 2);
+      const scanX = bayX + 16 + Math.floor((tick * 1.6) % 56);
       ctx.fillStyle = "#FAFAFA";
-      ctx.fillRect(scanX, deskY + 7, 2, 3);
+      ctx.fillRect(scanX, bayY + 6, 3, 4);
       break;
     }
     case "ml_oracle": {
       // 3-Bay Blinking LightGBM Server Rack
       for (let bay = 0; bay < 3; bay += 1) {
-        const bx = deskX + 7 + bay * 19;
-        ctx.fillStyle = "#18181B";
-        ctx.fillRect(bx, deskY + 5, 15, 12);
+        const bx = bayX + 6 + bay * 27;
+        ctx.fillStyle = "#111827";
+        ctx.fillRect(bx, bayY + 3, 22, 16);
         for (let row = 0; row < 3; row += 1) {
           const activeLed = ((Math.floor(tick / 10) + bay + row) % 3) === 0;
           ctx.fillStyle = activeLed
@@ -415,122 +479,172 @@ function drawWorkstationProp(
               ? "#06B6D4"
               : "#10B981"
             : "#27272A";
-          ctx.fillRect(bx + 2, deskY + 7 + row * 3, 3, 2);
-          ctx.fillStyle = "#27272A";
-          ctx.fillRect(bx + 7, deskY + 7 + row * 3, 6, 1);
+          ctx.fillRect(bx + 3, bayY + 5 + row * 4, 4, 2);
+          ctx.fillStyle = "#334155";
+          ctx.fillRect(bx + 9, bayY + 5 + row * 4, 10, 2);
         }
       }
       break;
     }
     case "catalyst": {
       // Broadcast Uplink Antenna + expanding signal arcs
-      const ax = deskX + 18;
-      ctx.fillStyle = "#52525B";
-      ctx.fillRect(ax - 1, deskY + 8, 2, 9);
+      const ax = bayX + 20;
+      ctx.fillStyle = "#64748B";
+      ctx.fillRect(ax - 1, bayY + 7, 2, 12);
       ctx.fillStyle = "#10B981";
-      ctx.fillRect(ax - 3, deskY + 6, 6, 2);
+      ctx.fillRect(ax - 4, bayY + 5, 8, 2);
       const pulsePhase = Math.floor(tick / 14) % 3;
       ctx.strokeStyle =
-        pulsePhase === 0 ? "#10B981" : pulsePhase === 1 ? "#06B6D4" : "#27272A";
+        pulsePhase === 0 ? "#10B981" : pulsePhase === 1 ? "#06B6D4" : "#334155";
       ctx.beginPath();
-      ctx.arc(ax, deskY + 6, 4 + pulsePhase * 2, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.arc(ax, bayY + 5, 5 + pulsePhase * 3, Math.PI * 1.15, Math.PI * 1.85);
       ctx.stroke();
-      // Uplink log LEDs
       ctx.fillStyle = statusColor;
-      ctx.fillRect(deskX + 32, deskY + 7, 24, 2);
-      ctx.fillStyle = "#27272A";
-      ctx.fillRect(deskX + 32, deskY + 11, 18, 2);
-      ctx.fillRect(deskX + 32, deskY + 14, 14, 2);
+      ctx.fillRect(bayX + 40, bayY + 5, 42, 3);
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(bayX + 40, bayY + 10, 32, 3);
+      ctx.fillRect(bayX + 40, bayY + 15, 24, 2);
       break;
     }
   }
 
-  // Station status LED strip on bottom front of desk
+  // Front desk status LED bar
   ctx.fillStyle = statusColor;
-  ctx.fillRect(deskX + 4, deskY + 23, 6, 3);
-  ctx.fillStyle = "#27272A";
-  ctx.fillRect(deskX + 12, deskY + 23, 52, 3);
+  ctx.fillRect(deskX + 16, deskY + 30, 12, 3);
+  ctx.fillStyle = "#1E293B";
+  ctx.fillRect(deskX + 32, deskY + 30, 74, 3);
+
+  // Ergonomic chair silhouette behind seated pixel engineer
+  ctx.fillStyle = "#1E293B";
+  ctx.fillRect(x - 12, y + 2, 24, 14);
+  ctx.fillStyle = "#0F172A";
+  ctx.fillRect(x - 9, y + 4, 18, 10);
 }
 
-function drawSpeechBubble(
+function drawCommitteeSuite(
   ctx: CanvasRenderingContext2D,
-  cx: number,
-  topY: number,
-  text: string,
-  borderColor: string
+  station: StationDef,
+  tick: number,
+  state: AgentState,
+  reducedMotion: boolean
 ) {
-  ctx.font = "bold 7px monospace";
-  const clipped = text.length > 24 ? `${text.slice(0, 23)}..` : text;
-  const textW = Math.ceil(ctx.measureText(clipped).width);
-  const boxW = Math.max(46, textW + 10);
-  const boxH = 14;
+  const { x, y } = station;
+  const statusColor = stateHex(state);
 
-  let bx = Math.round(cx - boxW / 2);
-  bx = Math.max(6, Math.min(LOGICAL_W - boxW - 6, bx));
-  const by = Math.max(4, Math.round(topY - boxH));
-
-  ctx.fillStyle = "#09090B";
-  ctx.fillRect(bx, by, boxW, boxH);
-  ctx.strokeStyle = borderColor;
+  // Conference table
+  ctx.fillStyle = "#141824";
+  ctx.fillRect(x - 54, y - 10, 108, 28);
+  ctx.strokeStyle = "#334155";
   ctx.lineWidth = 1;
-  ctx.strokeRect(bx + 0.5, by + 0.5, boxW - 1, boxH - 1);
+  ctx.strokeRect(x - 53.5, y - 9.5, 107, 27);
 
-  // Small tail pointer
-  const tailX = Math.max(bx + 6, Math.min(bx + boxW - 8, Math.round(cx)));
-  ctx.fillStyle = borderColor;
-  ctx.fillRect(tailX - 1, by + boxH, 3, 2);
+  // Centerpiece holo-verdict bar
+  ctx.fillStyle = "#090D16";
+  ctx.fillRect(x - 32, y - 4, 64, 16);
+  ctx.fillStyle = statusColor;
+  ctx.fillRect(x - 24, y + 2, 48, 3);
 
-  ctx.fillStyle = "#FAFAFA";
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
-  ctx.fillText(clipped, bx + 5, by + boxH / 2 + 0.5);
+  const animSpeed = state === "ACTIVE" ? 10 : 28;
+  const frameMatrix =
+    Math.floor(tick / animSpeed) % 2 === 0 ? SPRITE_FRAME_0 : SPRITE_FRAME_1;
+  const bob =
+    !reducedMotion && Math.floor(tick / 34) % 2 === 0 ? 0 : 1;
+
+  // Bull advocate (left)
+  drawSprite(
+    ctx,
+    frameMatrix,
+    x - 84,
+    y - 4 + bob,
+    { T: "#059669", V: "#34D399", B: "#14261E" },
+    2
+  );
+
+  // Bear advocate (right)
+  drawSprite(
+    ctx,
+    frameMatrix,
+    x + 64,
+    y - 4 + (bob === 0 ? 1 : 0),
+    { T: "#E11D48", V: "#FB7185", B: "#2A151D" },
+    2
+  );
+
+  // Judge podium + Judge sprite (top center)
+  ctx.fillStyle = "#1E1B2E";
+  ctx.fillRect(x - 18, y - 34, 36, 12);
+  ctx.strokeStyle = "#7E22CE";
+  ctx.strokeRect(x - 17.5, y - 33.5, 35, 11);
+  drawSprite(
+    ctx,
+    frameMatrix,
+    x - 10,
+    y - 52 + bob,
+    { T: station.trim, V: station.visor, B: station.body },
+    2
+  );
 }
 
-function buildIdleBubbleText(
-  agentId: AgentId,
-  cryptoTickers: BinanceTickerItem[],
-  macroRegime?: MacroRegimeTelemetry | null
-): string {
-  const btc = cryptoTickers.find((t) => t.symbol === "BTC");
-  const eth = cryptoTickers.find((t) => t.symbol === "ETH");
-  const sol = cryptoTickers.find((t) => t.symbol === "SOL");
+function drawRiskCoachSuite(
+  ctx: CanvasRenderingContext2D,
+  station: StationDef,
+  tick: number,
+  state: AgentState,
+  reducedMotion: boolean
+) {
+  const { x, y } = station;
+  const statusColor = stateHex(state);
 
-  switch (agentId) {
-    case "scout":
-      if (btc?.price) {
-        return `BTC $${Math.round(btc.price).toLocaleString("en-US")} | 4H WATCH`;
-      }
-      return "WATCHLIST FEED LIVE";
-    case "gatekeeper":
-      if (macroRegime?.us?.regime) {
-        return `SPY ${macroRegime.us.regime} | GATE READY`;
-      }
-      return "SPY REGIME CHECK";
-    case "strategist":
-      if (eth?.price && eth.changePct !== null) {
-        const sign = eth.changePct >= 0 ? "+" : "";
-        return `ETH ${sign}${eth.changePct.toFixed(1)}% | EMA SCAN`;
-      }
-      return "EMA20/50 SCAN READY";
-    case "gap_sentinel":
-      if (sol?.price) {
-        return `SOL $${sol.price.toFixed(1)} | ATR GUARD`;
-      }
-      return "ATR GAP GUARD ARMED";
-    case "ml_oracle":
-      return "LGBM POOL READY";
-    case "catalyst":
-      return "LINE UPLINK STANDBY";
-    case "investment_committee":
-      return "COMMITTEE STANDBY";
-    case "risk_coach":
-      return "HEAT GUARD OK";
+  // Left-center Risk Telemetry Console
+  const conX = x - 96;
+  const conY = y - 32;
+  ctx.fillStyle = "#131722";
+  ctx.fillRect(conX, conY, 124, 36);
+  ctx.strokeStyle = "#273043";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(conX + 0.5, conY + 0.5, 123, 35);
+
+  // Heat gauge & drawdown bars
+  ctx.fillStyle = "#080B12";
+  ctx.fillRect(conX + 6, conY + 5, 112, 20);
+  ctx.fillStyle = "#10B981";
+  ctx.fillRect(conX + 10, conY + 9, 44, 4);
+  ctx.fillStyle = "#22D3EE";
+  ctx.fillRect(conX + 10, conY + 16, 68, 4);
+  ctx.fillStyle = statusColor;
+  ctx.fillRect(conX + 94, conY + 9, 18, 11);
+
+  // Right-side Memory Archive Terminal Rack
+  const rackX = x + 42;
+  const rackY = y - 38;
+  ctx.fillStyle = "#111827";
+  ctx.fillRect(rackX, rackY, 54, 48);
+  ctx.strokeStyle = "#1E293B";
+  ctx.strokeRect(rackX + 0.5, rackY + 0.5, 53, 47);
+
+  for (let row = 0; row < 4; row += 1) {
+    const activeLed = ((Math.floor(tick / 12) + row) % 4) === 0;
+    ctx.fillStyle = activeLed ? "#22D3EE" : "#1E293B";
+    ctx.fillRect(rackX + 6, rackY + 7 + row * 10, 6, 4);
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(rackX + 16, rackY + 8 + row * 10, 32, 2);
   }
-}
 
-function buildEventBubbleText(ev: AgentTelemetryEvent): string {
-  const ticker = ev.ticker ? `${ev.ticker} ` : "";
-  return `${ticker}${ev.state}`;
+  // Chief Risk & Coach sprite seated at console
+  const animSpeed = state === "ACTIVE" ? 10 : 28;
+  const frameMatrix =
+    Math.floor(tick / animSpeed) % 2 === 0 ? SPRITE_FRAME_0 : SPRITE_FRAME_1;
+  const bob =
+    !reducedMotion && Math.floor(tick / 36) % 2 === 0 ? 0 : 1;
+
+  drawSprite(
+    ctx,
+    frameMatrix,
+    x - 44,
+    y + 8 + bob,
+    { T: station.trim, V: station.visor, B: station.body },
+    2
+  );
 }
 
 export function PixelWarRoom({
@@ -552,6 +666,7 @@ export function PixelWarRoom({
   const { playClick, playAlert, playPulse } = useTerminalAudio();
   const playPulseRef = useRef(playPulse);
   playPulseRef.current = playPulse;
+  const canvasBoxRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoveredId, setHoveredId] = useState<AgentId | null>(null);
   const [dispatchMenuOpen, setDispatchMenuOpen] = useState(false);
@@ -572,6 +687,34 @@ export function PixelWarRoom({
       setBubbleCycleTick((t) => t + 1);
     }, 4000);
     return () => window.clearInterval(id);
+  }, []);
+
+  // HiDPI backing store synchronization
+  useEffect(() => {
+    const box = canvasBoxRef.current;
+    const canvas = canvasRef.current;
+    if (!box || !canvas) return;
+
+    const syncBackingStore = () => {
+      const rect = box.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      const targetW = Math.max(LOGICAL_W, Math.round(rect.width * dpr));
+      const targetH = Math.max(LOGICAL_H, Math.round(rect.height * dpr));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+    };
+
+    syncBackingStore();
+    const ro = new ResizeObserver(syncBackingStore);
+    ro.observe(box);
+    window.addEventListener("resize", syncBackingStore);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", syncBackingStore);
+    };
   }, []);
 
   // Refs to feed latest React props into 60fps loop without restarting RAF
@@ -611,8 +754,8 @@ export function PixelWarRoom({
     packetTargetIdx: 0,
     burstTicks: 0,
     burstColor: "#10B981",
-    burstX: 86,
-    burstY: 58,
+    burstX: 122,
+    burstY: 114,
   });
 
   useEffect(() => {
@@ -630,7 +773,7 @@ export function PixelWarRoom({
       burstTicks: 28,
       burstColor: stateHex(activeEvent.state),
       burstX: STATIONS[idx].x,
-      burstY: STATIONS[idx].y - 12,
+      burstY: STATIONS[idx].y - 16,
     };
   }, [activeEvent]);
 
@@ -659,44 +802,74 @@ export function PixelWarRoom({
       const p = propsRef.current;
       const agentById = new Map(p.agents.map((a) => [a.agent_id, a]));
 
+      ctx.setTransform(
+        canvas.width / LOGICAL_W,
+        0,
+        0,
+        canvas.height / LOGICAL_H,
+        0,
+        0
+      );
       ctx.imageSmoothingEnabled = false;
 
       // 1. Dark Obsidian Command Floor
-      ctx.fillStyle = "#0B0C10";
+      ctx.fillStyle = "#070B14";
       ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-      // Subtle 16px architectural floor tile grid
-      ctx.strokeStyle = "#13151C";
+      // Subtle 24px architectural floor tile grid
+      ctx.strokeStyle = "#0E1525";
       ctx.lineWidth = 1;
-      for (let gx = 0; gx <= LOGICAL_W; gx += 16) {
+      for (let gx = 0; gx <= LOGICAL_W; gx += 24) {
         ctx.beginPath();
         ctx.moveTo(gx + 0.5, 0);
         ctx.lineTo(gx + 0.5, LOGICAL_H);
         ctx.stroke();
       }
-      for (let gy = 0; gy <= LOGICAL_H; gy += 16) {
+      for (let gy = 0; gy <= LOGICAL_H; gy += 24) {
         ctx.beginPath();
         ctx.moveTo(0, gy + 0.5);
         ctx.lineTo(LOGICAL_W, gy + 0.5);
         ctx.stroke();
       }
 
-      // Corner architectural brackets
-      ctx.fillStyle = "#27272A";
-      ctx.fillRect(6, 6, 10, 1);
-      ctx.fillRect(6, 6, 1, 10);
-      ctx.fillRect(LOGICAL_W - 16, 6, 10, 1);
-      ctx.fillRect(LOGICAL_W - 7, 6, 1, 10);
-      ctx.fillRect(6, LOGICAL_H - 7, 10, 1);
-      ctx.fillRect(6, LOGICAL_H - 16, 1, 10);
-      ctx.fillRect(LOGICAL_W - 16, LOGICAL_H - 7, 10, 1);
-      ctx.fillRect(LOGICAL_W - 7, LOGICAL_H - 16, 1, 10);
+      // Left Zone: OPERATIONS TRADING FLOOR boundary
+      ctx.fillStyle = "rgba(15, 23, 42, 0.25)";
+      ctx.fillRect(16, 16, 630, 328);
+      ctx.strokeStyle = "#1E293B";
+      ctx.strokeRect(16.5, 16.5, 629, 327);
+
+      // Right Zone: GOVERNANCE GLASS SUITE floor
+      ctx.fillStyle = "#08121E";
+      ctx.fillRect(676, 16, 268, 328);
+      ctx.strokeStyle = "rgba(34, 211, 238, 0.22)";
+      ctx.strokeRect(676.5, 16.5, 267, 327);
+
+      // Horizontal glass divider between Room 07 and Room 08
+      ctx.strokeStyle = "rgba(34, 211, 238, 0.16)";
+      ctx.beginPath();
+      ctx.moveTo(684, 184.5);
+      ctx.lineTo(936, 184.5);
+      ctx.stroke();
+
+      // Translucent Teal Glass Partition Wall (with conduit pass-through at y=104..124)
+      ctx.fillStyle = "rgba(34, 211, 238, 0.10)";
+      ctx.fillRect(656, 16, 12, 88);
+      ctx.fillRect(656, 124, 12, 220);
+      ctx.strokeStyle = "rgba(34, 211, 238, 0.35)";
+      ctx.strokeRect(656.5, 16.5, 11, 87);
+      ctx.strokeRect(656.5, 124.5, 11, 219);
+      // Aluminum structural posts
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(655, 16, 14, 4);
+      ctx.fillRect(655, 100, 14, 4);
+      ctx.fillRect(655, 124, 14, 4);
+      ctx.fillRect(655, 340, 14, 4);
 
       // 2. Left Data Intake Node & Floor Conduits
       ctx.fillStyle = "#164E63";
-      ctx.fillRect(3, 55, 6, 6);
+      ctx.fillRect(8, 110, 8, 8);
       ctx.fillStyle = "#38BDF8";
-      ctx.fillRect(5, 57, 2, 2);
+      ctx.fillRect(11, 113, 2, 2);
 
       ctx.strokeStyle = "#1F222B";
       ctx.lineWidth = 3;
@@ -761,7 +934,7 @@ export function PixelWarRoom({
         }
       }
 
-      // 3. Draw 6 Workstations + Pixel Characters
+      // 3. Draw 8 Workstations & Executive Rooms
       for (let i = 0; i < STATIONS.length; i += 1) {
         const st = STATIONS[i];
         const agent = agentById.get(st.id);
@@ -770,11 +943,7 @@ export function PixelWarRoom({
         const isHovered = p.hoveredId === st.id;
         const isFiring = p.isReplayMode && p.activeEvent?.agent_id === st.id;
 
-        // Floor pad under workstation
-        const padX = st.x - 42;
-        const padY = st.y - 26;
-        const padW = 84;
-        const padH = 56;
+        const { x: padX, y: padY, w: padW, h: padH } = st.hitBox;
 
         ctx.fillStyle = isFiring
           ? "rgba(245, 158, 11, 0.12)"
@@ -782,76 +951,72 @@ export function PixelWarRoom({
             ? "rgba(6, 182, 212, 0.10)"
             : isHovered
               ? "rgba(255, 255, 255, 0.04)"
-              : "#101116";
+              : st.zone === "governance"
+                ? "#0A1424"
+                : "#0D111A";
         ctx.fillRect(padX, padY, padW, padH);
 
-        // Floor halo / border
         ctx.strokeStyle = isFiring
           ? "#F59E0B"
           : isSelected
             ? "#06B6D4"
             : isHovered
-              ? "#52525B"
-              : "#1E2028";
+              ? "#64748B"
+              : st.zone === "governance"
+                ? "rgba(34, 211, 238, 0.25)"
+                : "#1E293B";
         ctx.lineWidth = 1;
         ctx.strokeRect(padX + 0.5, padY + 0.5, padW - 1, padH - 1);
 
-        // Workstation desk & specialized hardware prop
-        drawWorkstationProp(ctx, st, tick + i * 7, state);
+        if (st.id === "investment_committee") {
+          drawCommitteeSuite(ctx, st, tick + i * 7, state, reducedMotion);
+        } else if (st.id === "risk_coach") {
+          drawRiskCoachSuite(ctx, st, tick + i * 7, state, reducedMotion);
+        } else {
+          drawOpsWorkstation(ctx, st, tick + i * 7, state);
 
-        // Pixel Agent Character sitting/working in front of console
-        const phase = STATION_IDLE_PHASES[i] ?? 0;
-        const animSpeed = isFiring || p.scanningKey ? 10 : 28;
-        const frameMatrix =
-          Math.floor((tick + phase) / animSpeed) % 2 === 0
-            ? SPRITE_FRAME_0
-            : SPRITE_FRAME_1;
-        const idleBobY =
-          !isFiring && !p.scanningKey && !reducedMotion
-            ? Math.floor((tick + phase) / 36) % 2 === 0
-              ? 0
-              : 1
-            : 0;
+          const phase = STATION_IDLE_PHASES[i] ?? 0;
+          const animSpeed = isFiring || p.scanningKey ? 10 : 28;
+          const frameMatrix =
+            Math.floor((tick + phase) / animSpeed) % 2 === 0
+              ? SPRITE_FRAME_0
+              : SPRITE_FRAME_1;
+          const idleBobY =
+            !isFiring && !p.scanningKey && !reducedMotion
+              ? Math.floor((tick + phase) / 36) % 2 === 0
+                ? 0
+                : 1
+              : 0;
 
-        drawSprite(
-          ctx,
-          frameMatrix,
-          st.x - 10,
-          st.y - 3 + idleBobY,
-          { T: st.trim, V: st.visor, B: st.body },
-          2
-        );
-
-        // Crisp blinking console LED
-        if (!reducedMotion && Math.floor((tick + phase) / 24) % 2 === 0) {
-          ctx.fillStyle = st.visor;
-          ctx.fillRect(padX + padW - 6, padY + 3, 2, 2);
+          drawSprite(
+            ctx,
+            frameMatrix,
+            st.x - 10,
+            st.y + 8 + idleBobY,
+            { T: st.trim, V: st.visor, B: st.body },
+            2
+          );
         }
 
-        // Crisp unit plate label below station
-        ctx.font = "bold 7px monospace";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "top";
-        ctx.fillStyle = isFiring
-          ? "#F59E0B"
-          : isSelected || isHovered
-            ? "#FAFAFA"
-            : "#A1A1AA";
-        ctx.fillText(`${st.stage} ${st.label}`, st.x, st.y + 21);
+        // Crisp blinking console LED
+        if (!reducedMotion && Math.floor((tick + (STATION_IDLE_PHASES[i] ?? 0)) / 24) % 2 === 0) {
+          ctx.fillStyle = st.visor;
+          ctx.fillRect(padX + padW - 8, padY + 5, 3, 3);
+        }
 
-        // Hover inspect cue
+        // Hover inspect corner brackets
         if (isHovered && !isFiring) {
-          ctx.fillStyle = "#06B6D4";
-          ctx.fillRect(padX, padY, 4, 1);
-          ctx.fillRect(padX, padY, 1, 4);
-          ctx.fillRect(padX + padW - 4, padY, 4, 1);
-          ctx.fillRect(padX + padW - 1, padY, 1, 4);
+          ctx.fillStyle = "#22D3EE";
+          ctx.fillRect(padX, padY, 6, 1);
+          ctx.fillRect(padX, padY, 1, 6);
+          ctx.fillRect(padX + padW - 6, padY, 6, 1);
+          ctx.fillRect(padX + padW - 1, padY, 1, 6);
         }
       }
 
       // 4. Pixel Particle Burst on Active Event Verdict
       if (anim.burstTicks > 0 && !reducedMotion) {
-        const spread = (28 - anim.burstTicks) * 0.9;
+        const spread = (28 - anim.burstTicks) * 1.1;
         ctx.fillStyle = anim.burstColor;
         const dirs = [
           [-1, -1],
@@ -866,8 +1031,8 @@ export function PixelWarRoom({
           ctx.fillRect(
             Math.round(anim.burstX + dx * spread),
             Math.round(anim.burstY + dy * spread),
-            2,
-            2
+            3,
+            3
           );
         }
         anim.burstTicks -= 1;
@@ -900,12 +1065,8 @@ export function PixelWarRoom({
     const ly = ((clientY - rect.top) / rect.height) * LOGICAL_H;
 
     for (const st of STATIONS) {
-      if (
-        lx >= st.x - 46 &&
-        lx <= st.x + 46 &&
-        ly >= st.y - 30 &&
-        ly <= st.y + 34
-      ) {
+      const { x, y, w, h } = st.hitBox;
+      if (lx >= x && lx <= x + w && ly >= y && ly <= y + h) {
         return st;
       }
     }
@@ -1090,59 +1251,109 @@ export function PixelWarRoom({
         </div>
       </div>
 
-      {/* Procedural HTML5 Pixel-Art Canvas */}
-      <div className="relative overflow-hidden bg-[#0B0C10] p-2 sm:p-3">
-        <canvas
-          ref={canvasRef}
-          width={LOGICAL_W}
-          height={LOGICAL_H}
-          onMouseMove={(e) => {
-            const st = getStationAtPointer(e.clientX, e.clientY);
-            setHoveredId(st ? st.id : null);
-          }}
-          onMouseLeave={() => setHoveredId(null)}
-          onClick={(e) => {
-            const st = getStationAtPointer(e.clientX, e.clientY);
-            if (!st) return;
-            const agent = agentMap.get(st.id);
-            if (agent) {
-              playClick();
-              onSelectAgent(agent);
-            }
-          }}
-          style={{ imageRendering: "pixelated" }}
-          className={`block aspect-[480/224] w-full rounded border border-[#1E2028] ${
-            hoveredId ? "cursor-pointer" : "cursor-default"
-          }`}
-          aria-label="Interactive 6-unit Pixel-Art War Room. Click any workstation to inspect Glass-Box formula and metrics."
-        />
+      {/* HiDPI 2-Zone Quant Office Canvas + Crisp HTML Overlay Badges */}
+      <div className="bg-[#070B14] p-2 sm:p-3">
+        <div
+          ref={canvasBoxRef}
+          className="relative aspect-[960/360] w-full overflow-hidden rounded border border-[#1E293B]"
+        >
+          <canvas
+            ref={canvasRef}
+            width={LOGICAL_W}
+            height={LOGICAL_H}
+            onMouseMove={(e) => {
+              const st = getStationAtPointer(e.clientX, e.clientY);
+              setHoveredId(st ? st.id : null);
+            }}
+            onMouseLeave={() => setHoveredId(null)}
+            onClick={(e) => {
+              const st = getStationAtPointer(e.clientX, e.clientY);
+              if (!st) return;
+              const agent = agentMap.get(st.id);
+              if (agent) {
+                playClick();
+                onSelectAgent(agent);
+              }
+            }}
+            className={`block h-full w-full ${
+              hoveredId ? "cursor-pointer" : "cursor-default"
+            }`}
+            aria-label="Interactive 6+2 Quant Office Command Floor. Click any workstation or executive room to inspect Glass-Box formula and metrics."
+          />
 
-        <AnimatePresence mode="popLayout">
-          {visibleBubbleIds.map((agentId) => {
-            const bubble = buildRealUnitBubbleText(agentId, bubbleCtx);
+          {/* Crisp Zone Headers */}
+          <div className="pointer-events-none absolute left-[2.4%] top-[2.5%] flex items-center gap-2 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[#94A3B8] sm:text-[10px]">
+            <span>OPERATIONS TRADING FLOOR</span>
+            <span className="rounded border border-slate-700/80 bg-[#0B1221]/90 px-1.5 py-0.5 text-[8px] text-[#64748B]">
+              01-06
+            </span>
+          </div>
+
+          <div className="pointer-events-none absolute left-[71.5%] top-[2.5%] flex items-center gap-2 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[#22D3EE] sm:text-[10px]">
+            <span>GOVERNANCE GLASS SUITE</span>
+            <span className="rounded border border-cyan-500/30 bg-cyan-950/60 px-1.5 py-0.5 text-[8px] text-[#22D3EE]">
+              07-08
+            </span>
+          </div>
+
+          {/* Crisp HTML Station Label Plates */}
+          {STATIONS.map((st) => {
+            const agent = agentMap.get(st.id);
+            const state: AgentState = agent?.state ?? "IDLE";
+            const isSelected = selectedAgentId === st.id;
+            const isHovered = hoveredId === st.id;
+            const isFiring = isReplayMode && activeEvent?.agent_id === st.id;
+
             return (
-              <motion.div
-                key={`${agentId}-${bubble.text}`}
-                data-testid="warroom-speech-bubble"
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={SNAPPY_SPRING}
-                className={`pointer-events-none absolute z-10 rounded border bg-[#09090B]/90 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider whitespace-nowrap sm:text-[10px] ${getBubbleAnchorClass(agentId)} ${BUBBLE_TONE_CLASSES[bubble.tone]}`}
+              <div
+                key={`label-${st.id}`}
+                style={{
+                  left: `${(st.x / LOGICAL_W) * 100}%`,
+                  top: `${((st.hitBox.y + st.hitBox.h - 2) / LOGICAL_H) * 100}%`,
+                }}
+                className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[8px] font-semibold uppercase tracking-wider whitespace-nowrap sm:text-[9px] ${
+                  isFiring
+                    ? "border-amber-500/70 bg-[#09090B]/95 text-[#F59E0B]"
+                    : isSelected || isHovered
+                      ? "border-cyan-500/60 bg-[#09090B]/95 text-[#FAFAFA]"
+                      : "border-[#1E293B] bg-[#070B14]/90 text-[#A1A1AA]"
+                }`}
               >
-                {bubble.text}
-              </motion.div>
+                <span className={`h-1.5 w-1.5 rounded-full ${stateDotClass(state)}`} />
+                <span className="text-[#64748B]">{st.stage}</span>
+                <span>{st.label}</span>
+              </div>
             );
           })}
-        </AnimatePresence>
+
+          {/* Speech Bubbles */}
+          <AnimatePresence mode="popLayout">
+            {visibleBubbleIds.map((agentId) => {
+              const bubble = buildRealUnitBubbleText(agentId, bubbleCtx);
+              return (
+                <motion.div
+                  key={`${agentId}-${bubble.text}`}
+                  data-testid="warroom-speech-bubble"
+                  style={getBubbleAnchorStyle(agentId)}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={SNAPPY_SPRING}
+                  className={`pointer-events-none absolute z-10 rounded border bg-[#09090B]/95 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider whitespace-nowrap sm:text-[10px] ${BUBBLE_TONE_CLASSES[bubble.tone]}`}
+                >
+                  {bubble.text}
+                </motion.div>
+              );
+            })}
+          </AnimatePresence>
+        </div>
 
         <div className="pointer-events-none mt-1.5 flex items-center justify-between px-1 font-mono text-[10px] text-[#71717A]">
           <span>
             CLICK ANY WORKSTATION TO OPEN GLASS-BOX FORMULA INSPECTOR
           </span>
-          <span className="hidden sm:inline">
-            6-STAGE PIPELINE: SCOUT -&gt; GATEKEEPER -&gt; STRATEGIST -&gt; GAP
-            -&gt; ML ORACLE -&gt; CATALYST
+          <span className="hidden sm:inline" data-testid="pipeline-footer-legend">
+            6+2 AUTONOMOUS PIPELINE: OPS FLOOR (01-06) -&gt; GOVERNANCE SUITE (07-08)
           </span>
         </div>
       </div>
@@ -1165,6 +1376,8 @@ export function PixelWarRoom({
             <motion.button
               key={st.id}
               type="button"
+              data-testid={`agent-status-card-${st.id}`}
+              title={`${st.stage} ${agent.name} — ${agent.role}`}
               variants={STAGGER_ITEM}
               whileTap={{ scale: 0.98 }}
               transition={SNAPPY_SPRING}
@@ -1181,15 +1394,20 @@ export function PixelWarRoom({
                     : "bg-[#0D0E12] hover:bg-[#14161D]"
               }`}
             >
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="flex items-center gap-1.5 font-mono text-[10px] font-semibold text-[#FAFAFA]">
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[10px] font-semibold text-[#FAFAFA]">
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${stateDotClass(agent.state)}`}
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${stateDotClass(agent.state)}`}
                   />
-                  <span className="text-[#71717A]">{st.stage}</span>
-                  <span className="truncate">{agent.name}</span>
+                  <span className="shrink-0 text-[#71717A]">{st.stage}</span>
+                  <span data-testid="agent-card-title" className="min-w-0 truncate">
+                    {st.shortName}
+                  </span>
                 </span>
-                <span className="font-mono text-[9px] uppercase tracking-wider text-[#71717A]">
+                <span
+                  data-testid="agent-card-badge"
+                  className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider ${stateBadgeClass(agent.state)}`}
+                >
                   {agent.state}
                 </span>
               </div>

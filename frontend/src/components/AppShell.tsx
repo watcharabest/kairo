@@ -55,7 +55,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="relative z-10 flex min-h-screen flex-col bg-transparent">
       <header className="sticky top-0 z-30 border-b border-slate-400/15 bg-[#050914]/75 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-[1560px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-7">
             <Link href="/monitor" className="flex min-w-0 items-center gap-2.5">
               <motion.span
@@ -78,7 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     KAIRO
                   </span>
                   <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[9px] font-medium text-[#71717A]">
-                    v0.5.0
+                    v0.5.1
                   </span>
                 </div>
                 <span className="hidden text-[10px] text-[#71717A] sm:block">
@@ -179,7 +179,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pb-10">
+      <main className="mx-auto w-full max-w-[1560px] flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pb-10">
         {children}
       </main>
 

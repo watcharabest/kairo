@@ -445,27 +445,29 @@ export default function MonitorPage() {
         </div>
       )}
 
-      {/* 4.5. Proximity Radar (Top 5 Closest Setups / Phase 9B Standby Slot) */}
-      <ProximityRadarPanel items={radarItems} />
-
-      {/* 4.6. Strategy Edge & Cost-Adjusted Analytics (v0.4.1) */}
-      <EdgeAnalyticsPanel metrics={edgeMetrics} />
-
-      {/* 5. Collapsible Raw System Stream (Collapsed by Default) */}
-      <RawTerminalAccordion
-        logs={logs}
-        rtStatus={rtStatus}
-        engineStatusLabel={engineStatusLabel}
-        engineStatusColor={engineStatusColor}
-        activePicksCount={activePicksCount}
-        scanningKey={scanningKey}
-        onTriggerScan={(market, demoMode) => void triggerScan(market, demoMode)}
-        onEnterReplay={(market) => replay.enterReplay(market)}
-        onRefresh={() => {
-          void loadInitialState();
-          void refreshTelemetry();
-        }}
-      />
+      {/* 4.5 & 5. Lower Desktop Split Deck */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 xl:items-start">
+        <div className="min-w-0 xl:col-span-7">
+          <ProximityRadarPanel items={radarItems} />
+        </div>
+        <div className="min-w-0 space-y-4 xl:col-span-5">
+          <EdgeAnalyticsPanel metrics={edgeMetrics} />
+          <RawTerminalAccordion
+            logs={logs}
+            rtStatus={rtStatus}
+            engineStatusLabel={engineStatusLabel}
+            engineStatusColor={engineStatusColor}
+            activePicksCount={activePicksCount}
+            scanningKey={scanningKey}
+            onTriggerScan={(market, demoMode) => void triggerScan(market, demoMode)}
+            onEnterReplay={(market) => replay.enterReplay(market)}
+            onRefresh={() => {
+              void loadInitialState();
+              void refreshTelemetry();
+            }}
+          />
+        </div>
+      </div>
 
       {/* Glass-Box Agent Inspector Drawer (Works in Both Live & Replay Mode) */}
       <AgentInspectorDrawer

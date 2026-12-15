@@ -1,43 +1,45 @@
 import type { LiveTickDirection } from "@/lib/liveTickBus";
 
 export const INTAKE_SEGMENT: Array<[number, number]> = [
-  [4, 58],
-  [22, 58],
+  [16, 114],
+  [48, 114],
 ];
 
-// Conduit segments connecting the 8 (4x2) stations in pipeline order
+// Conduit segments connecting the 8 (6+2) stations in pipeline order
 export const CONDUIT_SEGMENTS: Array<Array<[number, number]>> = [
   [
-    [106, 58],
-    [138, 58],
+    [196, 114],
+    [256, 114],
   ],
   [
-    [222, 58],
-    [258, 58],
+    [404, 114],
+    [464, 114],
   ],
   [
-    [342, 58],
-    [374, 58],
+    [612, 114],
+    [630, 114],
+    [630, 187],
+    [32, 187],
+    [32, 260],
+    [48, 260],
   ],
   [
-    [458, 58],
-    [470, 58],
-    [470, 111],
-    [12, 111],
-    [12, 164],
-    [22, 164],
+    [196, 260],
+    [256, 260],
   ],
   [
-    [106, 164],
-    [138, 164],
+    [404, 260],
+    [464, 260],
   ],
   [
-    [222, 164],
-    [258, 164],
+    [612, 260],
+    [644, 260],
+    [644, 114],
+    [690, 114],
   ],
   [
-    [342, 164],
-    [374, 164],
+    [810, 172],
+    [810, 196],
   ],
 ];
 
@@ -110,8 +112,9 @@ export function stepAndDrawWirePulses(
       continue;
     }
 
-    // Long wrap-around conduit (index 3 in ALL_WIRE_SEGMENTS) traverses faster
-    const segSpeed = p.segmentIndex === 3 ? p.speed * 0.65 : p.speed;
+    // Long multi-turn conduits traverse slightly slower for uniform speed
+    const segSpeed =
+      p.segmentIndex === 3 || p.segmentIndex === 6 ? p.speed * 0.55 : p.speed;
     p.progress += segSpeed;
 
     if (p.progress >= 1) {
@@ -134,8 +137,8 @@ export function stepAndDrawWirePulses(
     const iy = Math.round(py);
 
     ctx.fillStyle = p.color;
-    ctx.fillRect(ix - 1, iy - 1, 3, 3);
+    ctx.fillRect(ix - 2, iy - 2, 4, 4);
     ctx.fillStyle = "#FAFAFA";
-    ctx.fillRect(ix, iy, 1, 1);
+    ctx.fillRect(ix - 1, iy - 1, 2, 2);
   }
 }

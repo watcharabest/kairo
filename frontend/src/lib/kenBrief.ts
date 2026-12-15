@@ -369,7 +369,7 @@ export function formatMonitorBriefForKen(
   }
 
   if (agents.length > 0) {
-    lines.push("", "[6-Agent Pipeline Status]");
+    lines.push("", "[6+2 Agent Pipeline Status]");
     for (const agent of agents) {
       const tickerTag = agent.last_ticker ? ` [${agent.last_ticker}]` : "";
       const summary = agent.last_summary
