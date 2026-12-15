@@ -1,0 +1,1773 @@
+{
+  "symbols": [
+    "SPY",
+    "NVDA",
+    "BTC-USD"
+  ],
+  "years": 2,
+  "best_variant": "A4_TRAIL_1R",
+  "comparison": [
+    {
+      "variant": "A0_BASELINE",
+      "trades": 55,
+      "true_win_rate_pct": 14.55,
+      "breakeven_rate_pct": 16.36,
+      "loss_rate_pct": 69.09,
+      "profit_factor_net": 0.658,
+      "expectancy_r": -0.16,
+      "avg_win_r": 1.591,
+      "avg_loss_r": -0.568,
+      "max_drawdown_pct": 3.03,
+      "net_return_pct": -1.78
+    },
+    {
+      "variant": "A1_NO_BE",
+      "trades": 55,
+      "true_win_rate_pct": 10.91,
+      "breakeven_rate_pct": 3.64,
+      "loss_rate_pct": 85.45,
+      "profit_factor_net": 0.612,
+      "expectancy_r": -0.226,
+      "avg_win_r": 2.099,
+      "avg_loss_r": -0.53,
+      "max_drawdown_pct": 3.36,
+      "net_return_pct": -2.15
+    },
+    {
+      "variant": "A2_BE_15R",
+      "trades": 55,
+      "true_win_rate_pct": 14.55,
+      "breakeven_rate_pct": 10.91,
+      "loss_rate_pct": 74.55,
+      "profit_factor_net": 0.646,
+      "expectancy_r": -0.17,
+      "avg_win_r": 1.591,
+      "avg_loss_r": -0.538,
+      "max_drawdown_pct": 3.12,
+      "net_return_pct": -1.87
+    },
+    {
+      "variant": "A3_PARTIAL_1R",
+      "trades": 55,
+      "true_win_rate_pct": 30.91,
+      "breakeven_rate_pct": 3.64,
+      "loss_rate_pct": 65.45,
+      "profit_factor_net": 0.651,
+      "expectancy_r": -0.12,
+      "avg_win_r": 0.842,
+      "avg_loss_r": -0.578,
+      "max_drawdown_pct": 2.55,
+      "net_return_pct": -1.74
+    },
+    {
+      "variant": "A4_TRAIL_1R",
+      "trades": 55,
+      "true_win_rate_pct": 27.27,
+      "breakeven_rate_pct": 7.27,
+      "loss_rate_pct": 65.45,
+      "profit_factor_net": 0.578,
+      "expectancy_r": -0.101,
+      "avg_win_r": 1.023,
+      "avg_loss_r": -0.578,
+      "max_drawdown_pct": 2.38,
+      "net_return_pct": -2.11
+    }
+  ],
+  "variants": {
+    "A0_BASELINE": {
+      "diagnostic": {
+        "overall_summary": {
+          "total_trades": 55,
+          "unsettled_dropped_trades": 0,
+          "win_rate_pct": 27.27,
+          "true_win_rate_pct": 14.55,
+          "breakeven_rate_pct": 16.36,
+          "loss_rate_pct": 69.09,
+          "profit_factor_gross": 0.73,
+          "profit_factor_net": 0.658,
+          "expectancy_r": -0.16,
+          "realized_payoff_ratio": 2.801,
+          "avg_win_r": 1.591,
+          "median_win_r": 1.933,
+          "max_win_r": 2.576,
+          "avg_loss_r": -0.568,
+          "median_loss_r": -0.429,
+          "max_loss_r": -1.909,
+          "total_fee_usd": 47.59,
+          "total_slippage_usd": 94.13,
+          "total_drag_usd": 141.72,
+          "total_drag_r": 2.385,
+          "gross_pnl_usd": -391.36,
+          "net_pnl_usd": -533.12
+        },
+        "by_side": {
+          "LONG": {
+            "trades": 38,
+            "win_rate_pct": 26.32,
+            "true_win_rate_pct": 13.16,
+            "breakeven_rate_pct": 18.42,
+            "loss_rate_pct": 68.42,
+            "profit_factor": 0.556,
+            "expectancy_r": -0.277,
+            "avg_win_r": 1.547,
+            "avg_loss_r": -0.703,
+            "net_pnl_usd": -616.89
+          },
+          "SHORT": {
+            "trades": 17,
+            "win_rate_pct": 29.41,
+            "true_win_rate_pct": 17.65,
+            "breakeven_rate_pct": 11.76,
+            "loss_rate_pct": 70.59,
+            "profit_factor": 1.501,
+            "expectancy_r": 0.1,
+            "avg_win_r": 1.665,
+            "avg_loss_r": -0.275,
+            "net_pnl_usd": 83.77
+          }
+        },
+        "by_symbol": {
+          "SPY": {
+            "trades": 18,
+            "win_rate_pct": 38.89,
+            "true_win_rate_pct": 16.67,
+            "breakeven_rate_pct": 22.22,
+            "loss_rate_pct": 61.11,
+            "profit_factor": 0.159,
+            "expectancy_r": -0.417,
+            "avg_win_r": 0.421,
+            "avg_loss_r": -0.806,
+            "net_pnl_usd": -321.45
+          },
+          "NVDA": {
+            "trades": 15,
+            "win_rate_pct": 20.0,
+            "true_win_rate_pct": 13.33,
+            "breakeven_rate_pct": 20.0,
+            "loss_rate_pct": 66.67,
+            "profit_factor": 0.825,
+            "expectancy_r": -0.078,
+            "avg_win_r": 2.521,
+            "avg_loss_r": -0.614,
+            "net_pnl_usd": -108.76
+          },
+          "BTC-USD": {
+            "trades": 22,
+            "win_rate_pct": 22.73,
+            "true_win_rate_pct": 13.64,
+            "breakeven_rate_pct": 9.09,
+            "loss_rate_pct": 77.27,
+            "profit_factor": 0.815,
+            "expectancy_r": -0.006,
+            "avg_win_r": 2.142,
+            "avg_loss_r": -0.386,
+            "net_pnl_usd": -102.91
+          }
+        },
+        "by_exit_reason": [
+          {
+            "exit_reason": "TP",
+            "count": 5,
+            "pct_of_total": 9.09,
+            "win_rate_pct": 100.0,
+            "avg_realized_r": 2.293,
+            "total_r": 11.467,
+            "avg_mfe_r": 2.574,
+            "avg_mae_r": 0.226
+          },
+          {
+            "exit_reason": "SL",
+            "count": 12,
+            "pct_of_total": 21.82,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": -1.118,
+            "total_r": -13.416,
+            "avg_mfe_r": 0.187,
+            "avg_mae_r": 1.288
+          },
+          {
+            "exit_reason": "BREAKEVEN",
+            "count": 11,
+            "pct_of_total": 20.0,
+            "win_rate_pct": 18.18,
+            "avg_realized_r": -0.046,
+            "total_r": -0.503,
+            "avg_mfe_r": 1.664,
+            "avg_mae_r": 0.339
+          },
+          {
+            "exit_reason": "TIME_STOP",
+            "count": 26,
+            "pct_of_total": 47.27,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": -0.288,
+            "total_r": -7.494,
+            "avg_mfe_r": 0.448,
+            "avg_mae_r": 0.552
+          },
+          {
+            "exit_reason": "END_OF_DATA",
+            "count": 1,
+            "pct_of_total": 1.82,
+            "win_rate_pct": 100.0,
+            "avg_realized_r": 1.13,
+            "total_r": 1.13,
+            "avg_mfe_r": 1.144,
+            "avg_mae_r": 0.238
+          }
+        ],
+        "r_distribution": [
+          {
+            "bucket": "< -1.2R",
+            "count": 2,
+            "pct_of_total": 3.64
+          },
+          {
+            "bucket": "-1.2R to -0.8R",
+            "count": 10,
+            "pct_of_total": 18.18
+          },
+          {
+            "bucket": "-0.8R to -0.05R",
+            "count": 26,
+            "pct_of_total": 47.27
+          },
+          {
+            "bucket": "-0.05R to +0.05R",
+            "count": 9,
+            "pct_of_total": 16.36
+          },
+          {
+            "bucket": "+0.05R to +0.5R",
+            "count": 2,
+            "pct_of_total": 3.64
+          },
+          {
+            "bucket": "+0.5R to +1.0R",
+            "count": 0,
+            "pct_of_total": 0.0
+          },
+          {
+            "bucket": "+1.0R to +1.5R",
+            "count": 1,
+            "pct_of_total": 1.82
+          },
+          {
+            "bucket": "> +1.5R",
+            "count": 5,
+            "pct_of_total": 9.09
+          }
+        ],
+        "anomalies": {
+          "top_5_worst_losses": [
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2026-11-05",
+              "exit_date": "2026-11-06",
+              "entry": 765.852706,
+              "sl": 749.4,
+              "tp": 813.98,
+              "exit_price": 734.452597,
+              "realized_r": -1.909,
+              "mfe_r": 0.0,
+              "mae_r": 1.9008,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "NVDA",
+              "side": "LONG",
+              "entry_date": "2026-10-08",
+              "exit_date": "2026-10-15",
+              "entry": 229.81485,
+              "sl": 217.96,
+              "tp": 259.05,
+              "exit_price": 214.848955,
+              "realized_r": -1.262,
+              "mfe_r": 0.3148,
+              "mae_r": 1.4597,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "LONG",
+              "entry_date": "2025-09-22",
+              "exit_date": "2025-09-25",
+              "entry": 115256.43144,
+              "sl": 110256.81,
+              "tp": 127433.03,
+              "exit_price": 110168.604552,
+              "realized_r": -1.063,
+              "mfe_r": 0.0,
+              "mae_r": 1.3087,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "LONG",
+              "entry_date": "2025-06-17",
+              "exit_date": "2025-06-21",
+              "entry": 106879.552481,
+              "sl": 101121.45,
+              "tp": 121691.02,
+              "exit_price": 101040.55284,
+              "realized_r": -1.05,
+              "mfe_r": 0.0,
+              "mae_r": 1.0258,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2026-09-08",
+              "exit_date": "2026-09-16",
+              "entry": 765.392505,
+              "sl": 752.04,
+              "tp": 797.44,
+              "exit_price": 751.66398,
+              "realized_r": -1.028,
+              "mfe_r": 0.0,
+              "mae_r": 1.3218,
+              "exit_reason": "SL"
+            }
+          ],
+          "top_5_smallest_wins": [
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2025-10-14",
+              "exit_date": "2025-10-16",
+              "entry": 650.48071,
+              "sl": 644.31,
+              "tp": 690.86,
+              "exit_price": 650.805625,
+              "realized_r": 0.053,
+              "mfe_r": 2.0412,
+              "mae_r": 0.0623,
+              "exit_reason": "BREAKEVEN"
+            },
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2026-01-20",
+              "exit_date": "2026-02-04",
+              "entry": 676.546449,
+              "sl": 672.37,
+              "tp": 714.12,
+              "exit_price": 676.884384,
+              "realized_r": 0.081,
+              "mfe_r": 3.8035,
+              "mae_r": 0.8792,
+              "exit_reason": "BREAKEVEN"
+            },
+            {
+              "symbol": "SPY",
+              "side": "SHORT",
+              "entry_date": "2026-11-30",
+              "exit_date": "2026-12-14",
+              "entry": 733.73295,
+              "sl": 765.56,
+              "tp": 671.18,
+              "exit_price": 697.778708,
+              "realized_r": 1.13,
+              "mfe_r": 1.1438,
+              "mae_r": 0.2384,
+              "exit_reason": "END_OF_DATA"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "SHORT",
+              "entry_date": "2025-10-30",
+              "exit_date": "2025-11-14",
+              "entry": 110940.066888,
+              "sl": 118665.4,
+              "tp": 95755.87,
+              "exit_price": 95832.474696,
+              "realized_r": 1.929,
+              "mfe_r": 2.1927,
+              "mae_r": 0.0294,
+              "exit_reason": "TP"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "SHORT",
+              "entry_date": "2026-01-23",
+              "exit_date": "2026-01-31",
+              "entry": 90830.787192,
+              "sl": 97860.6,
+              "tp": 76989.33,
+              "exit_price": 77050.921464,
+              "realized_r": 1.936,
+              "mfe_r": 2.1359,
+              "mae_r": 0.0,
+              "exit_reason": "TP"
+            }
+          ]
+        }
+      },
+      "max_drawdown_pct": 3.03,
+      "net_return_pct": -1.78,
+      "ending_equity": 9822.29
+    },
+    "A1_NO_BE": {
+      "diagnostic": {
+        "overall_summary": {
+          "total_trades": 55,
+          "unsettled_dropped_trades": 0,
+          "win_rate_pct": 10.91,
+          "true_win_rate_pct": 10.91,
+          "breakeven_rate_pct": 3.64,
+          "loss_rate_pct": 85.45,
+          "profit_factor_gross": 0.672,
+          "profit_factor_net": 0.612,
+          "expectancy_r": -0.226,
+          "realized_payoff_ratio": 3.96,
+          "avg_win_r": 2.099,
+          "median_win_r": 2.2,
+          "max_win_r": 2.576,
+          "avg_loss_r": -0.53,
+          "median_loss_r": -0.405,
+          "max_loss_r": -1.909,
+          "total_fee_usd": 47.62,
+          "total_slippage_usd": 94.1,
+          "total_drag_usd": 141.72,
+          "total_drag_r": 2.384,
+          "gross_pnl_usd": -503.47,
+          "net_pnl_usd": -645.24
+        },
+        "by_side": {
+          "LONG": {
+            "trades": 38,
+            "win_rate_pct": 7.89,
+            "true_win_rate_pct": 7.89,
+            "breakeven_rate_pct": 5.26,
+            "loss_rate_pct": 86.84,
+            "profit_factor": 0.52,
+            "expectancy_r": -0.36,
+            "avg_win_r": 2.534,
+            "avg_loss_r": -0.643,
+            "net_pnl_usd": -706.91
+          },
+          "SHORT": {
+            "trades": 17,
+            "win_rate_pct": 17.65,
+            "true_win_rate_pct": 17.65,
+            "breakeven_rate_pct": 0.0,
+            "loss_rate_pct": 82.35,
+            "profit_factor": 1.326,
+            "expectancy_r": 0.075,
+            "avg_win_r": 1.665,
+            "avg_loss_r": -0.266,
+            "net_pnl_usd": 61.67
+          }
+        },
+        "by_symbol": {
+          "SPY": {
+            "trades": 18,
+            "win_rate_pct": 5.56,
+            "true_win_rate_pct": 5.56,
+            "breakeven_rate_pct": 0.0,
+            "loss_rate_pct": 94.44,
+            "profit_factor": 0.123,
+            "expectancy_r": -0.582,
+            "avg_win_r": 1.13,
+            "avg_loss_r": -0.683,
+            "net_pnl_usd": -390.78
+          },
+          "NVDA": {
+            "trades": 15,
+            "win_rate_pct": 13.33,
+            "true_win_rate_pct": 13.33,
+            "breakeven_rate_pct": 13.33,
+            "loss_rate_pct": 73.33,
+            "profit_factor": 0.81,
+            "expectancy_r": -0.079,
+            "avg_win_r": 2.521,
+            "avg_loss_r": -0.558,
+            "net_pnl_usd": -119.36
+          },
+          "BTC-USD": {
+            "trades": 22,
+            "win_rate_pct": 13.64,
+            "true_win_rate_pct": 13.64,
+            "breakeven_rate_pct": 0.0,
+            "loss_rate_pct": 86.36,
+            "profit_factor": 0.77,
+            "expectancy_r": -0.035,
+            "avg_win_r": 2.142,
+            "avg_loss_r": -0.378,
+            "net_pnl_usd": -135.1
+          }
+        },
+        "by_exit_reason": [
+          {
+            "exit_reason": "TP",
+            "count": 5,
+            "pct_of_total": 9.09,
+            "win_rate_pct": 100.0,
+            "avg_realized_r": 2.293,
+            "total_r": 11.467,
+            "avg_mfe_r": 2.574,
+            "avg_mae_r": 0.226
+          },
+          {
+            "exit_reason": "SL",
+            "count": 13,
+            "pct_of_total": 23.64,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": -1.115,
+            "total_r": -14.496,
+            "avg_mfe_r": 0.465,
+            "avg_mae_r": 1.299
+          },
+          {
+            "exit_reason": "BREAKEVEN",
+            "count": 0,
+            "pct_of_total": 0.0,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": 0.0,
+            "total_r": 0,
+            "avg_mfe_r": 0.0,
+            "avg_mae_r": 0.0
+          },
+          {
+            "exit_reason": "TIME_STOP",
+            "count": 36,
+            "pct_of_total": 65.45,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": -0.292,
+            "total_r": -10.524,
+            "avg_mfe_r": 0.813,
+            "avg_mae_r": 0.542
+          },
+          {
+            "exit_reason": "END_OF_DATA",
+            "count": 1,
+            "pct_of_total": 1.82,
+            "win_rate_pct": 100.0,
+            "avg_realized_r": 1.13,
+            "total_r": 1.13,
+            "avg_mfe_r": 1.144,
+            "avg_mae_r": 0.238
+          }
+        ],
+        "r_distribution": [
+          {
+            "bucket": "< -1.2R",
+            "count": 2,
+            "pct_of_total": 3.64
+          },
+          {
+            "bucket": "-1.2R to -0.8R",
+            "count": 12,
+            "pct_of_total": 21.82
+          },
+          {
+            "bucket": "-0.8R to -0.05R",
+            "count": 33,
+            "pct_of_total": 60.0
+          },
+          {
+            "bucket": "-0.05R to +0.05R",
+            "count": 2,
+            "pct_of_total": 3.64
+          },
+          {
+            "bucket": "+0.05R to +0.5R",
+            "count": 0,
+            "pct_of_total": 0.0
+          },
+          {
+            "bucket": "+0.5R to +1.0R",
+            "count": 0,
+            "pct_of_total": 0.0
+          },
+          {
+            "bucket": "+1.0R to +1.5R",
+            "count": 1,
+            "pct_of_total": 1.82
+          },
+          {
+            "bucket": "> +1.5R",
+            "count": 5,
+            "pct_of_total": 9.09
+          }
+        ],
+        "anomalies": {
+          "top_5_worst_losses": [
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2026-11-05",
+              "exit_date": "2026-11-06",
+              "entry": 765.852706,
+              "sl": 749.4,
+              "tp": 813.98,
+              "exit_price": 734.452597,
+              "realized_r": -1.909,
+              "mfe_r": 0.0,
+              "mae_r": 1.9008,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "NVDA",
+              "side": "LONG",
+              "entry_date": "2026-10-08",
+              "exit_date": "2026-10-15",
+              "entry": 229.81485,
+              "sl": 217.96,
+              "tp": 259.05,
+              "exit_price": 214.848955,
+              "realized_r": -1.262,
+              "mfe_r": 0.3148,
+              "mae_r": 1.4597,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2026-01-20",
+              "exit_date": "2026-02-05",
+              "entry": 676.546449,
+              "sl": 672.37,
+              "tp": 714.12,
+              "exit_price": 672.033815,
+              "realized_r": -1.08,
+              "mfe_r": 3.8035,
+              "mae_r": 1.4352,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "LONG",
+              "entry_date": "2025-09-22",
+              "exit_date": "2025-09-25",
+              "entry": 115256.43144,
+              "sl": 110256.81,
+              "tp": 127433.03,
+              "exit_price": 110168.604552,
+              "realized_r": -1.063,
+              "mfe_r": 0.0,
+              "mae_r": 1.3087,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "LONG",
+              "entry_date": "2025-06-17",
+              "exit_date": "2025-06-21",
+              "entry": 106879.552481,
+              "sl": 101121.45,
+              "tp": 121691.02,
+              "exit_price": 101040.55284,
+              "realized_r": -1.05,
+              "mfe_r": 0.0,
+              "mae_r": 1.0258,
+              "exit_reason": "SL"
+            }
+          ],
+          "top_5_smallest_wins": [
+            {
+              "symbol": "SPY",
+              "side": "SHORT",
+              "entry_date": "2026-11-30",
+              "exit_date": "2026-12-14",
+              "entry": 733.73295,
+              "sl": 765.56,
+              "tp": 671.18,
+              "exit_price": 697.778708,
+              "realized_r": 1.13,
+              "mfe_r": 1.1438,
+              "mae_r": 0.2384,
+              "exit_reason": "END_OF_DATA"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "SHORT",
+              "entry_date": "2025-10-30",
+              "exit_date": "2025-11-14",
+              "entry": 110940.066888,
+              "sl": 118665.4,
+              "tp": 95755.87,
+              "exit_price": 95832.474696,
+              "realized_r": 1.929,
+              "mfe_r": 2.1927,
+              "mae_r": 0.0294,
+              "exit_reason": "TP"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "SHORT",
+              "entry_date": "2026-01-23",
+              "exit_date": "2026-01-31",
+              "entry": 90830.787192,
+              "sl": 97860.6,
+              "tp": 76989.33,
+              "exit_price": 77050.921464,
+              "realized_r": 1.936,
+              "mfe_r": 2.1359,
+              "mae_r": 0.0,
+              "exit_reason": "TP"
+            },
+            {
+              "symbol": "NVDA",
+              "side": "LONG",
+              "entry_date": "2026-05-01",
+              "exit_date": "2026-05-14",
+              "entry": 199.35963,
+              "sl": 186.06,
+              "tp": 232.26,
+              "exit_price": 232.14387,
+              "realized_r": 2.465,
+              "mfe_r": 2.7267,
+              "mae_r": 0.4041,
+              "exit_reason": "TP"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "LONG",
+              "entry_date": "2025-06-24",
+              "exit_date": "2025-10-05",
+              "entry": 105655.972837,
+              "sl": 98286.2,
+              "tp": 124861.84,
+              "exit_price": 124761.950528,
+              "realized_r": 2.561,
+              "mfe_r": 2.7007,
+              "mae_r": 0.0677,
+              "exit_reason": "TP"
+            }
+          ]
+        }
+      },
+      "max_drawdown_pct": 3.36,
+      "net_return_pct": -2.15,
+      "ending_equity": 9784.92
+    },
+    "A2_BE_15R": {
+      "diagnostic": {
+        "overall_summary": {
+          "total_trades": 55,
+          "unsettled_dropped_trades": 0,
+          "win_rate_pct": 21.82,
+          "true_win_rate_pct": 14.55,
+          "breakeven_rate_pct": 10.91,
+          "loss_rate_pct": 74.55,
+          "profit_factor_gross": 0.715,
+          "profit_factor_net": 0.646,
+          "expectancy_r": -0.17,
+          "realized_payoff_ratio": 2.957,
+          "avg_win_r": 1.591,
+          "median_win_r": 1.933,
+          "max_win_r": 2.576,
+          "avg_loss_r": -0.538,
+          "median_loss_r": -0.426,
+          "max_loss_r": -1.909,
+          "total_fee_usd": 47.62,
+          "total_slippage_usd": 94.14,
+          "total_drag_usd": 141.76,
+          "total_drag_r": 2.386,
+          "gross_pnl_usd": -417.94,
+          "net_pnl_usd": -559.73
+        },
+        "by_side": {
+          "LONG": {
+            "trades": 38,
+            "win_rate_pct": 21.05,
+            "true_win_rate_pct": 13.16,
+            "breakeven_rate_pct": 13.16,
+            "loss_rate_pct": 73.68,
+            "profit_factor": 0.551,
+            "expectancy_r": -0.283,
+            "avg_win_r": 1.547,
+            "avg_loss_r": -0.659,
+            "net_pnl_usd": -627.72
+          },
+          "SHORT": {
+            "trades": 17,
+            "win_rate_pct": 23.53,
+            "true_win_rate_pct": 17.65,
+            "breakeven_rate_pct": 5.88,
+            "loss_rate_pct": 76.47,
+            "profit_factor": 1.372,
+            "expectancy_r": 0.082,
+            "avg_win_r": 1.665,
+            "avg_loss_r": -0.277,
+            "net_pnl_usd": 67.99
+          }
+        },
+        "by_symbol": {
+          "SPY": {
+            "trades": 18,
+            "win_rate_pct": 27.78,
+            "true_win_rate_pct": 16.67,
+            "breakeven_rate_pct": 11.11,
+            "loss_rate_pct": 72.22,
+            "profit_factor": 0.152,
+            "expectancy_r": -0.428,
+            "avg_win_r": 0.421,
+            "avg_loss_r": -0.694,
+            "net_pnl_usd": -330.26
+          },
+          "NVDA": {
+            "trades": 15,
+            "win_rate_pct": 20.0,
+            "true_win_rate_pct": 13.33,
+            "breakeven_rate_pct": 20.0,
+            "loss_rate_pct": 66.67,
+            "profit_factor": 0.835,
+            "expectancy_r": -0.066,
+            "avg_win_r": 2.521,
+            "avg_loss_r": -0.596,
+            "net_pnl_usd": -100.69
+          },
+          "BTC-USD": {
+            "trades": 22,
+            "win_rate_pct": 18.18,
+            "true_win_rate_pct": 13.64,
+            "breakeven_rate_pct": 4.55,
+            "loss_rate_pct": 81.82,
+            "profit_factor": 0.778,
+            "expectancy_r": -0.029,
+            "avg_win_r": 2.142,
+            "avg_loss_r": -0.393,
+            "net_pnl_usd": -128.78
+          }
+        },
+        "by_exit_reason": [
+          {
+            "exit_reason": "TP",
+            "count": 5,
+            "pct_of_total": 9.09,
+            "win_rate_pct": 100.0,
+            "avg_realized_r": 2.293,
+            "total_r": 11.467,
+            "avg_mfe_r": 2.574,
+            "avg_mae_r": 0.226
+          },
+          {
+            "exit_reason": "SL",
+            "count": 12,
+            "pct_of_total": 21.82,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": -1.118,
+            "total_r": -13.416,
+            "avg_mfe_r": 0.187,
+            "avg_mae_r": 1.288
+          },
+          {
+            "exit_reason": "BREAKEVEN",
+            "count": 6,
+            "pct_of_total": 10.91,
+            "win_rate_pct": 33.33,
+            "avg_realized_r": 0.033,
+            "total_r": 0.196,
+            "avg_mfe_r": 2.088,
+            "avg_mae_r": 0.277
+          },
+          {
+            "exit_reason": "TIME_STOP",
+            "count": 31,
+            "pct_of_total": 56.36,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": -0.281,
+            "total_r": -8.721,
+            "avg_mfe_r": 0.562,
+            "avg_mae_r": 0.55
+          },
+          {
+            "exit_reason": "END_OF_DATA",
+            "count": 1,
+            "pct_of_total": 1.82,
+            "win_rate_pct": 100.0,
+            "avg_realized_r": 1.13,
+            "total_r": 1.13,
+            "avg_mfe_r": 1.144,
+            "avg_mae_r": 0.238
+          }
+        ],
+        "r_distribution": [
+          {
+            "bucket": "< -1.2R",
+            "count": 2,
+            "pct_of_total": 3.64
+          },
+          {
+            "bucket": "-1.2R to -0.8R",
+            "count": 10,
+            "pct_of_total": 18.18
+          },
+          {
+            "bucket": "-0.8R to -0.05R",
+            "count": 29,
+            "pct_of_total": 52.73
+          },
+          {
+            "bucket": "-0.05R to +0.05R",
+            "count": 6,
+            "pct_of_total": 10.91
+          },
+          {
+            "bucket": "+0.05R to +0.5R",
+            "count": 2,
+            "pct_of_total": 3.64
+          },
+          {
+            "bucket": "+0.5R to +1.0R",
+            "count": 0,
+            "pct_of_total": 0.0
+          },
+          {
+            "bucket": "+1.0R to +1.5R",
+            "count": 1,
+            "pct_of_total": 1.82
+          },
+          {
+            "bucket": "> +1.5R",
+            "count": 5,
+            "pct_of_total": 9.09
+          }
+        ],
+        "anomalies": {
+          "top_5_worst_losses": [
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2026-11-05",
+              "exit_date": "2026-11-06",
+              "entry": 765.852706,
+              "sl": 749.4,
+              "tp": 813.98,
+              "exit_price": 734.452597,
+              "realized_r": -1.909,
+              "mfe_r": 0.0,
+              "mae_r": 1.9008,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "NVDA",
+              "side": "LONG",
+              "entry_date": "2026-10-08",
+              "exit_date": "2026-10-15",
+              "entry": 229.81485,
+              "sl": 217.96,
+              "tp": 259.05,
+              "exit_price": 214.848955,
+              "realized_r": -1.262,
+              "mfe_r": 0.3148,
+              "mae_r": 1.4597,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "LONG",
+              "entry_date": "2025-09-22",
+              "exit_date": "2025-09-25",
+              "entry": 115256.43144,
+              "sl": 110256.81,
+              "tp": 127433.03,
+              "exit_price": 110168.604552,
+              "realized_r": -1.063,
+              "mfe_r": 0.0,
+              "mae_r": 1.3087,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "LONG",
+              "entry_date": "2025-06-17",
+              "exit_date": "2025-06-21",
+              "entry": 106879.552481,
+              "sl": 101121.45,
+              "tp": 121691.02,
+              "exit_price": 101040.55284,
+              "realized_r": -1.05,
+              "mfe_r": 0.0,
+              "mae_r": 1.0258,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2026-09-08",
+              "exit_date": "2026-09-16",
+              "entry": 765.392505,
+              "sl": 752.04,
+              "tp": 797.44,
+              "exit_price": 751.66398,
+              "realized_r": -1.028,
+              "mfe_r": 0.0,
+              "mae_r": 1.3218,
+              "exit_reason": "SL"
+            }
+          ],
+          "top_5_smallest_wins": [
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2025-10-14",
+              "exit_date": "2025-10-16",
+              "entry": 650.48071,
+              "sl": 644.31,
+              "tp": 690.86,
+              "exit_price": 650.805625,
+              "realized_r": 0.053,
+              "mfe_r": 2.0412,
+              "mae_r": 0.0623,
+              "exit_reason": "BREAKEVEN"
+            },
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2026-01-20",
+              "exit_date": "2026-02-04",
+              "entry": 676.546449,
+              "sl": 672.37,
+              "tp": 714.12,
+              "exit_price": 676.884384,
+              "realized_r": 0.081,
+              "mfe_r": 3.8035,
+              "mae_r": 0.8792,
+              "exit_reason": "BREAKEVEN"
+            },
+            {
+              "symbol": "SPY",
+              "side": "SHORT",
+              "entry_date": "2026-11-30",
+              "exit_date": "2026-12-14",
+              "entry": 733.73295,
+              "sl": 765.56,
+              "tp": 671.18,
+              "exit_price": 697.778708,
+              "realized_r": 1.13,
+              "mfe_r": 1.1438,
+              "mae_r": 0.2384,
+              "exit_reason": "END_OF_DATA"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "SHORT",
+              "entry_date": "2025-10-30",
+              "exit_date": "2025-11-14",
+              "entry": 110940.066888,
+              "sl": 118665.4,
+              "tp": 95755.87,
+              "exit_price": 95832.474696,
+              "realized_r": 1.929,
+              "mfe_r": 2.1927,
+              "mae_r": 0.0294,
+              "exit_reason": "TP"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "SHORT",
+              "entry_date": "2026-01-23",
+              "exit_date": "2026-01-31",
+              "entry": 90830.787192,
+              "sl": 97860.6,
+              "tp": 76989.33,
+              "exit_price": 77050.921464,
+              "realized_r": 1.936,
+              "mfe_r": 2.1359,
+              "mae_r": 0.0,
+              "exit_reason": "TP"
+            }
+          ]
+        }
+      },
+      "max_drawdown_pct": 3.12,
+      "net_return_pct": -1.87,
+      "ending_equity": 9813.42
+    },
+    "A3_PARTIAL_1R": {
+      "diagnostic": {
+        "overall_summary": {
+          "total_trades": 55,
+          "unsettled_dropped_trades": 0,
+          "win_rate_pct": 30.91,
+          "true_win_rate_pct": 30.91,
+          "breakeven_rate_pct": 3.64,
+          "loss_rate_pct": 65.45,
+          "profit_factor_gross": 0.726,
+          "profit_factor_net": 0.651,
+          "expectancy_r": -0.12,
+          "realized_payoff_ratio": 1.457,
+          "avg_win_r": 0.842,
+          "median_win_r": 0.5,
+          "max_win_r": 1.784,
+          "avg_loss_r": -0.578,
+          "median_loss_r": -0.458,
+          "max_loss_r": -1.909,
+          "total_fee_usd": 47.51,
+          "total_slippage_usd": 94.08,
+          "total_drag_usd": 141.59,
+          "total_drag_r": 2.384,
+          "gross_pnl_usd": -381.06,
+          "net_pnl_usd": -522.72
+        },
+        "by_side": {
+          "LONG": {
+            "trades": 38,
+            "win_rate_pct": 28.95,
+            "true_win_rate_pct": 28.95,
+            "breakeven_rate_pct": 5.26,
+            "loss_rate_pct": 65.79,
+            "profit_factor": 0.528,
+            "expectancy_r": -0.234,
+            "avg_win_r": 0.825,
+            "avg_loss_r": -0.716,
+            "net_pnl_usd": -637.76
+          },
+          "SHORT": {
+            "trades": 17,
+            "win_rate_pct": 35.29,
+            "true_win_rate_pct": 35.29,
+            "breakeven_rate_pct": 0.0,
+            "loss_rate_pct": 64.71,
+            "profit_factor": 1.774,
+            "expectancy_r": 0.136,
+            "avg_win_r": 0.873,
+            "avg_loss_r": -0.267,
+            "net_pnl_usd": 115.04
+          }
+        },
+        "by_symbol": {
+          "SPY": {
+            "trades": 18,
+            "win_rate_pct": 38.89,
+            "true_win_rate_pct": 38.89,
+            "breakeven_rate_pct": 0.0,
+            "loss_rate_pct": 61.11,
+            "profit_factor": 0.398,
+            "expectancy_r": -0.267,
+            "avg_win_r": 0.58,
+            "avg_loss_r": -0.806,
+            "net_pnl_usd": -230.25
+          },
+          "NVDA": {
+            "trades": 15,
+            "win_rate_pct": 33.33,
+            "true_win_rate_pct": 33.33,
+            "breakeven_rate_pct": 13.33,
+            "loss_rate_pct": 53.33,
+            "profit_factor": 0.805,
+            "expectancy_r": -0.056,
+            "avg_win_r": 0.927,
+            "avg_loss_r": -0.674,
+            "net_pnl_usd": -109.57
+          },
+          "BTC-USD": {
+            "trades": 22,
+            "win_rate_pct": 22.73,
+            "true_win_rate_pct": 22.73,
+            "breakeven_rate_pct": 0.0,
+            "loss_rate_pct": 77.27,
+            "profit_factor": 0.67,
+            "expectancy_r": -0.043,
+            "avg_win_r": 1.125,
+            "avg_loss_r": -0.386,
+            "net_pnl_usd": -182.9
+          }
+        },
+        "by_exit_reason": [
+          {
+            "exit_reason": "TP",
+            "count": 5,
+            "pct_of_total": 9.09,
+            "win_rate_pct": 100.0,
+            "avg_realized_r": 1.634,
+            "total_r": 8.169,
+            "avg_mfe_r": 2.574,
+            "avg_mae_r": 0.226
+          },
+          {
+            "exit_reason": "SL",
+            "count": 12,
+            "pct_of_total": 21.82,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": -1.118,
+            "total_r": -13.416,
+            "avg_mfe_r": 0.187,
+            "avg_mae_r": 1.288
+          },
+          {
+            "exit_reason": "BREAKEVEN",
+            "count": 0,
+            "pct_of_total": 0.0,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": 0.0,
+            "total_r": 0,
+            "avg_mfe_r": 0.0,
+            "avg_mae_r": 0.0
+          },
+          {
+            "exit_reason": "TIME_STOP",
+            "count": 26,
+            "pct_of_total": 47.27,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": -0.288,
+            "total_r": -7.494,
+            "avg_mfe_r": 0.448,
+            "avg_mae_r": 0.552
+          },
+          {
+            "exit_reason": "END_OF_DATA",
+            "count": 1,
+            "pct_of_total": 1.82,
+            "win_rate_pct": 100.0,
+            "avg_realized_r": 1.059,
+            "total_r": 1.059,
+            "avg_mfe_r": 1.144,
+            "avg_mae_r": 0.238
+          },
+          {
+            "exit_reason": "PARTIAL_BE",
+            "count": 11,
+            "pct_of_total": 20.0,
+            "win_rate_pct": 100.0,
+            "avg_realized_r": 0.463,
+            "total_r": 5.09,
+            "avg_mfe_r": 1.664,
+            "avg_mae_r": 0.339
+          }
+        ],
+        "r_distribution": [
+          {
+            "bucket": "< -1.2R",
+            "count": 2,
+            "pct_of_total": 3.64
+          },
+          {
+            "bucket": "-1.2R to -0.8R",
+            "count": 10,
+            "pct_of_total": 18.18
+          },
+          {
+            "bucket": "-0.8R to -0.05R",
+            "count": 24,
+            "pct_of_total": 43.64
+          },
+          {
+            "bucket": "-0.05R to +0.05R",
+            "count": 2,
+            "pct_of_total": 3.64
+          },
+          {
+            "bucket": "+0.05R to +0.5R",
+            "count": 11,
+            "pct_of_total": 20.0
+          },
+          {
+            "bucket": "+0.5R to +1.0R",
+            "count": 0,
+            "pct_of_total": 0.0
+          },
+          {
+            "bucket": "+1.0R to +1.5R",
+            "count": 3,
+            "pct_of_total": 5.45
+          },
+          {
+            "bucket": "> +1.5R",
+            "count": 3,
+            "pct_of_total": 5.45
+          }
+        ],
+        "anomalies": {
+          "top_5_worst_losses": [
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2026-11-05",
+              "exit_date": "2026-11-06",
+              "entry": 765.852706,
+              "sl": 749.4,
+              "tp": 813.98,
+              "exit_price": 734.452597,
+              "realized_r": -1.909,
+              "mfe_r": 0.0,
+              "mae_r": 1.9008,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "NVDA",
+              "side": "LONG",
+              "entry_date": "2026-10-08",
+              "exit_date": "2026-10-15",
+              "entry": 229.81485,
+              "sl": 217.96,
+              "tp": 259.05,
+              "exit_price": 214.848955,
+              "realized_r": -1.262,
+              "mfe_r": 0.3148,
+              "mae_r": 1.4597,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "LONG",
+              "entry_date": "2025-09-22",
+              "exit_date": "2025-09-25",
+              "entry": 115256.43144,
+              "sl": 110256.81,
+              "tp": 127433.03,
+              "exit_price": 110168.604552,
+              "realized_r": -1.063,
+              "mfe_r": 0.0,
+              "mae_r": 1.3087,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "LONG",
+              "entry_date": "2025-06-17",
+              "exit_date": "2025-06-21",
+              "entry": 106879.552481,
+              "sl": 101121.45,
+              "tp": 121691.02,
+              "exit_price": 101040.55284,
+              "realized_r": -1.05,
+              "mfe_r": 0.0,
+              "mae_r": 1.0258,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2026-09-08",
+              "exit_date": "2026-09-16",
+              "entry": 765.392505,
+              "sl": 752.04,
+              "tp": 797.44,
+              "exit_price": 751.66398,
+              "realized_r": -1.028,
+              "mfe_r": 0.0,
+              "mae_r": 1.3218,
+              "exit_reason": "SL"
+            }
+          ],
+          "top_5_smallest_wins": [
+            {
+              "symbol": "NVDA",
+              "side": "LONG",
+              "entry_date": "2026-08-20",
+              "exit_date": "2026-09-14",
+              "entry": 216.198045,
+              "sl": 202.16,
+              "tp": 250.92,
+              "exit_price": 210.797468,
+              "realized_r": 0.304,
+              "mfe_r": 1.2769,
+              "mae_r": 0.6774,
+              "exit_reason": "PARTIAL_BE"
+            },
+            {
+              "symbol": "NVDA",
+              "side": "SHORT",
+              "entry_date": "2026-03-25",
+              "exit_date": "2026-04-08",
+              "entry": 179.480215,
+              "sl": 191.65,
+              "tp": 155.41,
+              "exit_price": 183.877397,
+              "realized_r": 0.316,
+              "mfe_r": 1.3021,
+              "mae_r": 0.416,
+              "exit_reason": "PARTIAL_BE"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "SHORT",
+              "entry_date": "2026-06-15",
+              "exit_date": "2026-07-21",
+              "entry": 66096.990072,
+              "sl": 70987.89,
+              "tp": 56473.95,
+              "exit_price": 65951.418061,
+              "realized_r": 0.483,
+              "mfe_r": 1.7071,
+              "mae_r": 0.17,
+              "exit_reason": "PARTIAL_BE"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "SHORT",
+              "entry_date": "2026-02-25",
+              "exit_date": "2026-03-02",
+              "entry": 69671.388264,
+              "sl": 76107.97,
+              "tp": 56965.57,
+              "exit_price": 69517.943998,
+              "realized_r": 0.487,
+              "mfe_r": 1.0268,
+              "mae_r": 0.0579,
+              "exit_reason": "PARTIAL_BE"
+            },
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2025-09-25",
+              "exit_date": "2025-10-10",
+              "entry": 648.934305,
+              "sl": 638.24,
+              "tp": 674.54,
+              "exit_price": 649.258447,
+              "realized_r": 0.5,
+              "mfe_r": 1.6665,
+              "mae_r": 0.2864,
+              "exit_reason": "PARTIAL_BE"
+            }
+          ]
+        }
+      },
+      "max_drawdown_pct": 2.55,
+      "net_return_pct": -1.74,
+      "ending_equity": 9825.76
+    },
+    "A4_TRAIL_1R": {
+      "diagnostic": {
+        "overall_summary": {
+          "total_trades": 55,
+          "unsettled_dropped_trades": 0,
+          "win_rate_pct": 29.09,
+          "true_win_rate_pct": 27.27,
+          "breakeven_rate_pct": 7.27,
+          "loss_rate_pct": 65.45,
+          "profit_factor_gross": 0.647,
+          "profit_factor_net": 0.578,
+          "expectancy_r": -0.101,
+          "realized_payoff_ratio": 1.77,
+          "avg_win_r": 1.023,
+          "median_win_r": 0.671,
+          "max_win_r": 3.02,
+          "avg_loss_r": -0.578,
+          "median_loss_r": -0.458,
+          "max_loss_r": -1.909,
+          "total_fee_usd": 47.45,
+          "total_slippage_usd": 93.99,
+          "total_drag_usd": 141.44,
+          "total_drag_r": 2.383,
+          "gross_pnl_usd": -491.31,
+          "net_pnl_usd": -632.77
+        },
+        "by_side": {
+          "LONG": {
+            "trades": 38,
+            "win_rate_pct": 28.95,
+            "true_win_rate_pct": 26.32,
+            "breakeven_rate_pct": 7.89,
+            "loss_rate_pct": 65.79,
+            "profit_factor": 0.432,
+            "expectancy_r": -0.217,
+            "avg_win_r": 0.972,
+            "avg_loss_r": -0.716,
+            "net_pnl_usd": -767.19
+          },
+          "SHORT": {
+            "trades": 17,
+            "win_rate_pct": 29.41,
+            "true_win_rate_pct": 29.41,
+            "breakeven_rate_pct": 5.88,
+            "loss_rate_pct": 64.71,
+            "profit_factor": 1.903,
+            "expectancy_r": 0.158,
+            "avg_win_r": 1.125,
+            "avg_loss_r": -0.267,
+            "net_pnl_usd": 134.42
+          }
+        },
+        "by_symbol": {
+          "SPY": {
+            "trades": 18,
+            "win_rate_pct": 38.89,
+            "true_win_rate_pct": 33.33,
+            "breakeven_rate_pct": 5.56,
+            "loss_rate_pct": 61.11,
+            "profit_factor": 0.412,
+            "expectancy_r": -0.155,
+            "avg_win_r": 1.013,
+            "avg_loss_r": -0.806,
+            "net_pnl_usd": -225.02
+          },
+          "NVDA": {
+            "trades": 15,
+            "win_rate_pct": 33.33,
+            "true_win_rate_pct": 33.33,
+            "breakeven_rate_pct": 13.33,
+            "loss_rate_pct": 53.33,
+            "profit_factor": 0.648,
+            "expectancy_r": -0.116,
+            "avg_win_r": 0.748,
+            "avg_loss_r": -0.674,
+            "net_pnl_usd": -198.2
+          },
+          "BTC-USD": {
+            "trades": 22,
+            "win_rate_pct": 18.18,
+            "true_win_rate_pct": 18.18,
+            "breakeven_rate_pct": 4.55,
+            "loss_rate_pct": 77.27,
+            "profit_factor": 0.623,
+            "expectancy_r": -0.047,
+            "avg_win_r": 1.381,
+            "avg_loss_r": -0.386,
+            "net_pnl_usd": -209.55
+          }
+        },
+        "by_exit_reason": [
+          {
+            "exit_reason": "TP",
+            "count": 0,
+            "pct_of_total": 0.0,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": 0.0,
+            "total_r": 0,
+            "avg_mfe_r": 0.0,
+            "avg_mae_r": 0.0
+          },
+          {
+            "exit_reason": "SL",
+            "count": 12,
+            "pct_of_total": 21.82,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": -1.118,
+            "total_r": -13.416,
+            "avg_mfe_r": 0.187,
+            "avg_mae_r": 1.288
+          },
+          {
+            "exit_reason": "BREAKEVEN",
+            "count": 0,
+            "pct_of_total": 0.0,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": 0.0,
+            "total_r": 0,
+            "avg_mfe_r": 0.0,
+            "avg_mae_r": 0.0
+          },
+          {
+            "exit_reason": "TIME_STOP",
+            "count": 26,
+            "pct_of_total": 47.27,
+            "win_rate_pct": 0.0,
+            "avg_realized_r": -0.288,
+            "total_r": -7.494,
+            "avg_mfe_r": 0.448,
+            "avg_mae_r": 0.552
+          },
+          {
+            "exit_reason": "END_OF_DATA",
+            "count": 1,
+            "pct_of_total": 1.82,
+            "win_rate_pct": 100.0,
+            "avg_realized_r": 1.13,
+            "total_r": 1.13,
+            "avg_mfe_r": 1.144,
+            "avg_mae_r": 0.238
+          },
+          {
+            "exit_reason": "TRAIL_STOP",
+            "count": 16,
+            "pct_of_total": 29.09,
+            "win_rate_pct": 87.5,
+            "avg_realized_r": 0.889,
+            "total_r": 14.218,
+            "avg_mfe_r": 1.939,
+            "avg_mae_r": 0.261
+          }
+        ],
+        "r_distribution": [
+          {
+            "bucket": "< -1.2R",
+            "count": 2,
+            "pct_of_total": 3.64
+          },
+          {
+            "bucket": "-1.2R to -0.8R",
+            "count": 10,
+            "pct_of_total": 18.18
+          },
+          {
+            "bucket": "-0.8R to -0.05R",
+            "count": 24,
+            "pct_of_total": 43.64
+          },
+          {
+            "bucket": "-0.05R to +0.05R",
+            "count": 4,
+            "pct_of_total": 7.27
+          },
+          {
+            "bucket": "+0.05R to +0.5R",
+            "count": 4,
+            "pct_of_total": 7.27
+          },
+          {
+            "bucket": "+0.5R to +1.0R",
+            "count": 6,
+            "pct_of_total": 10.91
+          },
+          {
+            "bucket": "+1.0R to +1.5R",
+            "count": 2,
+            "pct_of_total": 3.64
+          },
+          {
+            "bucket": "> +1.5R",
+            "count": 3,
+            "pct_of_total": 5.45
+          }
+        ],
+        "anomalies": {
+          "top_5_worst_losses": [
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2026-11-05",
+              "exit_date": "2026-11-06",
+              "entry": 765.852706,
+              "sl": 749.4,
+              "tp": 813.98,
+              "exit_price": 734.452597,
+              "realized_r": -1.909,
+              "mfe_r": 0.0,
+              "mae_r": 1.9008,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "NVDA",
+              "side": "LONG",
+              "entry_date": "2026-10-08",
+              "exit_date": "2026-10-15",
+              "entry": 229.81485,
+              "sl": 217.96,
+              "tp": 259.05,
+              "exit_price": 214.848955,
+              "realized_r": -1.262,
+              "mfe_r": 0.3148,
+              "mae_r": 1.4597,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "LONG",
+              "entry_date": "2025-09-22",
+              "exit_date": "2025-09-25",
+              "entry": 115256.43144,
+              "sl": 110256.81,
+              "tp": 127433.03,
+              "exit_price": 110168.604552,
+              "realized_r": -1.063,
+              "mfe_r": 0.0,
+              "mae_r": 1.3087,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "LONG",
+              "entry_date": "2025-06-17",
+              "exit_date": "2025-06-21",
+              "entry": 106879.552481,
+              "sl": 101121.45,
+              "tp": 121691.02,
+              "exit_price": 101040.55284,
+              "realized_r": -1.05,
+              "mfe_r": 0.0,
+              "mae_r": 1.0258,
+              "exit_reason": "SL"
+            },
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2026-09-08",
+              "exit_date": "2026-09-16",
+              "entry": 765.392505,
+              "sl": 752.04,
+              "tp": 797.44,
+              "exit_price": 751.66398,
+              "realized_r": -1.028,
+              "mfe_r": 0.0,
+              "mae_r": 1.3218,
+              "exit_reason": "SL"
+            }
+          ],
+          "top_5_smallest_wins": [
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2025-12-12",
+              "exit_date": "2026-01-20",
+              "entry": 672.9363,
+              "sl": 657.39,
+              "tp": 710.63,
+              "exit_price": 674.811403,
+              "realized_r": 0.121,
+              "mfe_r": 1.1423,
+              "mae_r": 0.5725,
+              "exit_reason": "TRAIL_STOP"
+            },
+            {
+              "symbol": "NVDA",
+              "side": "LONG",
+              "entry_date": "2026-08-20",
+              "exit_date": "2026-09-10",
+              "entry": 216.198045,
+              "sl": 202.16,
+              "tp": 250.92,
+              "exit_price": 219.975311,
+              "realized_r": 0.269,
+              "mfe_r": 1.2769,
+              "mae_r": 0.6774,
+              "exit_reason": "TRAIL_STOP"
+            },
+            {
+              "symbol": "NVDA",
+              "side": "SHORT",
+              "entry_date": "2026-03-25",
+              "exit_date": "2026-04-01",
+              "entry": 179.480215,
+              "sl": 191.65,
+              "tp": 155.41,
+              "exit_price": 175.891528,
+              "realized_r": 0.295,
+              "mfe_r": 1.3021,
+              "mae_r": 0.0,
+              "exit_reason": "TRAIL_STOP"
+            },
+            {
+              "symbol": "SPY",
+              "side": "LONG",
+              "entry_date": "2025-10-22",
+              "exit_date": "2025-11-06",
+              "entry": 658.379025,
+              "sl": 642.48,
+              "tp": 696.97,
+              "exit_price": 666.106258,
+              "realized_r": 0.486,
+              "mfe_r": 1.507,
+              "mae_r": 0.0,
+              "exit_reason": "TRAIL_STOP"
+            },
+            {
+              "symbol": "BTC-USD",
+              "side": "SHORT",
+              "entry_date": "2025-10-30",
+              "exit_date": "2025-11-11",
+              "entry": 110940.066888,
+              "sl": 118665.4,
+              "tp": 95755.87,
+              "exit_price": 106772.745528,
+              "realized_r": 0.511,
+              "mfe_r": 1.5505,
+              "mae_r": 0.0294,
+              "exit_reason": "TRAIL_STOP"
+            }
+          ]
+        }
+      },
+      "max_drawdown_pct": 2.38,
+      "net_return_pct": -2.11,
+      "ending_equity": 9789.08
+    }
+  }
+}

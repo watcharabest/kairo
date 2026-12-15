@@ -263,7 +263,7 @@ async function hydrateFromSupabase(): Promise<LiveTelemetryResponse | null> {
   if (!supabase) return null;
 
   try {
-    const [runsRes, logsRes, ledgerRes, riskRes] = await Promise.all([
+    const [runsRes, logsRes, ledgerRes, riskRes, pendingPicksRes] = await Promise.all([
       supabase
         .from("kairo_bot_runs")
         .select("*")
@@ -279,11 +279,16 @@ async function hydrateFromSupabase(): Promise<LiveTelemetryResponse | null> {
         .select("*")
         .order("created_at", { ascending: true }),
       supabase.from("kairo_risk_state").select("*").limit(1),
+      supabase
+        .from("kairo_trade_picks")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "pending"),
     ]);
 
     const runs = (runsRes.data ?? []) as Array<Record<string, unknown>>;
     const rawLogs = (logsRes.data ?? []) as Array<Record<string, unknown>>;
     const ledgerRows = (ledgerRes.data ?? []) as Array<Record<string, unknown>>;
+    const pendingCount = Number(pendingPicksRes.count ?? 0) || 0;
     const riskRow =
       riskRes.data && riskRes.data.length > 0
         ? asRecord(riskRes.data[0])
@@ -314,7 +319,11 @@ async function hydrateFromSupabase(): Promise<LiveTelemetryResponse | null> {
             ? latestRunRow.finished_at
             : null,
         demo_mode: Boolean(summary.demo_mode),
-        picks_created: Number(summary.picks_created ?? 0) || 0,
+        picks_created:
+          Number(summary.picks_created ?? 0) ||
+          Number(summary.bear_short_picks ?? 0) ||
+          0,
+        active_pending_picks: pendingCount,
         scanned: Number(summary.scanned ?? 0) || 0,
       };
     }
@@ -372,23 +381,31 @@ async function hydrateFromSupabase(): Promise<LiveTelemetryResponse | null> {
     for (const row of logsToProcess) {
       const meta = asRecord(row.meta);
       const tel = asRecord(meta.telemetry);
-      const rawAgentId =
-        typeof tel.agent_id === "string"
+      const stage = String(row.stage ?? "");
+      const isLegacyBearBlock =
+        stage === "scan_complete" &&
+        meta.regime_blocked === true &&
+        typeof tel.agent_id !== "string";
+      const rawAgentId = isLegacyBearBlock
+        ? "gatekeeper"
+        : typeof tel.agent_id === "string"
           ? (tel.agent_id as AgentId)
-          : STAGE_TO_AGENT[String(row.stage ?? "")];
+          : STAGE_TO_AGENT[stage];
 
       if (!rawAgentId || !VALID_AGENTS.has(rawAgentId)) continue;
       const current = agentMap.get(rawAgentId);
       if (!current) continue;
 
       let state: AgentState = "ACTIVE";
-      if (typeof tel.state === "string" && VALID_STATES.has(tel.state as AgentState)) {
+      if (isLegacyBearBlock) {
+        state = "REJECT";
+      } else if (typeof tel.state === "string" && VALID_STATES.has(tel.state as AgentState)) {
         state = tel.state as AgentState;
       } else {
         const lvl = String(row.level ?? "INFO").toUpperCase();
         if (lvl === "ERROR") state = "ERROR";
         else if (lvl === "WARN") state = "REJECT";
-        else if (String(row.stage ?? "") === "pick_created") state = "ALERT";
+        else if (stage === "pick_created") state = "ALERT";
         else state = "PASS";
       }
 

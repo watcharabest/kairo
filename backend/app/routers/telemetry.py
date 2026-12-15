@@ -231,6 +231,19 @@ def get_live_telemetry(
         auto_settlement=auto_settlement,
     )
 
+    active_pending_picks = 0
+    if db is not None:
+        try:
+            p_resp = (
+                db.table("kairo_trade_picks")
+                .select("id")
+                .eq("status", "pending")
+                .execute()
+            )
+            active_pending_picks = len(p_resp.data or [])
+        except Exception as exc:
+            logger.warning("Telemetry failed to count pending picks: %s", exc)
+
     latest_run_meta: dict[str, Any] | None = None
     if latest_run is not None:
         summary = (
@@ -245,7 +258,10 @@ def get_live_telemetry(
             "started_at": latest_run.get("started_at"),
             "finished_at": latest_run.get("finished_at"),
             "demo_mode": bool(summary.get("demo_mode", False)),
-            "picks_created": int(summary.get("picks_created") or 0),
+            "picks_created": int(
+                summary.get("picks_created") or summary.get("bear_short_picks") or 0
+            ),
+            "active_pending_picks": active_pending_picks,
             "scanned": int(summary.get("scanned") or 0),
         }
 

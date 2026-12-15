@@ -186,6 +186,7 @@ export interface TradePick {
   market: Market;
   strategy?: string | null;
   strategy_name: string;
+  side?: "LONG" | "SHORT" | null;
   win_prob: number;
   entry_low: number;
   entry_high: number;
@@ -458,6 +459,7 @@ export interface LatestRunTelemetry {
   finished_at?: string | null;
   demo_mode?: boolean;
   picks_created?: number;
+  active_pending_picks?: number;
   scanned?: number;
 }
 

@@ -169,7 +169,8 @@ def test_gatekeeper_emits_reject_telemetry_on_bear_regime(
         if (ev := extract_telemetry_event_from_log(row)) is not None
     ]
     gatekeeper_events = [ev for ev in parsed_events if ev.agent_id == "gatekeeper"]
-    assert len(gatekeeper_events) == 1
+    assert len(gatekeeper_events) >= 1
+    assert all(ev.state == "REJECT" for ev in gatekeeper_events)
     gk = gatekeeper_events[0]
     assert gk.state == "REJECT"
     assert gk.ticker == "SPY"
@@ -188,7 +189,7 @@ def test_gatekeeper_emits_reject_telemetry_on_bear_regime(
     assert live_resp.status_code == 200
     agents_by_id = {a["agent_id"]: a for a in live_resp.json()["agents"]}
     assert agents_by_id["gatekeeper"]["state"] == "REJECT"
-    assert agents_by_id["gatekeeper"]["reject_count"] == 1
+    assert agents_by_id["gatekeeper"]["reject_count"] >= 1
     assert agents_by_id["gatekeeper"]["last_formula"] == "EMA30 > EMA90"
 
 

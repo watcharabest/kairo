@@ -68,6 +68,7 @@ def evaluate_gap_guardrail(
     prev_close: float | None = None,
     max_chase_atr: float | None = None,
     max_overnight_shock_atr: float | None = None,
+    side: str | None = None,
 ) -> GapGuardrailResult:
     """Evaluate whether a planned trade setup is still actionable at the live/open price.
 
@@ -154,7 +155,16 @@ def evaluate_gap_guardrail(
             threshold_formula=formula,
         )
 
-    raw_gap_pct = (live_price - planned_entry) / planned_entry
+    is_short = (
+        str(side).upper().strip() in ("SHORT", "SELL")
+        if side is not None
+        else (stop_loss > planned_entry)
+    )
+    raw_gap_pct = (
+        (planned_entry - live_price) / planned_entry
+        if is_short
+        else (live_price - planned_entry) / planned_entry
+    )
     gap_pct = round(raw_gap_pct, 4)
 
     raw_gap_atr: float | None = None
@@ -164,14 +174,19 @@ def evaluate_gap_guardrail(
 
     if use_atr:
         assert atr is not None
-        raw_gap_atr = (live_price - planned_entry) / atr
+        raw_gap_atr = (
+            (planned_entry - live_price) / atr
+            if is_short
+            else (live_price - planned_entry) / atr
+        )
         gap_atr = round(raw_gap_atr, 3)
         if has_prev_close:
             assert prev_close is not None
             raw_overnight_atr = (live_price - prev_close) / atr
             overnight_gap_atr = round(raw_overnight_atr, 3)
 
-    if live_price <= stop_loss:
+    sl_broken = (live_price >= stop_loss) if is_short else (live_price <= stop_loss)
+    if sl_broken:
         return GapGuardrailResult(
             status="INVALIDATED_GAP",
             planned_entry=planned_entry,
@@ -191,10 +206,15 @@ def evaluate_gap_guardrail(
             threshold_formula=formula,
         )
 
-    raw_effective_rr = (target_price - live_price) / (live_price - stop_loss)
+    raw_effective_rr = (
+        (live_price - target_price) / (stop_loss - live_price)
+        if is_short
+        else (target_price - live_price) / (live_price - stop_loss)
+    )
     effective_rr = round(raw_effective_rr, 2)
 
-    if live_price >= target_price:
+    tp_reached = (live_price <= target_price) if is_short else (live_price >= target_price)
+    if tp_reached:
         return GapGuardrailResult(
             status="WAIT_PULLBACK",
             planned_entry=planned_entry,

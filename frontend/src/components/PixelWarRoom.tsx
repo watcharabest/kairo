@@ -1149,7 +1149,10 @@ export function PixelWarRoom({
               <span className="text-[#71717A]">SIGNALS </span>
               <strong className="text-[#10B981]">
                 <AnimatedNumber
-                  value={latestRun?.picks_created ?? 0}
+                  value={Math.max(
+                    latestRun?.active_pending_picks ?? 0,
+                    latestRun?.picks_created ?? 0
+                  )}
                   format={{ maximumFractionDigits: 0 }}
                   flashOnChange={false}
                 />

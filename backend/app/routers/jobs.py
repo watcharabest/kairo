@@ -30,7 +30,7 @@ from app.engine.rules.ema_pullback import (
     evaluate_ema_pullback,
 )
 from app.engine.rules.strategist import evaluate_strategist_candidates
-from app.engine.sniper_watch import evaluate_pick_live_status
+from app.engine.sniper_watch import evaluate_pick_live_status, resolve_pick_side
 from app.engine.telemetry import (
     AgentId,
     AgentState,
@@ -616,7 +616,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "market": body.market,
                     "demo_mode": False,
                     "scanned": 0,
-                    "picks_created": 0,
+                    "picks_created": len(locals().get("bear_short_picks", [])),
                     "risk_rejected": 0,
                     "fetch_errors": 0,
                     "regime_blocked": True,
@@ -630,13 +630,22 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                         else None
                     ),
                 }
-                _write_log(
+                _write_telemetry_log(
                     db,
                     run_id,
-                    "INFO",
-                    "scan_complete",
-                    f"{benchmark} is BEAR - skipping long setups to protect capital.",
-                    summary,
+                    stage="scan_complete",
+                    agent_id="gatekeeper",
+                    state="REJECT",
+                    market="MACRO",
+                    ticker=benchmark,
+                    formula="EMA30 > EMA90",
+                    summary=f"{benchmark} is BEAR - skipping long setups to protect capital.",
+                    metrics={
+                        "regime_blocked": True,
+                        "bear_short_picks": len(locals().get("bear_short_picks", [])),
+                    },
+                    extra_meta=summary,
+                    level="WARN",
                 )
                 _finalize_run(db, run_id, "completed", summary)
                 return {
@@ -644,7 +653,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "run_id": run_id,
                     "supabase_persisted": db is not None,
                     **summary,
-                    "picks": [],
+                    "picks": locals().get("bear_short_picks", []),
                 }
 
             # Step 2: Resolve watchlist via dynamic universe screener (or explicit symbols) and fetch candles
@@ -1661,6 +1670,44 @@ def open_paper_position_for_pick(
         except Exception:
             pass
 
+    report = pick.get("catalyst_report")
+    report_side = report.get("side") if isinstance(report, dict) else None
+    pick_side = resolve_pick_side(
+        side=pick.get("side") or report_side,
+        entry_low=pick.get("entry_low"),
+        entry_high=pick.get("entry_high"),
+        stop_loss=stop_loss,
+        target_price=target_price,
+        strategy=pick.get("strategy"),
+        strategy_name=pick.get("strategy_name"),
+    )
+
+    # Target-Anchor Fix: if fill price gaps close to SL, re-anchor TP to planned R:R
+    actual_risk = (stop_loss - entry_price) if pick_side == "SHORT" else (entry_price - stop_loss)
+    if actual_risk > 0.0:
+        default_rr = 2.0 if pick_side == "SHORT" else 2.5
+        raw_planned_rr = float(pick.get("rr_ratio") or default_rr)
+        planned_rr = min(3.5, max(1.5, raw_planned_rr))
+        raw_rr = (
+            ((entry_price - target_price) / actual_risk)
+            if pick_side == "SHORT"
+            else ((target_price - entry_price) / actual_risk)
+        )
+        if raw_rr > planned_rr + 0.5:
+            decimals = 4 if entry_price < 10.0 else 2
+            target_price = (
+                round(entry_price - planned_rr * actual_risk, decimals)
+                if pick_side == "SHORT"
+                else round(entry_price + planned_rr * actual_risk, decimals)
+            )
+
+    eff_risk_pct = (
+        settings.default_risk_pct * settings.bear_short_risk_multiplier
+        if pick_side == "SHORT"
+        else settings.default_risk_pct
+    )
+    order_side: Literal["BUY", "SELL"] = "SELL" if pick_side == "SHORT" else "BUY"
+
     adapter = get_execution_adapter(
         db,
         execution_mode=settings.resolved_execution_mode,
@@ -1672,7 +1719,7 @@ def open_paper_position_for_pick(
         equity=equity,
         entry_price=entry_price,
         stop_loss=stop_loss,
-        risk_pct=settings.default_risk_pct,
+        risk_pct=eff_risk_pct,
         max_position_pct=settings.max_position_pct,
         asset_class=market,
     )
@@ -1684,7 +1731,7 @@ def open_paper_position_for_pick(
     ml_prob = pick.get("meta_prob")
     order = adapter.place_order(
         symbol=symbol,
-        side="BUY",
+        side=order_side,
         quantity=qty,
         order_type="MARKET",
         stop_loss=stop_loss,
@@ -1792,12 +1839,24 @@ def watch_approved_picks(
         market = str(pick.get("market") or "US").upper().strip() or "US"
         current_price = prices_map.get((symbol, market))
 
+        report = pick.get("catalyst_report")
+        report_side = report.get("side") if isinstance(report, dict) else None
+        pick_side = resolve_pick_side(
+            side=pick.get("side") or report_side,
+            entry_low=pick.get("entry_low"),
+            entry_high=pick.get("entry_high"),
+            stop_loss=pick.get("stop_loss"),
+            target_price=pick.get("target_price"),
+            strategy=pick.get("strategy"),
+            strategy_name=pick.get("strategy_name"),
+        )
         live_eval = evaluate_pick_live_status(
             current_price=current_price,
             entry_low=pick.get("entry_low"),
             entry_high=pick.get("entry_high"),
             stop_loss=pick.get("stop_loss"),
             target_price=pick.get("target_price"),
+            side=pick_side,
         )
 
         action = "watching"

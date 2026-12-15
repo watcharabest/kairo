@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.core.config import Settings, get_settings
 from app.core.supabase import get_supabase_admin
 from app.engine.catalyst import evaluate_earnings_blackout
-from app.engine.sniper_watch import evaluate_pick_live_status
+from app.engine.sniper_watch import evaluate_pick_live_status, resolve_pick_side
 from app.services.finnhub_client import (
     get_company_news,
     get_upcoming_earnings,
@@ -125,11 +125,13 @@ def _build_catalyst_context(
 
 def _resolve_strategy_code(row: dict[str, Any]) -> str:
     raw = str(row.get("strategy") or "").upper().strip()
-    if raw in ("EMA_PULLBACK", "VOLATILITY_SQUEEZE"):
+    if raw in ("EMA_PULLBACK", "EMA_PULLBACK_SHORT", "VOLATILITY_SQUEEZE"):
         return raw
     name_lower = str(row.get("strategy_name") or "").lower()
     if "squeeze" in name_lower:
         return "VOLATILITY_SQUEEZE"
+    if "short" in name_lower:
+        return "EMA_PULLBACK_SHORT"
     return "EMA_PULLBACK"
 
 
@@ -190,6 +192,18 @@ def _normalize_pick_row(
     for field in _PHASE3_OPTIONAL_FIELDS:
         out.setdefault(field, None)
     out["strategy"] = _resolve_strategy_code(out)
+    report = out.get("catalyst_report")
+    report_side = report.get("side") if isinstance(report, dict) else None
+    resolved_side = resolve_pick_side(
+        side=out.get("side") or report_side,
+        entry_low=out.get("entry_low"),
+        entry_high=out.get("entry_high"),
+        stop_loss=out.get("stop_loss"),
+        target_price=out.get("target_price"),
+        strategy=out.get("strategy"),
+        strategy_name=out.get("strategy_name"),
+    )
+    out["side"] = resolved_side
 
     live_eval = evaluate_pick_live_status(
         current_price=current_price,
@@ -197,6 +211,7 @@ def _normalize_pick_row(
         entry_high=out.get("entry_high"),
         stop_loss=out.get("stop_loss"),
         target_price=out.get("target_price"),
+        side=resolved_side,
     )
     out["current_price"] = live_eval.current_price
     out["live_status"] = live_eval.live_status

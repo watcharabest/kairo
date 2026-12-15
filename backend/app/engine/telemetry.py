@@ -195,8 +195,11 @@ def extract_telemetry_event_from_log(log_row: dict[str, Any]) -> AgentTelemetryE
         return None
 
     level = str(log_row.get("level") or "INFO").upper()
-    if level == "ERROR":
-        inferred_state: AgentState = "ERROR"
+    if stage == "scan_complete" and meta.get("regime_blocked") is True:
+        mapped_agent = "gatekeeper"
+        inferred_state: AgentState = "REJECT"
+    elif level == "ERROR":
+        inferred_state = "ERROR"
     elif level == "WARN":
         inferred_state = "REJECT"
     elif stage in ("pick_created", "line_notify"):

@@ -1,0 +1,423 @@
+{
+  "symbols": [
+    "SPY",
+    "NVDA",
+    "BTC-USD"
+  ],
+  "years": 2,
+  "train_days": 180,
+  "test_days": 90,
+  "total_trades": 119,
+  "long_trades": 84,
+  "short_trades": 35,
+  "win_rate_pct": 43.7,
+  "profit_factor": 0.362,
+  "expectancy_r": -0.361,
+  "max_drawdown_pct": 26.53,
+  "net_return_pct": -25.87,
+  "ending_equity": 7412.53,
+  "windows": [
+    {
+      "symbol": "SPY",
+      "window": 0,
+      "trades": 10,
+      "net_pnl": -44.48
+    },
+    {
+      "symbol": "SPY",
+      "window": 1,
+      "trades": 8,
+      "net_pnl": -269.82
+    },
+    {
+      "symbol": "SPY",
+      "window": 2,
+      "trades": 10,
+      "net_pnl": -370.85
+    },
+    {
+      "symbol": "SPY",
+      "window": 3,
+      "trades": 6,
+      "net_pnl": -189.72
+    },
+    {
+      "symbol": "NVDA",
+      "window": 0,
+      "trades": 10,
+      "net_pnl": -360.0
+    },
+    {
+      "symbol": "NVDA",
+      "window": 1,
+      "trades": 12,
+      "net_pnl": -192.2
+    },
+    {
+      "symbol": "NVDA",
+      "window": 2,
+      "trades": 12,
+      "net_pnl": -337.2
+    },
+    {
+      "symbol": "NVDA",
+      "window": 3,
+      "trades": 1,
+      "net_pnl": -83.93
+    },
+    {
+      "symbol": "BTC-USD",
+      "window": 0,
+      "trades": 9,
+      "net_pnl": 117.24
+    },
+    {
+      "symbol": "BTC-USD",
+      "window": 1,
+      "trades": 10,
+      "net_pnl": 165.44
+    },
+    {
+      "symbol": "BTC-USD",
+      "window": 2,
+      "trades": 11,
+      "net_pnl": -144.22
+    },
+    {
+      "symbol": "BTC-USD",
+      "window": 3,
+      "trades": 6,
+      "net_pnl": -301.46
+    },
+    {
+      "symbol": "BTC-USD",
+      "window": 4,
+      "trades": 10,
+      "net_pnl": -334.16
+    },
+    {
+      "symbol": "BTC-USD",
+      "window": 5,
+      "trades": 4,
+      "net_pnl": -242.09
+    },
+    {
+      "symbol": "BTC-USD",
+      "window": 6,
+      "trades": 0,
+      "net_pnl": 0
+    }
+  ],
+  "diagnostic": {
+    "overall_summary": {
+      "total_trades": 119,
+      "unsettled_dropped_trades": 85,
+      "win_rate_pct": 43.7,
+      "profit_factor_gross": 0.408,
+      "profit_factor_net": 0.362,
+      "expectancy_r": -0.361,
+      "realized_payoff_ratio": 0.486,
+      "avg_win_r": 0.5,
+      "median_win_r": 0.008,
+      "max_win_r": 2.465,
+      "avg_loss_r": -1.029,
+      "median_loss_r": -1.027,
+      "max_loss_r": -1.069,
+      "total_fee_usd": 94.79,
+      "total_slippage_usd": 182.53,
+      "total_drag_usd": 277.32,
+      "total_drag_r": 4.874,
+      "gross_pnl_usd": -2310.15,
+      "net_pnl_usd": -2587.45
+    },
+    "by_side": {
+      "LONG": {
+        "trades": 84,
+        "win_rate_pct": 42.86,
+        "profit_factor": 0.279,
+        "expectancy_r": -0.437,
+        "avg_win_r": 0.344,
+        "avg_loss_r": -1.024,
+        "net_pnl_usd": -2332.37
+      },
+      "SHORT": {
+        "trades": 35,
+        "win_rate_pct": 45.71,
+        "profit_factor": 0.689,
+        "expectancy_r": -0.177,
+        "avg_win_r": 0.848,
+        "avg_loss_r": -1.04,
+        "net_pnl_usd": -255.08
+      }
+    },
+    "by_symbol": {
+      "SPY": {
+        "trades": 34,
+        "win_rate_pct": 35.29,
+        "profit_factor": 0.1,
+        "expectancy_r": -0.585,
+        "avg_win_r": 0.217,
+        "avg_loss_r": -1.022,
+        "net_pnl_usd": -874.87
+      },
+      "NVDA": {
+        "trades": 35,
+        "win_rate_pct": 54.29,
+        "profit_factor": 0.306,
+        "expectancy_r": -0.316,
+        "avg_win_r": 0.266,
+        "avg_loss_r": -1.007,
+        "net_pnl_usd": -973.33
+      },
+      "BTC-USD": {
+        "trades": 50,
+        "win_rate_pct": 42.0,
+        "profit_factor": 0.561,
+        "expectancy_r": -0.24,
+        "avg_win_r": 0.873,
+        "avg_loss_r": -1.045,
+        "net_pnl_usd": -739.25
+      }
+    },
+    "by_exit_reason": [
+      {
+        "exit_reason": "TP",
+        "count": 12,
+        "pct_of_total": 10.08,
+        "win_rate_pct": 100.0,
+        "avg_realized_r": 2.132,
+        "total_r": 25.583,
+        "avg_mfe_r": 2.425,
+        "avg_mae_r": 0.115
+      },
+      {
+        "exit_reason": "SL",
+        "count": 67,
+        "pct_of_total": 56.3,
+        "win_rate_pct": 0.0,
+        "avg_realized_r": -1.029,
+        "total_r": -68.91,
+        "avg_mfe_r": 0.421,
+        "avg_mae_r": 1.245
+      },
+      {
+        "exit_reason": "BREAKEVEN",
+        "count": 40,
+        "pct_of_total": 33.61,
+        "win_rate_pct": 100.0,
+        "avg_realized_r": 0.01,
+        "total_r": 0.393,
+        "avg_mfe_r": 1.427,
+        "avg_mae_r": 0.334
+      },
+      {
+        "exit_reason": "TIME_STOP",
+        "count": 0,
+        "pct_of_total": 0.0,
+        "win_rate_pct": 0.0,
+        "avg_realized_r": 0.0,
+        "total_r": 0,
+        "avg_mfe_r": 0.0,
+        "avg_mae_r": 0.0
+      },
+      {
+        "exit_reason": "END_OF_DATA",
+        "count": 0,
+        "pct_of_total": 0.0,
+        "win_rate_pct": 0.0,
+        "avg_realized_r": 0.0,
+        "total_r": 0,
+        "avg_mfe_r": 0.0,
+        "avg_mae_r": 0.0
+      }
+    ],
+    "r_distribution": [
+      {
+        "bucket": "< -1.2R",
+        "count": 0,
+        "pct_of_total": 0.0
+      },
+      {
+        "bucket": "-1.2R to -0.8R",
+        "count": 67,
+        "pct_of_total": 56.3
+      },
+      {
+        "bucket": "-0.8R to -0.05R",
+        "count": 0,
+        "pct_of_total": 0.0
+      },
+      {
+        "bucket": "-0.05R to +0.05R",
+        "count": 40,
+        "pct_of_total": 33.61
+      },
+      {
+        "bucket": "+0.05R to +0.5R",
+        "count": 0,
+        "pct_of_total": 0.0
+      },
+      {
+        "bucket": "+0.5R to +1.0R",
+        "count": 0,
+        "pct_of_total": 0.0
+      },
+      {
+        "bucket": "+1.0R to +1.5R",
+        "count": 0,
+        "pct_of_total": 0.0
+      },
+      {
+        "bucket": "> +1.5R",
+        "count": 12,
+        "pct_of_total": 10.08
+      }
+    ],
+    "anomalies": {
+      "top_5_worst_losses": [
+        {
+          "symbol": "BTC-USD",
+          "side": "SHORT",
+          "entry_date": "2026-08-15",
+          "exit_date": "2026-08-19",
+          "entry": 63406.63408,
+          "sl": 66051.55,
+          "tp": 58269.1,
+          "exit_price": 66104.39124,
+          "realized_r": -1.069,
+          "mfe_r": 0.2866,
+          "mae_r": 2.4917,
+          "exit_reason": "SL"
+        },
+        {
+          "symbol": "BTC-USD",
+          "side": "LONG",
+          "entry_date": "2025-09-20",
+          "exit_date": "2025-09-25",
+          "entry": 115341.679584,
+          "sl": 110584.88,
+          "tp": 126910.98,
+          "exit_price": 110496.412096,
+          "realized_r": -1.066,
+          "mfe_r": 0.1176,
+          "mae_r": 1.3934,
+          "exit_reason": "SL"
+        },
+        {
+          "symbol": "BTC-USD",
+          "side": "SHORT",
+          "entry_date": "2026-08-10",
+          "exit_date": "2026-08-19",
+          "entry": 63746.901648,
+          "sl": 66673.36,
+          "tp": 58047.1,
+          "exit_price": 66726.698688,
+          "realized_r": -1.063,
+          "mfe_r": 0.4303,
+          "mae_r": 2.1357,
+          "exit_reason": "SL"
+        },
+        {
+          "symbol": "BTC-USD",
+          "side": "LONG",
+          "entry_date": "2025-09-15",
+          "exit_date": "2025-09-25",
+          "entry": 114268.631832,
+          "sl": 109165.84,
+          "tp": 126705.91,
+          "exit_price": 109078.507328,
+          "realized_r": -1.061,
+          "mfe_r": 0.714,
+          "mae_r": 1.0887,
+          "exit_reason": "SL"
+        },
+        {
+          "symbol": "BTC-USD",
+          "side": "LONG",
+          "entry_date": "2025-07-30",
+          "exit_date": "2025-08-02",
+          "entry": 117853.65756,
+          "sl": 112101.98,
+          "tp": 131903.12,
+          "exit_price": 112012.298416,
+          "realized_r": -1.056,
+          "mfe_r": 0.1854,
+          "mae_r": 1.0167,
+          "exit_reason": "SL"
+        }
+      ],
+      "top_5_smallest_wins": [
+        {
+          "symbol": "BTC-USD",
+          "side": "SHORT",
+          "entry_date": "2025-11-29",
+          "exit_date": "2025-12-02",
+          "entry": 91797.772984,
+          "sl": 99514.03,
+          "tp": 76585.75,
+          "exit_price": 91595.597569,
+          "realized_r": 0.002,
+          "mfe_r": 1.0284,
+          "mae_r": 0.0672,
+          "exit_reason": "BREAKEVEN"
+        },
+        {
+          "symbol": "BTC-USD",
+          "side": "SHORT",
+          "entry_date": "2026-02-13",
+          "exit_date": "2026-03-04",
+          "entry": 73401.601704,
+          "sl": 82047.63,
+          "tp": 56285.85,
+          "exit_price": 73239.942017,
+          "realized_r": 0.002,
+          "mfe_r": 1.2547,
+          "mae_r": 0.0752,
+          "exit_reason": "BREAKEVEN"
+        },
+        {
+          "symbol": "BTC-USD",
+          "side": "SHORT",
+          "entry_date": "2026-02-20",
+          "exit_date": "2026-03-02",
+          "entry": 70201.353952,
+          "sl": 77293.52,
+          "tp": 56185.64,
+          "exit_price": 70046.74249,
+          "realized_r": 0.002,
+          "mfe_r": 1.0784,
+          "mae_r": 0.0,
+          "exit_reason": "BREAKEVEN"
+        },
+        {
+          "symbol": "BTC-USD",
+          "side": "LONG",
+          "entry_date": "2026-05-03",
+          "exit_date": "2026-05-17",
+          "entry": 76995.276984,
+          "sl": 72508.08,
+          "tp": 87997.85,
+          "exit_price": 77164.481805,
+          "realized_r": 0.003,
+          "mfe_r": 1.2919,
+          "mae_r": 0.0472,
+          "exit_reason": "BREAKEVEN"
+        },
+        {
+          "symbol": "BTC-USD",
+          "side": "SHORT",
+          "entry_date": "2026-06-17",
+          "exit_date": "2026-07-15",
+          "entry": 65656.952384,
+          "sl": 70407.71,
+          "tp": 56313.14,
+          "exit_price": 65512.349512,
+          "realized_r": 0.003,
+          "mfe_r": 1.6648,
+          "mae_r": 0.0,
+          "exit_reason": "BREAKEVEN"
+        }
+      ]
+    }
+  }
+}

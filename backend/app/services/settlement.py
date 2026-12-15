@@ -219,6 +219,7 @@ def evaluate_position_settlement(
     now: datetime | None = None,
     apply_costs: bool = True,
     side: Literal["LONG", "SHORT"] = "LONG",
+    breakeven_r_multiple: float | None = 1.0,
 ) -> SettlementDecision:
     """Evaluate whether an OPEN LONG paper trade hit SL, TP, 1R Breakeven, or Time-Stop.
 
@@ -269,6 +270,7 @@ def evaluate_position_settlement(
 
     last_candle_close: float | None = None
     for bar in candidate_candles:
+        open_val = _positive_float(bar.get("open"))
         low_val = _positive_float(bar.get("low"))
         high_val = _positive_float(bar.get("high"))
         close_val = _positive_float(bar.get("close"))
@@ -282,6 +284,11 @@ def evaluate_position_settlement(
         hit_tp = low_val <= target_price if side_norm == "SHORT" else high_val >= target_price
 
         if hit_sl and hit_tp:
+            sl_fill = (
+                open_val
+                if (open_val is not None and ((side_norm == "SHORT" and open_val >= active_sl) or (side_norm == "LONG" and open_val <= active_sl)))
+                else active_sl
+            )
             return _build_settled_decision(
                 entry_price=entry_price,
                 stop_loss=active_sl,
@@ -293,6 +300,7 @@ def evaluate_position_settlement(
                     f"Same-bar SL ({active_sl}) and TP ({target_price}) touch "
                     f"(low={low_val}, high={high_val}); conservative SL_HIT applied."
                 ),
+                raw_exit_price=sl_fill,
                 initial_stop_loss=eff_initial_sl,
                 asset_class=asset_class,
                 entry_fee_usd=entry_fee_usd,
@@ -302,6 +310,11 @@ def evaluate_position_settlement(
                 side=side_norm,
             )
         if hit_sl:
+            sl_fill = (
+                open_val
+                if (open_val is not None and ((side_norm == "SHORT" and open_val >= active_sl) or (side_norm == "LONG" and open_val <= active_sl)))
+                else active_sl
+            )
             return _build_settled_decision(
                 entry_price=entry_price,
                 stop_loss=active_sl,
@@ -314,6 +327,7 @@ def evaluate_position_settlement(
                     if side_norm == "SHORT"
                     else f"Candle low {low_val} <= stop_loss {active_sl}."
                 ),
+                raw_exit_price=sl_fill,
                 initial_stop_loss=eff_initial_sl,
                 asset_class=asset_class,
                 entry_fee_usd=entry_fee_usd,
@@ -344,34 +358,39 @@ def evaluate_position_settlement(
                 side=side_norm,
             )
 
-        if side_norm == "SHORT":
-            if (
+        if breakeven_r_multiple is not None and breakeven_r_multiple > 0.0:
+            be_trigger_dist = breakeven_r_multiple * initial_risk_distance
+            if side_norm == "SHORT":
+                if (
+                    not be_armed
+                    and initial_risk_distance > 0.0
+                    and active_sl > entry_price
+                    and (entry_price - low_val) >= be_trigger_dist
+                ):
+                    active_sl = round(entry_price * (1.0 - fee_buffer), 6)
+                    be_armed = True
+                    be_triggered_now = True
+                    new_stop_loss = active_sl
+            elif (
                 not be_armed
                 and initial_risk_distance > 0.0
-                and active_sl > entry_price
-                and (entry_price - low_val) >= initial_risk_distance
+                and active_sl < entry_price
+                and (high_val - entry_price) >= be_trigger_dist
             ):
-                active_sl = round(entry_price * (1.0 - fee_buffer), 6)
+                active_sl = round(entry_price * (1.0 + fee_buffer), 6)
                 be_armed = True
                 be_triggered_now = True
                 new_stop_loss = active_sl
-        elif (
-            not be_armed
-            and initial_risk_distance > 0.0
-            and active_sl < entry_price
-            and (high_val - entry_price) >= initial_risk_distance
-        ):
-            active_sl = round(entry_price * (1.0 + fee_buffer), 6)
-            be_armed = True
-            be_triggered_now = True
-            new_stop_loss = active_sl
 
     live_val = _positive_float(live_price)
     ref_now = now or datetime.now(timezone.utc)
     now_iso = ref_now.isoformat()
 
     if live_val is not None:
-        if live_val <= active_sl:
+        live_hit_sl = live_val >= active_sl if side_norm == "SHORT" else live_val <= active_sl
+        live_hit_tp = live_val <= target_price if side_norm == "SHORT" else live_val >= target_price
+
+        if live_hit_sl:
             return _build_settled_decision(
                 entry_price=entry_price,
                 stop_loss=active_sl,
@@ -379,15 +398,20 @@ def evaluate_position_settlement(
                 quantity=quantity,
                 exit_reason="SL_HIT",
                 trigger_timestamp=now_iso,
-                reason=f"Live price {live_val} <= stop_loss {active_sl}.",
+                reason=(
+                    f"Live price {live_val} >= stop_loss {active_sl}."
+                    if side_norm == "SHORT"
+                    else f"Live price {live_val} <= stop_loss {active_sl}."
+                ),
                 initial_stop_loss=eff_initial_sl,
                 asset_class=asset_class,
                 entry_fee_usd=entry_fee_usd,
                 apply_costs=apply_costs,
                 breakeven_triggered=be_triggered_now,
                 new_stop_loss=new_stop_loss,
+                side=side_norm,
             )
-        if live_val >= target_price:
+        if live_hit_tp:
             return _build_settled_decision(
                 entry_price=entry_price,
                 stop_loss=active_sl,
@@ -395,24 +419,42 @@ def evaluate_position_settlement(
                 quantity=quantity,
                 exit_reason="TP_HIT",
                 trigger_timestamp=now_iso,
-                reason=f"Live price {live_val} >= target_price {target_price}.",
+                reason=(
+                    f"Live price {live_val} <= target_price {target_price}."
+                    if side_norm == "SHORT"
+                    else f"Live price {live_val} >= target_price {target_price}."
+                ),
                 initial_stop_loss=eff_initial_sl,
                 asset_class=asset_class,
                 entry_fee_usd=entry_fee_usd,
                 apply_costs=apply_costs,
                 breakeven_triggered=be_triggered_now,
                 new_stop_loss=new_stop_loss,
+                side=side_norm,
             )
-        if (
-            not be_armed
-            and initial_risk_distance > 0.0
-            and active_sl < entry_price
-            and (live_val - entry_price) >= initial_risk_distance
-        ):
-            active_sl = round(entry_price * (1.0 + fee_buffer), 6)
-            be_armed = True
-            be_triggered_now = True
-            new_stop_loss = active_sl
+        if breakeven_r_multiple is not None and breakeven_r_multiple > 0.0:
+            be_trigger_dist = breakeven_r_multiple * initial_risk_distance
+            if side_norm == "SHORT":
+                if (
+                    not be_armed
+                    and initial_risk_distance > 0.0
+                    and active_sl > entry_price
+                    and (entry_price - live_val) >= be_trigger_dist
+                ):
+                    active_sl = round(entry_price * (1.0 - fee_buffer), 6)
+                    be_armed = True
+                    be_triggered_now = True
+                    new_stop_loss = active_sl
+            elif (
+                not be_armed
+                and initial_risk_distance > 0.0
+                and active_sl < entry_price
+                and (live_val - entry_price) >= be_trigger_dist
+            ):
+                active_sl = round(entry_price * (1.0 + fee_buffer), 6)
+                be_armed = True
+                be_triggered_now = True
+                new_stop_loss = active_sl
 
     mark_price = live_val if live_val is not None else last_candle_close
     resolved_max_hold = (
@@ -422,7 +464,8 @@ def evaluate_position_settlement(
     )
     if opened_dt is not None and mark_price is not None and resolved_max_hold > 0.0:
         held_hours = (ref_now - opened_dt).total_seconds() / 3600.0
-        if held_hours > resolved_max_hold and mark_price <= entry_price:
+        not_in_profit = (mark_price >= entry_price) if side_norm == "SHORT" else (mark_price <= entry_price)
+        if held_hours > resolved_max_hold and not_in_profit:
             return _build_settled_decision(
                 entry_price=entry_price,
                 stop_loss=active_sl,
@@ -432,7 +475,8 @@ def evaluate_position_settlement(
                 trigger_timestamp=now_iso,
                 reason=(
                     f"Time-Stop triggered: held {held_hours:.1f}h > "
-                    f"{resolved_max_hold:.1f}h with mark {mark_price} <= entry {entry_price}."
+                    f"{resolved_max_hold:.1f}h with mark {mark_price} "
+                    f"{'>=' if side_norm == 'SHORT' else '<='} entry {entry_price}."
                 ),
                 raw_exit_price=mark_price,
                 initial_stop_loss=eff_initial_sl,
@@ -441,6 +485,7 @@ def evaluate_position_settlement(
                 apply_costs=apply_costs,
                 breakeven_triggered=be_triggered_now,
                 new_stop_loss=new_stop_loss,
+                side=side_norm,
             )
 
     return SettlementDecision(
@@ -701,6 +746,11 @@ def settle_open_paper_trades(
         be_armed = bool(trade.get("breakeven_armed", False))
         strategy_name = str(trade.get("strategy_name") or "EMA_PULLBACK")
         ml_prob = trade.get("ml_prob")
+        trade_side: Literal["LONG", "SHORT"] = (
+            "SHORT"
+            if str(trade.get("side") or "").upper().strip() in ("SHORT", "SELL")
+            else "LONG"
+        )
 
         decision = evaluate_position_settlement(
             entry_price=entry_price,
@@ -716,6 +766,7 @@ def settle_open_paper_trades(
             breakeven_armed=be_armed,
             now=now,
             apply_costs=apply_costs,
+            side=trade_side,
         )
 
         if decision.breakeven_triggered and decision.new_stop_loss is not None:

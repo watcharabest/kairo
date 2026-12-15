@@ -175,6 +175,20 @@ function gapBadgeMeta(status: GapStatus): { label: string; className: string } {
   }
 }
 
+function isShortPick(pick: TradePick): boolean {
+  if ((pick.side ?? "").toUpperCase() === "SHORT") return true;
+  const reportSide = (pick.catalyst_report as { side?: unknown } | null)?.side;
+  if (typeof reportSide === "string" && reportSide.toUpperCase() === "SHORT") {
+    return true;
+  }
+  const code = (pick.strategy ?? "").toUpperCase();
+  const nameLower = (pick.strategy_name ?? "").toLowerCase();
+  if (code.includes("SHORT") || nameLower.includes("short")) return true;
+  const sl = Number(pick.stop_loss);
+  const entryHigh = Number(pick.entry_high);
+  return Number.isFinite(sl) && Number.isFinite(entryHigh) && sl > entryHigh;
+}
+
 function strategyBadgeMeta(pick: TradePick): {
   label: string;
   className: string;
@@ -185,6 +199,12 @@ function strategyBadgeMeta(pick: TradePick): {
     return {
       label: "VOL SQUEEZE",
       className: "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#F59E0B]",
+    };
+  }
+  if (isShortPick(pick)) {
+    return {
+      label: "EMA SHORT",
+      className: "border-rose-500/35 bg-rose-950/35 text-[#F43F5E]",
     };
   }
   return {
@@ -754,12 +774,17 @@ export default function PicksPage() {
           {filteredPicks.map((pick) => {
             const pill = statusPillMeta(pick.status);
             const livePrice = pick.current_price ?? null;
+            const isShort = isShortPick(pick);
+            const slBreached =
+              livePrice !== null &&
+              Number.isFinite(Number(livePrice)) &&
+              (isShort
+                ? Number(livePrice) >= Number(pick.stop_loss)
+                : Number(livePrice) <= Number(pick.stop_loss));
             const isSlBroken =
               pick.live_status === "INVALIDATED" ||
               pick.status === "invalidated" ||
-              (livePrice !== null &&
-                Number.isFinite(Number(livePrice)) &&
-                Number(livePrice) <= Number(pick.stop_loss));
+              slBreached;
 
             const effectiveLiveStatus: LivePickStatus = isSlBroken
               ? "INVALIDATED"
@@ -1512,7 +1537,7 @@ export default function PicksPage() {
                         transition={SNAPPY_SPRING}
                         title={
                           isSlBroken
-                            ? "Cannot approve: live price is at or below stop-loss"
+                            ? "Cannot approve: live price broke stop-loss"
                             : "Approve pick and hand off to 15m LINE Sniper Watch"
                         }
                         className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
