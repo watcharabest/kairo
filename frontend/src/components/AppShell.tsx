@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Activity, Layers, SlidersHorizontal } from "lucide-react";
@@ -60,9 +61,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <motion.span
                 whileTap={{ scale: 0.96 }}
                 transition={SNAPPY_SPRING}
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#27272A] bg-[#111114] font-mono text-xs font-semibold text-[#FAFAFA]"
+                className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[#27272A] bg-[#111114]"
               >
-                K
+                <Image
+                  src="/kairo-logo.jpg"
+                  alt="Kairo"
+                  width={28}
+                  height={28}
+                  priority
+                  className="h-full w-full object-cover"
+                />
               </motion.span>
               <div className="min-w-0 leading-tight">
                 <div className="flex items-center gap-1.5">
