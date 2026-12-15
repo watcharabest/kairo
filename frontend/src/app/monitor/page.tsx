@@ -134,7 +134,7 @@ export default function MonitorPage() {
         supabase
           .from("kairo_trade_picks")
           .select(
-            "id, symbol, market, strategy, strategy_name, entry_low, entry_high, stop_loss, target_price, current_price, last_watched_price, live_price_at_check, status, created_at, last_watched_at",
+            "id, symbol, market, strategy, strategy_name, entry_low, entry_high, stop_loss, target_price, last_watched_price, live_price_at_check, status, created_at, last_watched_at",
             { count: "exact" }
           )
           .in("status", ["pending", "approved"])
