@@ -641,7 +641,7 @@ export default function PicksPage() {
             }}
             whileTap={{ scale: 0.97 }}
             transition={SNAPPY_SPRING}
-            className="inline-flex min-h-[40px] w-fit items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A]/70 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[34px] sm:py-1.5"
+            className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A]/70 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[34px] sm:w-fit sm:py-1.5"
           >
             <RefreshSvgIcon spinning={isRefreshingPrices} />
             {isRefreshingPrices ? "REFRESHING..." : "REFRESH LIVE PRICES"}
@@ -650,14 +650,14 @@ export default function PicksPage() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27272A] pb-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-lg border border-[#27272A] bg-[#111113] p-1">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div className="grid w-full grid-cols-3 items-center gap-1 rounded-lg border border-[#27272A] bg-[#111113] p-1 sm:flex sm:w-auto">
             {(["ALL", "US", "CRYPTO"] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setMarketFilter(m)}
-                className={`relative rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                className={`relative min-h-[40px] rounded-md px-3 py-1 text-xs font-medium transition-colors sm:min-h-[30px] ${
                   marketFilter === m
                     ? "text-zinc-950"
                     : "text-[#A1A1AA] hover:text-[#FAFAFA]"
@@ -688,13 +688,13 @@ export default function PicksPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-1 rounded-lg border border-[#27272A] bg-[#111113] p-1">
+        <div className="grid w-full grid-cols-3 items-center gap-1 rounded-lg border border-[#27272A] bg-[#111113] p-1 sm:flex sm:w-auto">
           {(["pending", "approved", "all"] as const).map((st) => (
             <button
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`relative rounded-md px-3 py-1 text-xs font-medium capitalize transition-colors ${
+              className={`relative min-h-[40px] rounded-md px-3 py-1 text-xs font-medium capitalize transition-colors sm:min-h-[30px] ${
                 statusFilter === st
                   ? "text-[#FAFAFA]"
                   : "text-[#71717A] hover:text-[#A1A1AA]"
@@ -897,7 +897,7 @@ export default function PicksPage() {
                           onClick={() => toggleChart(pick.id)}
                           whileTap={{ scale: 0.97 }}
                           transition={SNAPPY_SPRING}
-                          className={`inline-flex min-h-[32px] items-center gap-1 rounded-md border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition-colors ${
+                          className={`inline-flex min-h-[40px] items-center gap-1 rounded-md border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition-colors sm:min-h-[32px] ${
                             isChartOpen
                               ? "border-cyan-500/45 bg-cyan-950/40 text-[#22D3EE]"
                               : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-zinc-600 hover:text-[#FAFAFA]"
@@ -992,7 +992,7 @@ export default function PicksPage() {
                       className={`mt-1 text-sm font-bold ${liveBadge.priceClass}`}
                     />
                   </div>
-                  <div className="min-w-0 py-1">
+                  <div className="min-w-0 rounded-lg border border-[#27272A]/80 bg-[#09090B]/70 px-2.5 py-2 sm:border-0 sm:bg-transparent sm:px-0 sm:py-1">
                     <p className="font-sans text-[11px] text-[#71717A]">
                       Entry Zone
                     </p>
@@ -1010,7 +1010,7 @@ export default function PicksPage() {
                       />
                     </p>
                   </div>
-                  <div className="min-w-0 py-1">
+                  <div className="min-w-0 rounded-lg border border-[#27272A]/80 bg-[#09090B]/70 px-2.5 py-2 sm:border-0 sm:bg-transparent sm:px-0 sm:py-1">
                     <p className="font-sans text-[11px] text-[#71717A]">
                       Stop-Loss
                     </p>
@@ -1022,7 +1022,7 @@ export default function PicksPage() {
                       />
                     </p>
                   </div>
-                  <div className="min-w-0 py-1">
+                  <div className="min-w-0 rounded-lg border border-[#27272A]/80 bg-[#09090B]/70 px-2.5 py-2 sm:border-0 sm:bg-transparent sm:px-0 sm:py-1">
                     <p className="font-sans text-[11px] text-[#71717A]">
                       Target
                     </p>
@@ -1501,76 +1501,104 @@ export default function PicksPage() {
                 </div>
 
                 {/* Footer Actions */}
-                <div className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-                  <motion.button
-                    type="button"
-                    onClick={() => void handleCopyForKen(pick)}
-                    whileTap={{ scale: 0.97 }}
-                    transition={SNAPPY_SPRING}
-                    className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors ${
-                      isCopied
-                        ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
-                        : "border-[#27272A] bg-[#18181B] text-[#D4D4D8] hover:border-zinc-600 hover:text-[#FAFAFA]"
-                    }`}
-                    title="Copy structured decision packet for Ken"
-                  >
-                    {isCopied ? (
-                      <>
-                        <Check className="h-3.5 w-3.5" />
-                        COPIED
-                      </>
-                    ) : (
-                      <>
-                        <ClipboardIcon className="h-3.5 w-3.5" />
-                        COPY FOR KEN
-                      </>
-                    )}
-                  </motion.button>
+                {isPending ? (
+                  <div className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                    <motion.button
+                      type="button"
+                      disabled={isBusy || isSlBroken}
+                      onClick={() => void handleAction(pick.id, "approve")}
+                      whileTap={isBusy || isSlBroken ? undefined : { scale: 0.97 }}
+                      transition={SNAPPY_SPRING}
+                      title={
+                        isSlBroken
+                          ? "Cannot approve: live price broke stop-loss"
+                          : "Approve pick and hand off to 15m LINE Sniper Watch"
+                      }
+                      className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed sm:order-2 sm:min-h-[40px] sm:flex-1 ${
+                        isSlBroken
+                          ? "border border-rose-500/35 bg-rose-950/30 font-mono text-[11px] uppercase tracking-wide text-[#F43F5E] opacity-75"
+                          : "bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-50"
+                      }`}
+                    >
+                      {isSlBroken ? (
+                        <>
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          SL BROKEN - LOCKED
+                        </>
+                      ) : (
+                        <>
+                          <Send className="h-3.5 w-3.5 shrink-0" />
+                          {isBusy ? "Arming..." : "Approve & Sniper Watch"}
+                        </>
+                      )}
+                    </motion.button>
 
-                  {isPending ? (
-                    <div className="flex flex-1 items-center justify-end gap-2">
+                    <div className="grid grid-cols-2 gap-2 sm:contents">
                       <motion.button
                         type="button"
-                        disabled={isBusy || isSlBroken}
-                        onClick={() => void handleAction(pick.id, "approve")}
-                        whileTap={isBusy || isSlBroken ? undefined : { scale: 0.97 }}
+                        onClick={() => void handleCopyForKen(pick)}
+                        whileTap={{ scale: 0.97 }}
                         transition={SNAPPY_SPRING}
-                        title={
-                          isSlBroken
-                            ? "Cannot approve: live price broke stop-loss"
-                            : "Approve pick and hand off to 15m LINE Sniper Watch"
-                        }
-                        className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
-                          isSlBroken
-                            ? "border border-rose-500/35 bg-rose-950/30 font-mono text-[11px] uppercase tracking-wide text-[#F43F5E] opacity-75"
-                            : "bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-50"
+                        className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors sm:order-1 ${
+                          isCopied
+                            ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
+                            : "border-[#27272A] bg-[#18181B] text-[#D4D4D8] hover:border-zinc-600 hover:text-[#FAFAFA]"
                         }`}
+                        title="Copy structured decision packet for Ken"
                       >
-                        {isSlBroken ? (
+                        {isCopied ? (
                           <>
-                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                            SL BROKEN - LOCKED
+                            <Check className="h-3.5 w-3.5" />
+                            COPIED
                           </>
                         ) : (
                           <>
-                            <Send className="h-3.5 w-3.5 shrink-0" />
-                            {isBusy ? "Arming..." : "Approve & Sniper Watch"}
+                            <ClipboardIcon className="h-3.5 w-3.5" />
+                            COPY FOR KEN
                           </>
                         )}
                       </motion.button>
+
                       <motion.button
                         type="button"
                         disabled={isBusy}
                         onClick={() => void handleAction(pick.id, "reject")}
                         whileTap={{ scale: 0.97 }}
                         transition={SNAPPY_SPRING}
-                        className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:cursor-not-allowed disabled:opacity-50 sm:order-3"
                       >
                         <X className="h-3.5 w-3.5 shrink-0" />
                         Reject
                       </motion.button>
                     </div>
-                  ) : (
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                    <motion.button
+                      type="button"
+                      onClick={() => void handleCopyForKen(pick)}
+                      whileTap={{ scale: 0.97 }}
+                      transition={SNAPPY_SPRING}
+                      className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors ${
+                        isCopied
+                          ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
+                          : "border-[#27272A] bg-[#18181B] text-[#D4D4D8] hover:border-zinc-600 hover:text-[#FAFAFA]"
+                      }`}
+                      title="Copy structured decision packet for Ken"
+                    >
+                      {isCopied ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          COPIED
+                        </>
+                      ) : (
+                        <>
+                          <ClipboardIcon className="h-3.5 w-3.5" />
+                          COPY FOR KEN
+                        </>
+                      )}
+                    </motion.button>
+
                     <div className="flex flex-1 items-center justify-between gap-3 text-xs text-[#71717A] sm:justify-end">
                       <span className="inline-flex items-center gap-1.5">
                         <Check className="h-3.5 w-3.5 text-[#10B981]" />
@@ -1580,8 +1608,8 @@ export default function PicksPage() {
                         {new Date(pick.created_at).toLocaleDateString("en-GB")}
                       </span>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
               </motion.article>
             );
           })}

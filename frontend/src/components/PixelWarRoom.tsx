@@ -66,6 +66,7 @@ interface StationDef {
   id: AgentId;
   stage: string;
   label: string;
+  mobileLabel: string;
   shortName: string;
   zone: "ops" | "governance";
   x: number;
@@ -82,6 +83,7 @@ const STATIONS: StationDef[] = [
     id: "scout",
     stage: "01",
     label: "SCOUT",
+    mobileLabel: "SCT",
     shortName: "Scout",
     zone: "ops",
     x: 122,
@@ -96,6 +98,7 @@ const STATIONS: StationDef[] = [
     id: "gatekeeper",
     stage: "02",
     label: "GATEKEEPER",
+    mobileLabel: "GATE",
     shortName: "Gatekeeper",
     zone: "ops",
     x: 330,
@@ -110,6 +113,7 @@ const STATIONS: StationDef[] = [
     id: "strategist",
     stage: "03",
     label: "STRATEGIST",
+    mobileLabel: "STRAT",
     shortName: "Strategist",
     zone: "ops",
     x: 538,
@@ -124,6 +128,7 @@ const STATIONS: StationDef[] = [
     id: "gap_sentinel",
     stage: "04",
     label: "GAP SENTINEL",
+    mobileLabel: "GAP",
     shortName: "Gap Sentinel",
     zone: "ops",
     x: 122,
@@ -138,6 +143,7 @@ const STATIONS: StationDef[] = [
     id: "ml_oracle",
     stage: "05",
     label: "ML ORACLE",
+    mobileLabel: "ML",
     shortName: "ML Oracle",
     zone: "ops",
     x: 330,
@@ -152,6 +158,7 @@ const STATIONS: StationDef[] = [
     id: "catalyst",
     stage: "06",
     label: "CATALYST",
+    mobileLabel: "CAT",
     shortName: "Catalyst",
     zone: "ops",
     x: 538,
@@ -166,6 +173,7 @@ const STATIONS: StationDef[] = [
     id: "investment_committee",
     stage: "07",
     label: "COMMITTEE",
+    mobileLabel: "COMM",
     shortName: "Committee",
     zone: "governance",
     x: 810,
@@ -180,6 +188,7 @@ const STATIONS: StationDef[] = [
     id: "risk_coach",
     stage: "08",
     label: "RISK & COACH",
+    mobileLabel: "RISK",
     shortName: "Risk & Coach",
     zone: "governance",
     x: 810,
@@ -1285,16 +1294,18 @@ export function PixelWarRoom({
           />
 
           {/* Crisp Zone Headers */}
-          <div className="pointer-events-none absolute left-[2.4%] top-[2.5%] flex items-center gap-2 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[#94A3B8] sm:text-[10px]">
-            <span>OPERATIONS TRADING FLOOR</span>
-            <span className="rounded border border-slate-700/80 bg-[#0B1221]/90 px-1.5 py-0.5 text-[8px] text-[#64748B]">
+          <div className="pointer-events-none absolute left-[2.4%] top-[2.5%] flex items-center gap-1.5 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-[#94A3B8] sm:gap-2 sm:text-[10px] sm:tracking-[0.14em]">
+            <span className="sm:hidden">OPS</span>
+            <span className="hidden sm:inline">OPERATIONS TRADING FLOOR</span>
+            <span className="rounded border border-slate-700/80 bg-[#0B1221]/90 px-1 py-0.5 text-[7px] text-[#64748B] sm:px-1.5 sm:text-[8px]">
               01-06
             </span>
           </div>
 
-          <div className="pointer-events-none absolute left-[71.5%] top-[2.5%] flex items-center gap-2 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[#22D3EE] sm:text-[10px]">
-            <span>GOVERNANCE GLASS SUITE</span>
-            <span className="rounded border border-cyan-500/30 bg-cyan-950/60 px-1.5 py-0.5 text-[8px] text-[#22D3EE]">
+          <div className="pointer-events-none absolute right-[2.4%] top-[2.5%] flex items-center gap-1.5 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-[#22D3EE] sm:right-auto sm:left-[71.5%] sm:gap-2 sm:text-[10px] sm:tracking-[0.14em]">
+            <span className="sm:hidden">GOV</span>
+            <span className="hidden sm:inline">GOVERNANCE GLASS SUITE</span>
+            <span className="rounded border border-cyan-500/30 bg-cyan-950/60 px-1 py-0.5 text-[7px] text-[#22D3EE] sm:px-1.5 sm:text-[8px]">
               07-08
             </span>
           </div>
@@ -1314,7 +1325,7 @@ export function PixelWarRoom({
                   left: `${(st.x / LOGICAL_W) * 100}%`,
                   top: `${((st.hitBox.y + st.hitBox.h - 2) / LOGICAL_H) * 100}%`,
                 }}
-                className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[8px] font-semibold uppercase tracking-wider whitespace-nowrap sm:text-[9px] ${
+                className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded border px-1 py-0.5 font-mono text-[7px] font-semibold uppercase tracking-normal whitespace-nowrap sm:px-1.5 sm:text-[9px] sm:tracking-wider ${
                   isFiring
                     ? "border-amber-500/70 bg-[#09090B]/95 text-[#F59E0B]"
                     : isSelected || isHovered
@@ -1324,7 +1335,8 @@ export function PixelWarRoom({
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${stateDotClass(state)}`} />
                 <span className="text-[#64748B]">{st.stage}</span>
-                <span>{st.label}</span>
+                <span className="sm:hidden">{st.mobileLabel}</span>
+                <span className="hidden sm:inline">{st.label}</span>
               </div>
             );
           })}
@@ -1342,7 +1354,7 @@ export function PixelWarRoom({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
                   transition={SNAPPY_SPRING}
-                  className={`pointer-events-none absolute z-10 rounded border bg-[#09090B]/95 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider whitespace-nowrap sm:text-[10px] ${BUBBLE_TONE_CLASSES[bubble.tone]}`}
+                  className={`pointer-events-none absolute z-10 max-w-[44%] truncate rounded border bg-[#09090B]/95 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider whitespace-nowrap sm:max-w-none sm:text-[10px] ${BUBBLE_TONE_CLASSES[bubble.tone]}`}
                 >
                   {bubble.text}
                 </motion.div>
@@ -1389,7 +1401,7 @@ export function PixelWarRoom({
                 onSelectAgent(agent);
               }}
               aria-pressed={isSelected}
-              className={`flex min-h-[56px] min-w-0 flex-col justify-between gap-1.5 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#22D3EE] ${
+              className={`flex min-h-[56px] min-w-0 flex-col justify-between gap-1.5 px-2.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#22D3EE] sm:px-3 ${
                 isFiring
                   ? "bg-amber-500/10"
                   : isSelected
@@ -1397,7 +1409,7 @@ export function PixelWarRoom({
                     : "bg-[#0D0E12] hover:bg-[#14161D]"
               }`}
             >
-              <div className="flex min-w-0 items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center justify-between gap-1 sm:gap-2">
                 <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[10px] font-semibold text-[#FAFAFA]">
                   <span
                     className={`h-1.5 w-1.5 shrink-0 rounded-full ${stateDotClass(agent.state)}`}

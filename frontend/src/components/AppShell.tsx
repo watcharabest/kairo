@@ -54,7 +54,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="relative z-10 flex min-h-screen flex-col bg-transparent">
-      <header className="sticky top-0 z-30 border-b border-slate-400/15 bg-[#050914]/75 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-[#27272A] bg-[#111114]/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1560px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-7">
             <Link href="/monitor" className="flex min-w-0 items-center gap-2.5">
@@ -131,7 +131,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               aria-pressed={audioEnabled}
               onClick={toggleAudio}
               title={audioEnabled ? "Mute terminal audio" : "Enable terminal audio"}
-              className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors sm:px-2.5 ${
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-2.5 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors sm:h-7 sm:min-h-0 ${
                 audioEnabled
                   ? "border-emerald-500/40 bg-emerald-500/10 text-[#10B981]"
                   : "border-[#27272A] bg-[#111114] text-[#71717A] hover:border-zinc-600 hover:text-[#FAFAFA]"
@@ -185,7 +185,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-slate-400/15 bg-[#050914]/80 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-[#27272A] bg-[#111114]/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
       >
         {NAV_ITEMS.map((item) => {
           const active = pathname === item.href;

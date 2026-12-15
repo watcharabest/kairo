@@ -373,7 +373,7 @@ export default function MonitorPage() {
         : "text-[#FAFAFA]";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 overflow-x-hidden">
       {/* 1. Top Command Bar */}
       <CommandBar
         macroRegime={telemetry?.macro_regime}

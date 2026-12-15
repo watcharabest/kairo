@@ -106,7 +106,7 @@ export function CommandBar({
   return (
     <section
       aria-label="Operations Command Bar"
-      className="overflow-hidden rounded-lg border border-slate-400/15 bg-[#0B1221]/72 backdrop-blur-md"
+      className="overflow-hidden rounded-lg border border-[#27272A] bg-[#111114]/85 backdrop-blur-md"
     >
       <div className="grid grid-cols-1 divide-y divide-[#27272A] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
         {/* Shift Clock & Next Patrol Countdown */}
@@ -177,7 +177,7 @@ export function CommandBar({
                 onClick={onCopyBrief}
                 whileTap={{ scale: 0.97 }}
                 transition={SNAPPY_SPRING}
-                className={`inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded border px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors sm:min-h-[28px] sm:px-2 sm:py-1 ${
+                className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded border px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors sm:min-h-[28px] sm:px-2 sm:py-1 ${
                   briefCopied
                     ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
                     : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-zinc-600 hover:text-[#FAFAFA]"
@@ -235,7 +235,7 @@ export function CommandBar({
                 disabled={isRefreshing}
                 whileTap={{ scale: 0.97 }}
                 transition={SNAPPY_SPRING}
-                className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 font-mono text-[10px] font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-50 sm:min-h-[28px] sm:px-2 sm:py-1"
+                className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 font-mono text-[10px] font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-50 sm:min-h-[28px] sm:px-2 sm:py-1"
                 title="Sync live telemetry from backend"
               >
                 <svg
@@ -350,7 +350,7 @@ export function CommandBar({
             </span>
             <Link
               href="/picks"
-              className="font-mono text-[10px] font-medium uppercase tracking-wider text-[#A1A1AA] underline-offset-4 transition-colors hover:text-[#FAFAFA] hover:underline"
+              className="inline-flex min-h-[36px] items-center px-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[#A1A1AA] underline-offset-4 transition-colors hover:text-[#FAFAFA] hover:underline sm:min-h-0 sm:px-0"
             >
               Picks
             </Link>
