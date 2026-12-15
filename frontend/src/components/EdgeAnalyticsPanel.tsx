@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatedNumber } from "@/components/motion";
 import type { EdgeMetricsResponse } from "@/lib/types";
 
 interface EdgeAnalyticsPanelProps {
@@ -26,7 +27,7 @@ export function EdgeAnalyticsPanel({ metrics }: EdgeAnalyticsPanelProps) {
     <section
       aria-label="Edge Analytics"
       data-testid="edge-analytics-panel"
-      className="overflow-hidden rounded-lg border border-slate-400/15 bg-[#0B1221]/72 backdrop-blur-md"
+      className="overflow-hidden rounded-lg border border-[#27272A] bg-[#111114]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272A] px-3.5 py-3 sm:px-4">
         <div className="flex items-center gap-2">
@@ -47,8 +48,8 @@ export function EdgeAnalyticsPanel({ metrics }: EdgeAnalyticsPanelProps) {
       </div>
 
       {/* Top KPI Strip */}
-      <div className="grid grid-cols-2 divide-y divide-[#27272A] border-b border-[#27272A] font-mono tabular-nums sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-        <div className="px-3.5 py-2.5 sm:px-4">
+      <div className="grid grid-cols-2 gap-px border-b border-[#27272A] bg-[#27272A] font-mono tabular-nums sm:grid-cols-4">
+        <div className="min-w-0 bg-[#111114] px-3.5 py-2.5 sm:px-4">
           <span className="block text-[10px] uppercase tracking-wider text-[#71717A]">
             Profit Factor
           </span>
@@ -61,11 +62,15 @@ export function EdgeAnalyticsPanel({ metrics }: EdgeAnalyticsPanelProps) {
                   : "text-[#A1A1AA]"
             }`}
           >
-            {metrics.profit_factor.toFixed(2)}
+            <AnimatedNumber
+              value={metrics.profit_factor}
+              format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+              flashOnChange={false}
+            />
           </span>
         </div>
 
-        <div className="px-3.5 py-2.5 sm:px-4">
+        <div className="min-w-0 bg-[#111114] px-3.5 py-2.5 sm:px-4">
           <span className="block text-[10px] uppercase tracking-wider text-[#71717A]">
             Expectancy
           </span>
@@ -78,25 +83,45 @@ export function EdgeAnalyticsPanel({ metrics }: EdgeAnalyticsPanelProps) {
                   : "text-[#FAFAFA]"
             }`}
           >
-            {fmtUsd(metrics.expectancy_usd, true)}
+            <AnimatedNumber
+              value={metrics.expectancy_usd}
+              format={{
+                style: "currency",
+                currency: "USD",
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+                signDisplay: "exceptZero",
+              }}
+              flashOnChange={false}
+            />
           </span>
         </div>
 
-        <div className="px-3.5 py-2.5 sm:px-4">
+        <div className="min-w-0 bg-[#111114] px-3.5 py-2.5 sm:px-4">
           <span className="block text-[10px] uppercase tracking-wider text-[#71717A]">
             Total Fees Paid
           </span>
           <span className="mt-0.5 block text-sm font-semibold text-[#F59E0B]">
-            {fmtUsd(metrics.total_fees_usd)}
+            <AnimatedNumber
+              value={metrics.total_fees_usd}
+              prefix="$"
+              format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+              flashOnChange={false}
+            />
           </span>
         </div>
 
-        <div className="px-3.5 py-2.5 sm:px-4">
+        <div className="min-w-0 bg-[#111114] px-3.5 py-2.5 sm:px-4">
           <span className="block text-[10px] uppercase tracking-wider text-[#71717A]">
             Max Drawdown
           </span>
           <span className="mt-0.5 block text-sm font-semibold text-[#F43F5E]">
-            {(metrics.max_drawdown_pct * 100).toFixed(2)}%
+            <AnimatedNumber
+              value={metrics.max_drawdown_pct * 100}
+              suffix="%"
+              format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+              flashOnChange={false}
+            />
           </span>
         </div>
       </div>

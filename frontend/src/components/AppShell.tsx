@@ -9,6 +9,7 @@ import { motion } from "motion/react";
 import { SNAPPY_SPRING, TactileButton } from "@/components/motion";
 import { useTerminalAudio } from "@/components/audio";
 import { getSupabaseClient } from "@/lib/supabase";
+import { APP_VERSION } from "@/lib/version";
 
 type RealtimeBadgeState = "connected" | "connecting" | "unconfigured";
 
@@ -78,7 +79,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     KAIRO
                   </span>
                   <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[9px] font-medium text-[#71717A]">
-                    v0.5.1
+                    {APP_VERSION}
                   </span>
                 </div>
                 <span className="hidden text-[10px] text-[#71717A] sm:block">

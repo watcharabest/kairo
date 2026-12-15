@@ -22,6 +22,7 @@ import {
   getSupabaseClient,
   isSupabaseConfigured,
 } from "@/lib/supabase";
+import { APP_VERSION } from "@/lib/version";
 import type {
   HealthResponse,
   LedgerSummaryResponse,
@@ -199,7 +200,8 @@ export default function SettingsPage() {
 
   useEffect(() => {
     void loadLedgerFromSupabase();
-  }, [loadLedgerFromSupabase]);
+    void checkHealth();
+  }, [loadLedgerFromSupabase, checkHealth]);
 
   async function handleKillSwitchConfirm() {
     if (!ledger) return;
@@ -278,7 +280,7 @@ export default function SettingsPage() {
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 overflow-x-hidden">
       <div>
         <h1 className="text-lg font-semibold tracking-tight text-[#FAFAFA]">
           System &amp; Risk Controls
@@ -315,7 +317,7 @@ export default function SettingsPage() {
             onClick={() => void loadLedger()}
             whileTap={{ scale: 0.97 }}
             transition={SNAPPY_SPRING}
-            className="inline-flex min-h-[40px] w-fit items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-50 sm:min-h-[34px] sm:py-1.5"
+            className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-50 sm:min-h-[34px] sm:w-fit sm:py-1.5"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${ledgerLoading ? "animate-spin" : ""}`}
@@ -368,7 +370,7 @@ export default function SettingsPage() {
                 onClick={() => setConfirmToggle(true)}
                 whileTap={{ scale: 0.97 }}
                 transition={SNAPPY_SPRING}
-                className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                className={`inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50 sm:w-fit ${
                   killSwitchActive
                     ? "bg-zinc-100 text-zinc-950 hover:bg-white"
                     : "border border-rose-500/40 bg-rose-950/50 text-[#F43F5E] hover:bg-rose-950/80"
@@ -636,7 +638,7 @@ export default function SettingsPage() {
             <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-[#FAFAFA]">
               Backend Health Check
             </h2>
-            <p className="mt-0.5 break-all font-mono text-[11px] text-[#71717A]">
+            <p className="mt-0.5 break-words [overflow-wrap:anywhere] font-mono text-[11px] text-[#71717A]">
               GET {apiUrl}/health
             </p>
           </div>
@@ -646,7 +648,7 @@ export default function SettingsPage() {
             onClick={() => void checkHealth()}
             whileTap={{ scale: 0.97 }}
             transition={SNAPPY_SPRING}
-            className="inline-flex min-h-[40px] w-fit shrink-0 items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 disabled:opacity-50 sm:min-h-[34px] sm:py-1.5"
+            className="inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 disabled:opacity-50 sm:min-h-[34px] sm:w-fit sm:py-1.5"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`}
@@ -660,11 +662,15 @@ export default function SettingsPage() {
             <p className="font-sans text-[11px] text-[#71717A]">Status</p>
             <p
               className={`mt-1 text-sm font-semibold ${
-                health?.status === "ok" ? "text-[#10B981]" : "text-[#F43F5E]"
+                health?.status === "ok"
+                  ? "text-[#10B981]"
+                  : healthError
+                    ? "text-[#F43F5E]"
+                    : "text-[#F59E0B]"
               }`}
             >
               {health?.status === "ok"
-                ? `ONLINE (${health.version ?? "v0.5.1"})`
+                ? `ONLINE (${health.version ?? APP_VERSION})`
                 : healthError
                   ? "OFFLINE"
                   : checking
@@ -705,12 +711,14 @@ export default function SettingsPage() {
 
         <div className="grid grid-cols-1 gap-3 py-4 text-xs sm:grid-cols-3">
           <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3.5">
-            <p className="text-[11px] text-[#71717A]">Rule Strategies (v0.5.1)</p>
+            <p className="text-[11px] text-[#71717A]">
+              Rule Strategies ({APP_VERSION})
+            </p>
             <p className="mt-1 font-mono font-semibold text-[#FAFAFA]">
-              ema_pullback + volatility_squeeze
+              ema_pullback (LONG/SHORT) + volatility_squeeze
             </p>
             <p className="mt-1 text-[#A1A1AA]">
-              EMA20/50 Pullback &amp; BBW/Donchian Squeeze Breakout | Deterministic Pure Python.
+              Symmetric LONG/SHORT EMA20/50 Pullback &amp; BBW/Donchian Squeeze Breakout | Deterministic Pure Python.
             </p>
           </div>
 
@@ -720,8 +728,7 @@ export default function SettingsPage() {
               min R:R &gt;= 1:2.0
             </p>
             <p className="mt-1 text-[#A1A1AA]">
-              Enforces strict Stop &lt; Entry Low &lt;= Entry High &lt; Target
-              geometry before persistence.
+              Enforces symmetric LONG (Stop &lt; Entry &lt;= Target) and SHORT (Target &lt; Entry &lt;= Stop) geometry before persistence.
             </p>
           </div>
 
@@ -760,7 +767,7 @@ export default function SettingsPage() {
                 />
                 <span className="font-medium text-[#FAFAFA]">{item.label}</span>
               </div>
-              <span className="break-all font-mono text-[11px] text-[#A1A1AA]">
+              <span className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-[11px] text-[#A1A1AA] sm:text-right">
                 {item.detail}
               </span>
             </li>

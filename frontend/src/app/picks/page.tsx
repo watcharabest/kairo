@@ -18,6 +18,7 @@ import {
   STAGGER_ITEM,
 } from "@/components/motion";
 import { PickCandleChart } from "@/components/PickCandleChart";
+import { PickPriceBar } from "@/components/PickPriceBar";
 import { ShapDriversChart } from "@/components/ShapDriversChart";
 import { InvestmentCommitteePanel } from "@/components/InvestmentCommitteePanel";
 import { copyTextToClipboard, formatPickBriefForKen } from "@/lib/kenBrief";
@@ -187,6 +188,27 @@ function isShortPick(pick: TradePick): boolean {
   const sl = Number(pick.stop_loss);
   const entryHigh = Number(pick.entry_high);
   return Number.isFinite(sl) && Number.isFinite(entryHigh) && sl > entryHigh;
+}
+
+function resolveReferencePrice(
+  pick: TradePick,
+  indicators: Record<string, number | string | null> | null,
+  plannedEntry: number | null | undefined
+): number | null {
+  const candidates: Array<unknown> = [
+    pick.live_price_at_check,
+    pick.calculation_trace?.gap?.live_price,
+    indicators?.close,
+    indicators?.Close,
+    pick.last_watched_price,
+    plannedEntry,
+  ];
+  for (const val of candidates) {
+    if (val === null || val === undefined) continue;
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  return null;
 }
 
 function strategyBadgeMeta(pick: TradePick): {
@@ -386,6 +408,7 @@ export default function PicksPage() {
   const [error, setError] = useState<string | null>(null);
 
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const didAutoRefreshRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -422,8 +445,11 @@ export default function PicksPage() {
     }
   }, []);
 
-  const loadPicks = useCallback(async () => {
-    setIsRefreshingPrices(true);
+  const loadPicks = useCallback(async (opts?: { silent?: boolean }) => {
+    const silent = Boolean(opts?.silent);
+    if (!silent) {
+      setIsRefreshingPrices(true);
+    }
     try {
       const res = await fetch(`${getApiBaseUrl()}/api/picks?limit=100`, {
         method: "GET",
@@ -440,6 +466,8 @@ export default function PicksPage() {
           return;
         }
       }
+
+      if (silent) return;
 
       // Fallback to direct Supabase read if backend is waking/unavailable
       const supabase = getSupabaseClient();
@@ -464,6 +492,7 @@ export default function PicksPage() {
         );
       }
     } catch (err) {
+      if (silent) return;
       const supabase = getSupabaseClient();
       if (supabase) {
         const { data } = await supabase
@@ -483,13 +512,15 @@ export default function PicksPage() {
         err instanceof Error ? err.message : "Failed to load trade picks"
       );
     } finally {
-      setIsRefreshingPrices(false);
+      if (!silent) {
+        setIsRefreshingPrices(false);
+      }
     }
   }, []);
 
-  const loadSupabaseBaseline = useCallback(async () => {
+  const loadSupabaseBaseline = useCallback(async (): Promise<TradePick[]> => {
     const supabase = getSupabaseClient();
-    if (!supabase) return;
+    if (!supabase) return [];
     const [picksRes, runsRes] = await Promise.all([
       supabase
         .from("kairo_trade_picks")
@@ -502,10 +533,12 @@ export default function PicksPage() {
         .order("started_at", { ascending: false })
         .limit(10),
     ]);
+    let loadedRows: TradePick[] = [];
     if (picksRes.error) {
       setError(picksRes.error.message);
     } else if (picksRes.data) {
-      setPicks(picksRes.data as TradePick[]);
+      loadedRows = picksRes.data as TradePick[];
+      setPicks(loadedRows);
       setError(null);
     }
     if (runsRes.data) {
@@ -521,10 +554,20 @@ export default function PicksPage() {
       }
       setMacroRegime(nextRegime);
     }
+    return loadedRows;
   }, []);
 
   useEffect(() => {
-    void loadSupabaseBaseline();
+    void loadSupabaseBaseline().then((rows) => {
+      if (
+        !didAutoRefreshRef.current &&
+        rows.some((p) => p.status === "pending" || p.status === "approved")
+      ) {
+        didAutoRefreshRef.current = true;
+        void loadPicks({ silent: true });
+        void loadMacroRegime();
+      }
+    });
 
     const supabase = getSupabaseClient();
     if (!supabase) return;
@@ -543,7 +586,7 @@ export default function PicksPage() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [loadSupabaseBaseline]);
+  }, [loadSupabaseBaseline, loadPicks, loadMacroRegime]);
 
   const filteredPicks = useMemo(() => {
     return picks.filter((pick) => {
@@ -813,6 +856,11 @@ export default function PicksPage() {
               pick.calculation_trace ?? report?.calculation_trace ?? null;
             const regime = trace?.regime ?? null;
             const indicators = trace?.technical?.indicators ?? null;
+            const referencePrice = resolveReferencePrice(
+              pick,
+              indicators,
+              trace?.gap?.planned_entry
+            );
             const metaThreshold = trace?.meta?.threshold ?? 0.55;
             const netRR =
               pick.effective_rr != null
@@ -850,12 +898,14 @@ export default function PicksPage() {
               <motion.article
                 key={pick.id}
                 variants={STAGGER_ITEM}
-                className={`min-w-0 divide-y divide-[#27272A]/80 rounded-xl border bg-[#111114] px-4 transition-colors duration-150 sm:px-5 ${
+                className={`min-w-0 divide-y divide-[#27272A]/80 rounded-xl border border-l-2 bg-[#111114] px-4 transition-colors duration-150 sm:px-5 ${
                   isSlBroken
-                    ? "border-rose-500/35 hover:border-rose-500/50"
-                    : effectiveLiveStatus === "IN_ZONE"
-                      ? "border-emerald-500/35 hover:border-emerald-500/55"
-                      : "border-[#27272A] hover:border-zinc-700"
+                    ? "border-rose-500/40 border-l-[#F43F5E] hover:border-rose-500/55"
+                    : isShort
+                      ? "border-[#27272A] border-l-[#F43F5E]/85 hover:border-zinc-700"
+                      : effectiveLiveStatus === "IN_ZONE"
+                        ? "border-emerald-500/35 border-l-[#10B981] hover:border-emerald-500/55"
+                        : "border-[#27272A] border-l-[#10B981]/80 hover:border-zinc-700"
                 }`}
               >
                 {/* Header: 2-Second Scan Anchor */}
@@ -866,6 +916,15 @@ export default function PicksPage() {
                         <h2 className="font-mono text-base font-bold tracking-tight text-[#FAFAFA]">
                           {pick.symbol}
                         </h2>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider ${
+                            isShort
+                              ? "border-rose-500/45 bg-rose-950/45 text-[#F43F5E]"
+                              : "border-emerald-500/40 bg-emerald-950/40 text-[#10B981]"
+                          }`}
+                        >
+                          {isShort ? "SHORT" : "LONG"}
+                        </span>
                         <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#A1A1AA]">
                           {pick.market}
                         </span>
@@ -1034,6 +1093,22 @@ export default function PicksPage() {
                       />
                     </p>
                   </div>
+                </div>
+
+                {/* 3-Second Visual Price Ladder (Symmetric LONG & SHORT) */}
+                <div className="py-3">
+                  <PickPriceBar
+                    isShort={isShort}
+                    stopLoss={Number(pick.stop_loss)}
+                    entryLow={Number(pick.entry_low)}
+                    entryHigh={Number(pick.entry_high)}
+                    targetPrice={Number(pick.target_price)}
+                    livePrice={livePrice !== null ? Number(livePrice) : null}
+                    referencePrice={referencePrice}
+                    liveStatus={effectiveLiveStatus}
+                    distanceToEntryPct={pick.distance_to_entry_pct}
+                    isSlBroken={isSlBroken}
+                  />
                 </div>
 
                 {/* Lazy-Loaded TradingView Lightweight Charts v5 */}

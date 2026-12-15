@@ -9,6 +9,7 @@ import {
   TERMINAL_SPRING,
 } from "@/components/motion";
 import { useTerminalAudio } from "@/components/audio";
+import { APP_VERSION } from "@/lib/version";
 import type {
   ProximityRadarItem,
   ProximityStrategy,
@@ -81,7 +82,7 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
     <section
       aria-label="Proximity Radar"
       data-testid="proximity-radar-panel"
-      className="overflow-hidden rounded-lg border border-slate-400/15 bg-[#0B1221]/72 backdrop-blur-md"
+      className="overflow-hidden rounded-lg border border-[#27272A] bg-[#111114]"
     >
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272A] px-3.5 py-3 sm:px-4">
@@ -143,7 +144,7 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
                 <Link
                   href={`/picks?symbol=${encodeURIComponent(item.symbol)}`}
                   onClick={() => playClick()}
-                  className="group block px-3.5 py-2.5 transition-colors hover:bg-[#18181B]/70 sm:px-4"
+                  className="group block px-3.5 py-2.5 transition-colors hover:bg-[#18181B]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#22D3EE] sm:px-4"
                 >
                   <div className="flex flex-col gap-2 lg:grid lg:grid-cols-12 lg:items-center lg:gap-3">
                     {/* Col 1: Rank, Symbol, Market, Strategy, Regime */}
@@ -234,7 +235,7 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
               RADAR STANDBY - 0 QUALIFYING SETUPS NEAR ENTRY ZONE
             </p>
             <p className="mt-1 font-mono text-[11px] text-[#71717A]">
-              5-slot telemetry feed armed for Kairo v0.5.1 Engine (EMA20/50 Pullback
+              5-slot telemetry feed armed for Kairo {APP_VERSION} Engine (EMA20/50 Pullback
               + Volatility Squeeze).
             </p>
           </div>

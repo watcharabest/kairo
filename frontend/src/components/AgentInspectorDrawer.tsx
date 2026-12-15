@@ -211,8 +211,8 @@ export function AgentInspectorDrawer({
             initial={isDesktop ? { x: "100%" } : { y: "100%" }}
             animate={isDesktop ? { x: 0 } : { y: 0 }}
             exit={isDesktop ? { x: "100%" } : { y: "100%" }}
-            transition={TERMINAL_SPRING}
-            className="relative z-10 flex max-h-[88dvh] w-full flex-col rounded-t-xl border-t border-[#27272A] bg-[#111114] shadow-2xl sm:h-full sm:max-h-none sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-l"
+            transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
+            className="relative z-10 flex max-h-[88dvh] w-full flex-col rounded-t-xl border-t border-[#27272A] bg-[#111114]/95 backdrop-blur-md sm:h-full sm:max-h-none sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-l"
           >
             {/* Mobile Drag Handle */}
             <div
@@ -259,7 +259,7 @@ export function AgentInspectorDrawer({
                 whileTap={{ scale: 0.95 }}
                 transition={SNAPPY_SPRING}
                 aria-label="Close Glass-Box Inspector"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] sm:h-8 sm:w-8"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] sm:h-8 sm:w-8"
               >
                 <svg
                   viewBox="0 0 16 16"

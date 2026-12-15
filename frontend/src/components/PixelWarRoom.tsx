@@ -894,12 +894,32 @@ export function PixelWarRoom({
         ? STATIONS.findIndex((s) => s.id === p.activeEvent?.agent_id)
         : -1;
 
+      const liveActiveIdx = (() => {
+        if (p.isReplayMode) return activeIdx;
+        let highest = -1;
+        for (let i = 0; i < STATIONS.length; i += 1) {
+          if (agentById.get(STATIONS[i].id)?.state === "ACTIVE") {
+            highest = i;
+          }
+        }
+        if (highest >= 0) return highest;
+        if (p.scanningKey !== null) {
+          return Math.floor(tick / 45) % STATIONS.length;
+        }
+        return -1;
+      })();
+
       for (let sIdx = 0; sIdx < CONDUIT_SEGMENTS.length; sIdx += 1) {
         const seg = CONDUIT_SEGMENTS[sIdx];
         const isIncomingActive =
-          p.isReplayMode && activeIdx === sIdx + 1;
+          liveActiveIdx > 0 && liveActiveIdx === sIdx + 1;
+        const isTraversed = liveActiveIdx > sIdx + 1;
 
-        ctx.strokeStyle = isIncomingActive ? "#78350F" : "#1F222B";
+        ctx.strokeStyle = isIncomingActive
+          ? p.isReplayMode
+            ? "#78350F"
+            : "#164E63"
+          : "#1F222B";
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(seg[0][0], seg[0][1]);
@@ -908,7 +928,13 @@ export function PixelWarRoom({
         }
         ctx.stroke();
 
-        ctx.strokeStyle = isIncomingActive ? "#F59E0B" : "#164E63";
+        ctx.strokeStyle = isIncomingActive
+          ? p.isReplayMode
+            ? "#F59E0B"
+            : "#22D3EE"
+          : isTraversed
+            ? "#0E7490"
+            : "#164E63";
         ctx.lineWidth = 1;
         ctx.stroke();
       }
@@ -930,8 +956,14 @@ export function PixelWarRoom({
       if (anim.packetProgress < 1 && anim.packetTargetIdx > 0) {
         const seg = CONDUIT_SEGMENTS[anim.packetTargetIdx - 1];
         if (seg) {
-          const [px, py] = interpolatePolyline(seg, anim.packetProgress);
-          ctx.fillStyle = "#F59E0B";
+          const eased = 1 - Math.pow(1 - anim.packetProgress, 3);
+          const trailT = Math.max(0, eased - 0.08);
+          const [tx, ty] = interpolatePolyline(seg, trailT);
+          ctx.fillStyle = "rgba(34, 211, 238, 0.45)";
+          ctx.fillRect(Math.round(tx) - 2, Math.round(ty) - 2, 4, 4);
+
+          const [px, py] = interpolatePolyline(seg, eased);
+          ctx.fillStyle = p.isReplayMode ? "#F59E0B" : "#22D3EE";
           ctx.fillRect(Math.round(px) - 3, Math.round(py) - 3, 6, 6);
           ctx.fillStyle = "#FAFAFA";
           ctx.fillRect(Math.round(px) - 1, Math.round(py) - 1, 2, 2);
@@ -1401,7 +1433,7 @@ export function PixelWarRoom({
                 onSelectAgent(agent);
               }}
               aria-pressed={isSelected}
-              className={`flex min-h-[56px] min-w-0 flex-col justify-between gap-1.5 px-2.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#22D3EE] sm:px-3 ${
+              className={`relative flex min-h-[56px] min-w-0 flex-col justify-between gap-1.5 px-2.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#22D3EE] sm:px-3 ${
                 isFiring
                   ? "bg-amber-500/10"
                   : isSelected
@@ -1409,6 +1441,16 @@ export function PixelWarRoom({
                     : "bg-[#0D0E12] hover:bg-[#14161D]"
               }`}
             >
+              {(isSelected || isFiring) && (
+                <motion.span
+                  layoutId="warroom-active-unit"
+                  transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+                  className={`absolute inset-x-0 top-0 h-0.5 ${
+                    isFiring ? "bg-[#F59E0B]" : "bg-[#22D3EE]"
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
               <div className="flex min-w-0 items-center justify-between gap-1 sm:gap-2">
                 <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[10px] font-semibold text-[#FAFAFA]">
                   <span
