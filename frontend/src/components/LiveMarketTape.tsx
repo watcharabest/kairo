@@ -127,7 +127,7 @@ export function LiveMarketTape({
   return (
     <section
       aria-label="Live Market Data Tape"
-      className="overflow-hidden rounded-lg border border-[#27272A] bg-[#111114]"
+      className="overflow-hidden rounded-lg border border-slate-400/15 bg-[#0B1221]/72 backdrop-blur-md"
     >
       <div className="flex flex-col divide-y divide-[#27272A] xl:flex-row xl:items-center xl:divide-x xl:divide-y-0">
         {/* Live Crypto WebSocket Stream */}

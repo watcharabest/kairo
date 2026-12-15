@@ -42,6 +42,8 @@ const AGENT_LABELS: Record<AgentId, string> = {
   gap_sentinel: "Gap Sentinel",
   ml_oracle: "ML Oracle",
   catalyst: "Catalyst",
+  investment_committee: "Committee",
+  risk_coach: "Risk & Coach",
 };
 
 function eventStateTone(state: AgentState): string {
@@ -103,7 +105,7 @@ export function ReplayControlStrip({
   return (
     <section
       aria-label="Patrol Replay Controls"
-      className="overflow-hidden rounded-lg border border-amber-500/35 bg-[#111113]"
+      className="overflow-hidden rounded-lg border border-amber-500/35 bg-[#0B1221]/78 backdrop-blur-md"
     >
       {/* Top Transport Row */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">

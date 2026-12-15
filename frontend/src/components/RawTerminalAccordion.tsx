@@ -52,7 +52,7 @@ export function RawTerminalAccordion({
   return (
     <section
       aria-label="Raw System Stream"
-      className="overflow-hidden rounded-lg border border-[#27272A] bg-[#111113]"
+      className="overflow-hidden rounded-lg border border-slate-400/15 bg-[#0B1221]/72 backdrop-blur-md"
     >
       {/* Sleek Collapsed/Expandable Header Bar */}
       <button

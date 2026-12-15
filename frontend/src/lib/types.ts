@@ -11,6 +11,8 @@ export type PickStatus =
   | "skipped_gap"
   | "rejected"
   | "invalidated"
+  | "committee_rejected"
+  | "cro_rejected"
   | "archived"
   | "expired";
 
@@ -105,6 +107,43 @@ export interface CalculationTrace {
     shap_base_value?: number | null;
   };
   catalyst?: Record<string, unknown> | null;
+  investment_committee?: InvestmentCommitteeResult | null;
+}
+
+export interface AdvocateBrief {
+  stance: "BULL" | "BEAR";
+  thesis: string;
+  key_points: string[];
+  invalidation_risk: string;
+  conviction_score: number;
+}
+
+export interface JudgeVerdict {
+  verdict: "APPROVE" | "REDUCE_SIZE" | "REJECT";
+  size_multiplier: number;
+  confidence: number;
+  key_deciding_factor: string;
+  rationale: string;
+  dissent_note: string;
+}
+
+export interface InvestmentCommitteeResult {
+  symbol: string;
+  verdict: "APPROVE" | "REDUCE_SIZE" | "REJECT";
+  size_multiplier: number;
+  bull_brief?: AdvocateBrief | null;
+  bear_brief?: AdvocateBrief | null;
+  judge_verdict?: JudgeVerdict | null;
+  memory_lessons_used?: string[];
+  degraded: boolean;
+  degraded_reason?: string | null;
+  telemetry?: {
+    bull_model?: string | null;
+    bear_model?: string | null;
+    judge_model?: string | null;
+    total_latency_ms?: number | null;
+    fallback_triggered?: boolean;
+  };
 }
 
 export interface CatalystReport {
@@ -117,6 +156,7 @@ export interface CatalystReport {
   risk_flags: string[];
   status: CatalystStatus;
   model_used: string;
+  investment_committee?: InvestmentCommitteeResult | null;
   calculation_trace?: CalculationTrace | null;
 }
 
@@ -333,7 +373,9 @@ export type AgentId =
   | "strategist"
   | "gap_sentinel"
   | "ml_oracle"
-  | "catalyst";
+  | "catalyst"
+  | "investment_committee"
+  | "risk_coach";
 
 export type AgentState =
   | "IDLE"

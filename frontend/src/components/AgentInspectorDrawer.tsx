@@ -14,10 +14,13 @@ import {
   TERMINAL_SPRING,
 } from "@/components/motion";
 import { ShapDriversChart } from "@/components/ShapDriversChart";
+import { InvestmentCommitteePanel } from "@/components/InvestmentCommitteePanel";
+import { ChiefRiskCoachPanel } from "@/components/ChiefRiskCoachPanel";
 import type {
   AgentLiveStatus,
   AgentState,
   FeatureContribution,
+  InvestmentCommitteeResult,
 } from "@/lib/types";
 
 interface AgentInspectorDrawerProps {
@@ -358,6 +361,62 @@ export function AgentInspectorDrawer({
                 baseValue={shapBaseValue}
               />
             </div>
+          )}
+
+          {/* Agent #07 Investment Committee Glass-Box Panel */}
+          {agent.agent_id === "investment_committee" && (() => {
+            const verdictRaw = String(rawMetrics.verdict ?? "APPROVE");
+            const verdict: InvestmentCommitteeResult["verdict"] =
+              verdictRaw === "REJECT" || verdictRaw === "REDUCE_SIZE"
+                ? verdictRaw
+                : "APPROVE";
+            const sizeMult =
+              typeof rawMetrics.size_multiplier === "number"
+                ? rawMetrics.size_multiplier
+                : verdict === "REJECT"
+                  ? 0
+                  : verdict === "REDUCE_SIZE"
+                    ? 0.5
+                    : 1.0;
+            const committeeData: InvestmentCommitteeResult = {
+              symbol: agent.last_ticker ?? "WATCH",
+              verdict,
+              size_multiplier: sizeMult,
+              degraded: Boolean(rawMetrics.degraded),
+              degraded_reason:
+                typeof rawMetrics.degraded_reason === "string"
+                  ? rawMetrics.degraded_reason
+                  : null,
+              judge_verdict:
+                typeof rawMetrics.confidence === "number"
+                  ? {
+                      verdict,
+                      size_multiplier: sizeMult,
+                      confidence: rawMetrics.confidence,
+                      key_deciding_factor:
+                        agent.last_formula || "verdict in (APPROVE, REDUCE_SIZE)",
+                      rationale:
+                        agent.last_summary ||
+                        "Standing by for next Investment Committee evaluation.",
+                      dissent_note: "See full pick trace on Picks page for Bull/Bear bullets.",
+                    }
+                  : null,
+              telemetry: {
+                bull_model:
+                  typeof rawMetrics.bull_model === "string" ? rawMetrics.bull_model : undefined,
+                judge_model:
+                  typeof rawMetrics.judge_model === "string" ? rawMetrics.judge_model : undefined,
+              },
+            };
+            return <InvestmentCommitteePanel committee={committeeData} />;
+          })()}
+
+          {/* Agent #08 Chief Risk & Coach Glass-Box Panel */}
+          {agent.agent_id === "risk_coach" && (
+            <ChiefRiskCoachPanel
+              metrics={rawMetrics}
+              summary={agent.last_summary}
+            />
           )}
 
           {/* Technical Summary */}

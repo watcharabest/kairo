@@ -33,10 +33,12 @@ const ORDER: AgentId[] = [
   "gap_sentinel",
   "ml_oracle",
   "catalyst",
+  "investment_committee",
+  "risk_coach",
 ];
 
-const TOP_ROW: AgentId[] = ["scout", "gatekeeper", "strategist"];
-const BOTTOM_ROW: AgentId[] = ["gap_sentinel", "ml_oracle", "catalyst"];
+const TOP_ROW: AgentId[] = ["scout", "gatekeeper", "strategist", "gap_sentinel"];
+const BOTTOM_ROW: AgentId[] = ["ml_oracle", "catalyst", "investment_committee", "risk_coach"];
 
 function clampBubbleText(raw: string): string {
   const upper = raw.toUpperCase().trim();
@@ -160,6 +162,32 @@ export function buildRealUnitBubbleText(
         return { text: "PATROL COMPLETE", tone: "positive" };
       }
       return { text: "SNIPER ARMED", tone: "neutral" };
+    }
+    case "investment_committee": {
+      const m = agent?.last_metrics ?? {};
+      const verdict = typeof m.verdict === "string" ? m.verdict : "APPROVE";
+      return {
+        text: clampBubbleText(`${agent?.last_ticker ? `${agent.last_ticker} ` : ""}${verdict}`),
+        tone:
+          verdict === "REJECT"
+            ? "negative"
+            : verdict === "REDUCE_SIZE"
+              ? "caution"
+              : "positive",
+      };
+    }
+    case "risk_coach": {
+      const m = agent?.last_metrics ?? {};
+      const action = typeof m.action === "string" ? m.action : "GUARD OK";
+      return {
+        text: clampBubbleText(`${agent?.last_ticker ? `${agent.last_ticker} ` : ""}${action}`),
+        tone:
+          action.startsWith("REJECT")
+            ? "negative"
+            : action === "SCALE_HEAT"
+              ? "caution"
+              : "positive",
+      };
     }
   }
 }

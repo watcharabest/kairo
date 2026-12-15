@@ -59,6 +59,12 @@ from app.services.market_data import (
     fetch_us_candles_batch,
     get_watchlist,
 )
+from app.engine.funding_filter import evaluate_funding_filter, fetch_binance_funding_rates
+from app.engine.portfolio_guard import OpenPositionRisk, evaluate_portfolio_guard
+from app.engine.rules.ema_pullback import evaluate_ema_pullback_short
+from app.engine.universe_screener import screen_market_watchlist
+from app.services.investment_committee import InvestmentCommitteeService
+from app.services.reflective_coach import ReflectiveMemoryService
 from app.services.model_cache import (
     load_cached_meta_model,
     save_cached_meta_model,
@@ -70,6 +76,31 @@ _DEFAULT_FETCH_US_CANDLES = fetch_us_candles
 _DEFAULT_FETCH_CRYPTO_CANDLES = fetch_crypto_candles
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
+
+
+def _resolve_scan_watchlist(
+    market: Literal["US", "CRYPTO"],
+    body_symbols: list[str] | None,
+    settings: Any,
+) -> tuple[list[str], dict[str, Any]]:
+    """Resolve watchlist via explicit symbols or Stage-2 dynamic universe screener."""
+    if body_symbols:
+        syms = [s.upper().strip() for s in body_symbols if s and s.strip()]
+        return syms, {
+            "universe_scanned_count": len(syms),
+            "shortlist_count": len(syms),
+            "screener_mode": "explicit_symbols",
+            "duration_ms": 0.0,
+            "cache_hit": False,
+        }
+    res = screen_market_watchlist(market, settings=settings)
+    return list(res.symbols), {
+        "universe_scanned_count": res.universe_scanned_count,
+        "shortlist_count": res.shortlist_count,
+        "screener_mode": res.screener_mode,
+        "duration_ms": res.duration_ms,
+        "cache_hit": res.cache_hit,
+    }
 
 
 class ScanRequest(BaseModel):
@@ -298,6 +329,25 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
     rejected_count = 0
     fetch_errors = 0
     regime_info: dict[str, Any] | None = None
+    committee_service = InvestmentCommitteeService(settings=settings)
+    committee_counters: dict[str, int] = {
+        "evaluated": 0,
+        "approved": 0,
+        "reduced": 0,
+        "rejected": 0,
+        "degraded": 0,
+    }
+    reflective_service = ReflectiveMemoryService(db=db, settings=settings)
+    cro_counters: dict[str, int] = {
+        "checked": 0,
+        "approved": 0,
+        "scaled": 0,
+        "rejected_heat": 0,
+        "rejected_correlation": 0,
+    }
+    recent_lessons_seen: list[str] = []
+    open_position_risks: list[OpenPositionRisk] = []
+    return_series_map: dict[str, list[float]] = {}
 
     try:
         # Step 0: Hard Kill Switch Gate (before any candle fetch, rules, LLM, or LINE)
@@ -367,9 +417,17 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
         universe: dict[str, list[dict[str, Any]]] = {}
         benchmark_candles: list[dict[str, Any]] | None = None
         settlement_summary: SettlementSummary | None = None
+        screener_meta: dict[str, Any] | None = None
 
         if body.demo_mode:
             universe = _get_demo_universe(body.market)
+            screener_meta = {
+                "universe_scanned_count": len(universe),
+                "shortlist_count": len(universe),
+                "screener_mode": "demo_static",
+                "duration_ms": 0.0,
+                "cache_hit": False,
+            }
             _write_telemetry_log(
                 db,
                 run_id,
@@ -435,13 +493,11 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
 
             if regime_blocked:
                 radar_count = 0
+                bear_screener_meta: dict[str, Any] | None = None
                 if db is not None:
-                    raw_symbols = (
-                        body.symbols
-                        if body.symbols
-                        else get_watchlist(body.market, settings)
+                    bear_watchlist, bear_screener_meta = _resolve_scan_watchlist(
+                        body.market, body.symbols, settings
                     )
-                    bear_watchlist = [s.upper().strip() for s in raw_symbols if s.strip()]
                     if body.market == "US":
                         single_us = (
                             fetch_us_candles
@@ -475,6 +531,60 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                         limit=5,
                     )
                     radar_count = len(persisted_radar)
+
+                    bear_short_picks: list[dict[str, Any]] = []
+                    if settings.enable_bear_short_playbook and bear_universe:
+                        bear_funding = (
+                            fetch_binance_funding_rates()
+                            if body.market == "CRYPTO" and settings.enable_crypto_funding_filter
+                            else {}
+                        )
+                        for b_sym, b_candles in bear_universe.items():
+                            short_plan = evaluate_ema_pullback_short(b_sym, body.market, b_candles)
+                            if short_plan is None:
+                                continue
+                            if body.market == "CRYPTO" and settings.enable_crypto_funding_filter:
+                                f_dec = evaluate_funding_filter(
+                                    b_sym,
+                                    "SHORT",
+                                    bear_funding,
+                                    crowded_long_threshold=settings.crypto_funding_crowded_long_threshold,
+                                    crowded_short_threshold=settings.crypto_funding_crowded_short_threshold,
+                                )
+                                if f_dec.action == "BLOCK_CROWDED_SHORT":
+                                    continue
+                            short_sizing = calculate_position_size(
+                                equity=float(risk_state.get("starting_equity") or 10000.0),
+                                entry_price=float(short_plan["entry_low"]),
+                                stop_loss=float(short_plan["stop_loss"]),
+                                risk_pct=settings.default_risk_pct * settings.bear_short_risk_multiplier,
+                                max_position_pct=settings.max_position_pct * settings.bear_short_risk_multiplier,
+                                asset_class=body.market,
+                            )
+                            short_row: dict[str, Any] = {
+                                "run_id": run_id,
+                                "symbol": short_plan["symbol"],
+                                "market": short_plan["market"],
+                                "strategy": short_plan["strategy"],
+                                "strategy_name": short_plan["strategy_name"],
+                                "win_prob": short_plan["win_prob"],
+                                "entry_low": short_plan["entry_low"],
+                                "entry_high": short_plan["entry_high"],
+                                "stop_loss": short_plan["stop_loss"],
+                                "target_price": short_plan["target_price"],
+                                "rr_ratio": short_plan["rr_ratio"],
+                                "catalyst_summary": short_plan["catalyst_summary"],
+                                "catalyst_report": {
+                                    "side": "SHORT",
+                                    "position_sizing": short_sizing,
+                                    "bear_short_risk_multiplier": settings.bear_short_risk_multiplier,
+                                },
+                                "status": "pending",
+                            }
+                            ins_short = db.table("kairo_trade_picks").insert(short_row).execute()
+                            if ins_short.data:
+                                short_row = ins_short.data[0]
+                            bear_short_picks.append(short_row)
 
                     settlement_summary = settle_open_paper_trades(
                         db, market=body.market, run_id=run_id
@@ -511,6 +621,8 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "fetch_errors": 0,
                     "regime_blocked": True,
                     "proximity_radar_count": radar_count,
+                    "bear_short_picks": len(locals().get("bear_short_picks", [])),
+                    "universe_screener": bear_screener_meta,
                     "regime": regime_info,
                     "settlement": (
                         settlement_summary.model_dump()
@@ -535,20 +647,20 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "picks": [],
                 }
 
-            # Step 2: Fetch real candles for watchlist symbols (batched / bounded parallel)
-            raw_symbols = (
-                body.symbols
-                if body.symbols
-                else get_watchlist(body.market, settings)
+            # Step 2: Resolve watchlist via dynamic universe screener (or explicit symbols) and fetch candles
+            watchlist, screener_meta = _resolve_scan_watchlist(
+                body.market, body.symbols, settings
             )
-            watchlist = [s.upper().strip() for s in raw_symbols if s.strip()]
             _write_log(
                 db,
                 run_id,
                 "INFO",
                 "fetch_candles",
-                f"Fetching live {body.market} candles for {len(watchlist)} symbols.",
-                {"symbols": watchlist},
+                (
+                    f"Fetching live {body.market} candles for {len(watchlist)} symbols "
+                    f"(screener={screener_meta['screener_mode']}, scanned={screener_meta['universe_scanned_count']})."
+                ),
+                {"symbols": watchlist, "universe_screener": screener_meta},
             )
 
             if body.market == "US":
@@ -606,8 +718,11 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "loaded_symbols": len(universe),
                     "fetch_errors": fetch_errors,
                     "fetch_elapsed_sec": fetch_elapsed_sec,
+                    "universe_scanned_count": screener_meta["universe_scanned_count"],
+                    "shortlist_count": screener_meta["shortlist_count"],
+                    "screener_duration_ms": screener_meta["duration_ms"],
                 },
-                extra_meta={"symbols": list(universe.keys())},
+                extra_meta={"symbols": list(universe.keys()), "universe_screener": screener_meta},
                 level="INFO" if universe else "ERROR",
             )
 
@@ -649,6 +764,16 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
         model_source: Literal["cache", "retrained", "none"] = "none"
         macro_bull_flag: bool | None = (
             bool(regime_info["allow_longs"]) if regime_info is not None else None
+        )
+
+        funding_rates: dict[str, float] = (
+            fetch_binance_funding_rates()
+            if (
+                body.market == "CRYPTO"
+                and not body.demo_mode
+                and settings.enable_crypto_funding_filter
+            )
+            else {}
         )
 
         for symbol, candles in universe.items():
@@ -694,6 +819,35 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                         level="INFO",
                     )
                 continue
+
+            if (
+                body.market == "CRYPTO"
+                and not body.demo_mode
+                and settings.enable_crypto_funding_filter
+            ):
+                f_dec = evaluate_funding_filter(
+                    symbol,
+                    "LONG",
+                    funding_rates,
+                    crowded_long_threshold=settings.crypto_funding_crowded_long_threshold,
+                    crowded_short_threshold=settings.crypto_funding_crowded_short_threshold,
+                )
+                if f_dec.action == "BLOCK_CROWDED_LONG":
+                    rejected_count += 1
+                    _write_telemetry_log(
+                        db,
+                        run_id,
+                        stage="evaluate_rule",
+                        agent_id="strategist",
+                        state="REJECT",
+                        market=body.market,
+                        ticker=symbol,
+                        formula=f"funding_rate < {settings.crypto_funding_crowded_long_threshold:.4f}",
+                        summary=f"{symbol}: {f_dec.reason}",
+                        metrics={"funding_rate": f_dec.funding_rate},
+                        level="WARN",
+                    )
+                    continue
 
             strategy_code = str(plan.get("strategy") or "EMA_PULLBACK")
             _write_telemetry_log(
@@ -1033,7 +1187,220 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "data_source": "fallback",
                 }
 
+            committee_context = {
+                "symbol": symbol,
+                "market": body.market,
+                "strategy": strategy_code,
+                "strategy_name": plan["strategy_name"],
+                "entry_low": plan["entry_low"],
+                "entry_high": plan["entry_high"],
+                "stop_loss": plan["stop_loss"],
+                "target_price": plan["target_price"],
+                "rr_ratio": plan["rr_ratio"],
+                "win_prob": plan["win_prob"],
+                "meta_prob": meta_pred.meta_prob,
+                "meta_tier": meta_pred.meta_tier,
+                "gap_status": gap_result.status,
+                "effective_rr": gap_result.effective_rr,
+                "catalyst_summary": plan["catalyst_summary"],
+                "regime": regime_info,
+            }
+            if body.demo_mode:
+                memory_lessons = [
+                    "[TP +2.40R | NVDA | GOOD_EXECUTION] Pullbacks to EMA20 with aligned SPY regime delivered clean follow-through."
+                ]
+                committee_res = committee_service.build_demo_evaluation(
+                    symbol, committee_context, memory_lessons=memory_lessons
+                )
+            elif not settings.enable_investment_committee:
+                memory_lessons = []
+                committee_res = committee_service.build_degraded_evaluation(
+                    symbol, "investment_committee_disabled"
+                )
+            elif committee_counters["evaluated"] >= settings.committee_max_evals_per_scan:
+                memory_lessons = []
+                committee_res = committee_service.build_degraded_evaluation(
+                    symbol, "max_evals_per_scan_reached"
+                )
+            else:
+                memory_lessons = (
+                    reflective_service.fetch_relevant_lessons(
+                        symbol,
+                        strategy_code,
+                        limit=settings.reflective_memory_max_lessons,
+                    )
+                    if settings.enable_reflective_memory
+                    else []
+                )
+                for lesson in memory_lessons:
+                    if lesson not in recent_lessons_seen:
+                        recent_lessons_seen.append(lesson)
+                committee_counters["evaluated"] += 1
+                committee_res = committee_service.evaluate_candidate(
+                    committee_context, memory_lessons=memory_lessons
+                )
+
+            if committee_res.degraded:
+                committee_counters["degraded"] += 1
+            elif committee_res.verdict == "APPROVE":
+                committee_counters["approved"] += 1
+            elif committee_res.verdict == "REDUCE_SIZE":
+                committee_counters["reduced"] += 1
+            elif committee_res.verdict == "REJECT":
+                committee_counters["rejected"] += 1
+
+            committee_state: AgentState = (
+                "REJECT"
+                if committee_res.verdict == "REJECT"
+                else ("ALERT" if committee_res.verdict == "REDUCE_SIZE" else "PASS")
+            )
+            _write_telemetry_log(
+                db,
+                run_id,
+                stage="investment_committee",
+                agent_id="investment_committee",
+                state=committee_state,
+                market=body.market,
+                ticker=symbol,
+                formula="verdict in (APPROVE, REDUCE_SIZE)",
+                summary=(
+                    f"{symbol}: Investment Committee {committee_res.verdict} "
+                    f"(size={committee_res.size_multiplier:.2f}x"
+                    f"{', degraded=' + str(committee_res.degraded_reason) if committee_res.degraded else ''})."
+                ),
+                metrics={
+                    "verdict": committee_res.verdict,
+                    "size_multiplier": committee_res.size_multiplier,
+                    "degraded": committee_res.degraded,
+                    "confidence": (
+                        committee_res.judge_verdict.confidence
+                        if committee_res.judge_verdict is not None
+                        else None
+                    ),
+                    "bull_conviction": (
+                        committee_res.bull_brief.conviction_score
+                        if committee_res.bull_brief is not None
+                        else None
+                    ),
+                    "bear_conviction": (
+                        committee_res.bear_brief.conviction_score
+                        if committee_res.bear_brief is not None
+                        else None
+                    ),
+                },
+                extra_meta={"symbol": symbol, **committee_res.model_dump()},
+                level="WARN" if committee_res.verdict == "REJECT" else "INFO",
+            )
+
+            size_mult = committee_res.size_multiplier
+            proposed_risk_pct = round(settings.default_risk_pct * 100.0 * size_mult, 4)
+            cro_decision = None
+            if committee_res.verdict != "REJECT" and settings.enable_cro_guard:
+                cro_counters["checked"] += 1
+                cro_decision = evaluate_portfolio_guard(
+                    candidate_symbol=symbol,
+                    candidate_asset_class=body.market,
+                    proposed_risk_pct=proposed_risk_pct,
+                    open_positions=open_position_risks,
+                    return_series_map=return_series_map,
+                    max_portfolio_heat_pct=settings.cro_max_portfolio_heat_pct,
+                    min_viable_risk_pct=settings.cro_min_viable_risk_pct,
+                    correlation_threshold=settings.cro_correlation_threshold,
+                    max_correlated_positions=settings.cro_max_correlated_positions,
+                )
+                if cro_decision.action == "APPROVE":
+                    cro_counters["approved"] += 1
+                elif cro_decision.action == "SCALE_HEAT":
+                    cro_counters["scaled"] += 1
+                elif cro_decision.action == "REJECT_HEAT":
+                    cro_counters["rejected_heat"] += 1
+                elif cro_decision.action == "REJECT_CORRELATION":
+                    cro_counters["rejected_correlation"] += 1
+
+                cro_state: AgentState = (
+                    "REJECT"
+                    if cro_decision.action in ("REJECT_HEAT", "REJECT_CORRELATION")
+                    else ("ALERT" if cro_decision.action == "SCALE_HEAT" else "PASS")
+                )
+                _write_telemetry_log(
+                    db,
+                    run_id,
+                    stage="cro_guard",
+                    agent_id="risk_coach",
+                    state=cro_state,
+                    market=body.market,
+                    ticker=symbol,
+                    formula=(
+                        f"projected_heat_pct <= {settings.cro_max_portfolio_heat_pct:.2f} "
+                        f"AND correlated_positions < {settings.cro_max_correlated_positions}"
+                    ),
+                    summary=f"{symbol}: CRO {cro_decision.action} - {cro_decision.reason}",
+                    metrics={
+                        "action": cro_decision.action,
+                        "current_heat_pct": cro_decision.current_heat_pct,
+                        "projected_heat_pct": cro_decision.projected_heat_pct,
+                        "max_heat_pct": cro_decision.max_heat_pct,
+                        "adjusted_risk_pct": cro_decision.adjusted_risk_pct,
+                        "correlated_symbols": ", ".join(cro_decision.correlated_symbols),
+                        "max_corr": cro_decision.max_corr,
+                        "recent_lessons_count": len(memory_lessons),
+                    },
+                    extra_meta={
+                        "symbol": symbol,
+                        **cro_decision.model_dump(),
+                        "recent_memory_lessons": memory_lessons,
+                    },
+                    level="WARN" if cro_state == "REJECT" else "INFO",
+                )
+
+            cro_blocked = cro_decision is not None and cro_decision.action in (
+                "REJECT_HEAT",
+                "REJECT_CORRELATION",
+            )
+            effective_risk_fraction = (
+                (cro_decision.adjusted_risk_pct / 100.0)
+                if cro_decision is not None
+                else (settings.default_risk_pct * size_mult)
+            )
+            if committee_res.verdict == "REJECT" or cro_blocked:
+                sizing_payload = calculate_position_size(
+                    equity=float(risk_state.get("starting_equity") or 10000.0),
+                    entry_price=float(plan["entry_high"]),
+                    stop_loss=float(plan["stop_loss"]),
+                    risk_pct=settings.default_risk_pct,
+                    max_position_pct=settings.max_position_pct,
+                    asset_class=body.market,
+                )
+                sizing_payload["shares"] = 0
+                sizing_payload["notional_usd"] = 0.0
+                sizing_payload["risk_usd"] = 0.0
+                sizing_payload["size_multiplier"] = 0.0
+                sizing_payload["committee_verdict"] = (
+                    "REJECT" if committee_res.verdict == "REJECT" else cro_decision.action  # type: ignore[union-attr]
+                )
+            else:
+                sizing_payload = calculate_position_size(
+                    equity=float(risk_state.get("starting_equity") or 10000.0),
+                    entry_price=float(plan["entry_high"]),
+                    stop_loss=float(plan["stop_loss"]),
+                    risk_pct=effective_risk_fraction,
+                    max_position_pct=settings.max_position_pct * size_mult,
+                    asset_class=body.market,
+                )
+                sizing_payload["size_multiplier"] = size_mult
+                sizing_payload["committee_verdict"] = committee_res.verdict
+                if cro_decision is not None:
+                    open_position_risks.append(
+                        OpenPositionRisk(
+                            symbol=symbol,
+                            asset_class=body.market,
+                            risk_pct=cro_decision.adjusted_risk_pct,
+                        )
+                    )
+
+            committee_dump = committee_res.model_dump()
             catalyst_payload = catalyst_report.model_dump()
+            catalyst_payload["investment_committee"] = committee_dump
             catalyst_payload["calculation_trace"] = {
                 "regime": regime_info,
                 "technical": {
@@ -1071,16 +1438,15 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "shap_base_value": meta_pred.shap_base_value,
                 },
                 "catalyst": catalyst_context,
-                "position_sizing": calculate_position_size(
-                    equity=float(risk_state.get("starting_equity") or 10000.0),
-                    entry_price=float(plan["entry_high"]),
-                    stop_loss=float(plan["stop_loss"]),
-                    risk_pct=settings.default_risk_pct,
-                    max_position_pct=settings.max_position_pct,
-                    asset_class=body.market,
-                ),
+                "investment_committee": committee_dump,
+                "position_sizing": sizing_payload,
             }
 
+            pick_status = (
+                "committee_rejected"
+                if committee_res.verdict == "REJECT"
+                else ("cro_rejected" if cro_blocked else "pending")
+            )
             pick_row: dict[str, Any] = {
                 "run_id": run_id,
                 "symbol": plan["symbol"],
@@ -1101,12 +1467,27 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 "effective_rr": gap_result.effective_rr,
                 "meta_prob": meta_pred.meta_prob,
                 "meta_tier": meta_pred.meta_tier,
-                "status": "pending",
+                "status": pick_status,
             }
             if db is not None:
                 ins = db.table("kairo_trade_picks").insert(pick_row).execute()
                 if ins.data:
                     pick_row = ins.data[0]
+            if committee_res.verdict == "REJECT" or cro_blocked:
+                rejected_count += 1
+                _write_log(
+                    db,
+                    run_id,
+                    "WARN",
+                    "cro_rejected" if cro_blocked else "committee_rejected",
+                    (
+                        f"{symbol}: blocked by CRO Portfolio Guard ({cro_decision.action})."
+                        if cro_blocked and cro_decision is not None
+                        else f"{symbol}: rejected by Investment Committee; paper execution blocked."
+                    ),
+                    {"symbol": symbol, "investment_committee": committee_dump},
+                )
+                continue
             created_picks.append(pick_row)
             _write_log(
                 db,
@@ -1193,6 +1574,10 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             "regime_blocked": False,
             "model_source": model_source,
             "proximity_radar_count": radar_count,
+            "universe_screener": screener_meta,
+            "investment_committee": committee_counters,
+            "cro_guard": cro_counters,
+            "recent_memory_lessons": recent_lessons_seen,
             "regime": regime_info,
             "settlement": (
                 settlement_summary.model_dump()

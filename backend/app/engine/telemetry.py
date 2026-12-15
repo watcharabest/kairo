@@ -12,6 +12,8 @@ AgentId = Literal[
     "gap_sentinel",
     "ml_oracle",
     "catalyst",
+    "investment_committee",
+    "risk_coach",
 ]
 AgentState = Literal["IDLE", "ACTIVE", "PASS", "REJECT", "ALERT", "ERROR"]
 TelemetryMarket = Literal["US", "CRYPTO", "MACRO"]
@@ -23,6 +25,8 @@ AGENT_ORDER: tuple[AgentId, ...] = (
     "gap_sentinel",
     "ml_oracle",
     "catalyst",
+    "investment_committee",
+    "risk_coach",
 )
 
 AGENT_CATALOG: dict[AgentId, dict[str, str]] = {
@@ -50,6 +54,14 @@ AGENT_CATALOG: dict[AgentId, dict[str, str]] = {
         "name": "Catalyst",
         "role": "News/Catalyst & Final Execution / Alerting",
     },
+    "investment_committee": {
+        "name": "Investment Committee",
+        "role": "Bull/Bear Debate & Portfolio Judge Verdict",
+    },
+    "risk_coach": {
+        "name": "Chief Risk & Coach",
+        "role": "Portfolio Heat Guard & Reflective Memory Coach",
+    },
 }
 
 _STAGE_TO_AGENT: dict[str, AgentId] = {
@@ -62,6 +74,9 @@ _STAGE_TO_AGENT: dict[str, AgentId] = {
     "gap_guardrail": "gap_sentinel",
     "meta_labeling": "ml_oracle",
     "catalyst_agent": "catalyst",
+    "investment_committee": "investment_committee",
+    "cro_guard": "risk_coach",
+    "reflective_memory": "risk_coach",
     "pick_created": "catalyst",
     "line_notify": "catalyst",
     "auto_settlement": "catalyst",
@@ -422,6 +437,40 @@ def build_deterministic_replay_sequence(
             },
             summary="NVDA approved by Catalyst (conviction 4/5) and dispatched to trade picks & LINE alert.",
             timestamp=_ts(22),
+        ),
+        build_telemetry_event(
+            run_id=run_id,
+            agent_id="investment_committee",
+            state="PASS",
+            ticker="NVDA",
+            market=market,
+            formula="verdict in (APPROVE, REDUCE_SIZE)",
+            metrics={
+                "verdict": "APPROVE",
+                "size_multiplier": 1.0,
+                "confidence": 84,
+                "bull_conviction": 82,
+                "bear_conviction": 44,
+            },
+            summary="NVDA approved by Investment Committee (1.0x size, confidence 84/100).",
+            timestamp=_ts(24),
+        ),
+        build_telemetry_event(
+            run_id=run_id,
+            agent_id="risk_coach",
+            state="PASS",
+            ticker="NVDA",
+            market=market,
+            formula="projected_heat_pct <= 3.50 AND correlated_positions < 2",
+            metrics={
+                "action": "APPROVE",
+                "current_heat_pct": 0.0,
+                "projected_heat_pct": 1.0,
+                "max_heat_pct": 3.5,
+                "recent_lessons_count": 1,
+            },
+            summary="NVDA cleared CRO Portfolio Guard (heat 1.00% / 3.50%, 0 correlated).",
+            timestamp=_ts(26),
         ),
     ]
 

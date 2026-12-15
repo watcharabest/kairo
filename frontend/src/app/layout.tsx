@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Sans_Thai, JetBrains_Mono } from "next/font/google";
 import { AppShell } from "@/components/AppShell";
+import { AmbientBackground } from "@/components/AmbientBackground";
 import { TerminalAudioProvider } from "@/components/audio";
 import { MotionProvider } from "@/components/motion";
 import "./globals.css";
@@ -34,7 +35,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#09090B",
+  themeColor: "#050914",
 };
 
 export default function RootLayout({
@@ -50,11 +51,14 @@ export default function RootLayout({
       style={{ colorScheme: "dark" }}
     >
       <body className="bg-terminal-canvas min-h-screen text-[#FAFAFA] antialiased selection:bg-zinc-700 selection:text-white">
-        <MotionProvider>
-          <TerminalAudioProvider>
-            <AppShell>{children}</AppShell>
-          </TerminalAudioProvider>
-        </MotionProvider>
+        <AmbientBackground />
+        <div className="relative z-10 min-h-screen bg-transparent">
+          <MotionProvider>
+            <TerminalAudioProvider>
+              <AppShell>{children}</AppShell>
+            </TerminalAudioProvider>
+          </MotionProvider>
+        </div>
       </body>
     </html>
   );

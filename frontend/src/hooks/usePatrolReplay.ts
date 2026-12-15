@@ -113,6 +113,34 @@ function buildLocalFallbackReplay(market: Market): ReplayTelemetryResponse {
       summary: `${primaryTicker} cleared catalyst review; trade pick logged and dispatched.`,
       timestamp: ts(12),
     },
+    {
+      run_id: runId,
+      agent_id: "investment_committee",
+      state: "PASS",
+      ticker: primaryTicker,
+      market,
+      formula: "verdict in (APPROVE, REDUCE_SIZE)",
+      metrics: { verdict: "APPROVE", size_multiplier: 1.0, confidence: 84 },
+      summary: `${primaryTicker} approved by Investment Committee (1.0x size, confidence 84/100).`,
+      timestamp: ts(14),
+    },
+    {
+      run_id: runId,
+      agent_id: "risk_coach",
+      state: "PASS",
+      ticker: primaryTicker,
+      market,
+      formula: "projected_heat_pct <= 3.50 AND correlated_positions < 2",
+      metrics: {
+        action: "APPROVE",
+        current_heat_pct: 0.0,
+        projected_heat_pct: 1.0,
+        max_heat_pct: 3.5,
+        recent_lessons_count: 1,
+      },
+      summary: `${primaryTicker} cleared CRO Portfolio Guard (heat 1.00% / 3.50%).`,
+      timestamp: ts(16),
+    },
   ];
 
   return {

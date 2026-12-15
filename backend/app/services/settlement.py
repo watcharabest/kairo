@@ -7,10 +7,12 @@ from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, Field
 
+from app.core.config import get_settings
 from app.engine.position_sizer import (
     apply_execution_costs,
     get_round_trip_fee_buffer,
 )
+from app.services.reflective_coach import ReflectiveMemoryService
 from app.engine.risk_ledger import (
     CLOSE_EVENT_TYPES,
     compute_portfolio_metrics,
@@ -127,6 +129,7 @@ def _build_settled_decision(
     apply_costs: bool = True,
     breakeven_triggered: bool = False,
     new_stop_loss: float | None = None,
+    side: Literal["LONG", "SHORT"] = "LONG",
 ) -> SettlementDecision:
     if exit_reason == "SL_HIT":
         event_type: Literal["CLOSE_TP", "CLOSE_SL", "CLOSE_TIME_STOP"] = "CLOSE_SL"
@@ -138,10 +141,11 @@ def _build_settled_decision(
         event_type = "CLOSE_TP"
         base_exit_price = raw_exit_price if raw_exit_price is not None else target_price
 
+    side_norm: Literal["LONG", "SHORT"] = "SHORT" if str(side).upper().strip() == "SHORT" else "LONG"
     if apply_costs:
         costs = apply_execution_costs(
             price=base_exit_price,
-            side="SELL",
+            side="BUY" if side_norm == "SHORT" else "SELL",
             asset_class=asset_class,
             quantity=quantity,
         )
@@ -153,7 +157,11 @@ def _build_settled_decision(
         exit_fee_usd = 0.0
         exit_slippage_usd = 0.0
 
-    gross_pnl = (exit_price - entry_price) * quantity
+    gross_pnl = (
+        (entry_price - exit_price) * quantity
+        if side_norm == "SHORT"
+        else (exit_price - entry_price) * quantity
+    )
     realized_pnl = round(gross_pnl - float(entry_fee_usd) - exit_fee_usd, 4)
     notional_entry = entry_price * quantity
     realized_pnl_pct = (
@@ -166,7 +174,11 @@ def _build_settled_decision(
         if initial_stop_loss is not None and initial_stop_loss > 0.0
         else stop_loss
     )
-    initial_risk_usd = (entry_price - eff_initial_sl) * quantity
+    initial_risk_usd = (
+        (eff_initial_sl - entry_price) * quantity
+        if side_norm == "SHORT"
+        else (entry_price - eff_initial_sl) * quantity
+    )
     realized_r = (
         round(realized_pnl / initial_risk_usd, 4)
         if initial_risk_usd > 0.0
@@ -206,6 +218,7 @@ def evaluate_position_settlement(
     max_hold_hours: float | None = None,
     now: datetime | None = None,
     apply_costs: bool = True,
+    side: Literal["LONG", "SHORT"] = "LONG",
 ) -> SettlementDecision:
     """Evaluate whether an OPEN LONG paper trade hit SL, TP, 1R Breakeven, or Time-Stop.
 
@@ -224,12 +237,17 @@ def evaluate_position_settlement(
             reason="Invalid entry, stop_loss, target_price, or quantity.",
         )
 
+    side_norm: Literal["LONG", "SHORT"] = "SHORT" if str(side).upper().strip() == "SHORT" else "LONG"
     eff_initial_sl = (
         float(initial_stop_loss)
         if initial_stop_loss is not None and initial_stop_loss > 0.0
         else stop_loss
     )
-    initial_risk_distance = max(0.0, entry_price - eff_initial_sl)
+    initial_risk_distance = (
+        max(0.0, eff_initial_sl - entry_price)
+        if side_norm == "SHORT"
+        else max(0.0, entry_price - eff_initial_sl)
+    )
     fee_buffer = get_round_trip_fee_buffer(asset_class)
     active_sl = float(stop_loss)
     be_armed = bool(breakeven_armed)
@@ -260,8 +278,8 @@ def evaluate_position_settlement(
         if low_val is None or high_val is None:
             continue
 
-        hit_sl = low_val <= active_sl
-        hit_tp = high_val >= target_price
+        hit_sl = high_val >= active_sl if side_norm == "SHORT" else low_val <= active_sl
+        hit_tp = low_val <= target_price if side_norm == "SHORT" else high_val >= target_price
 
         if hit_sl and hit_tp:
             return _build_settled_decision(
@@ -281,6 +299,7 @@ def evaluate_position_settlement(
                 apply_costs=apply_costs,
                 breakeven_triggered=be_triggered_now,
                 new_stop_loss=new_stop_loss,
+                side=side_norm,
             )
         if hit_sl:
             return _build_settled_decision(
@@ -290,13 +309,18 @@ def evaluate_position_settlement(
                 quantity=quantity,
                 exit_reason="SL_HIT",
                 trigger_timestamp=ts_val,
-                reason=f"Candle low {low_val} <= stop_loss {active_sl}.",
+                reason=(
+                    f"Candle high {high_val} >= stop_loss {active_sl}."
+                    if side_norm == "SHORT"
+                    else f"Candle low {low_val} <= stop_loss {active_sl}."
+                ),
                 initial_stop_loss=eff_initial_sl,
                 asset_class=asset_class,
                 entry_fee_usd=entry_fee_usd,
                 apply_costs=apply_costs,
                 breakeven_triggered=be_triggered_now,
                 new_stop_loss=new_stop_loss,
+                side=side_norm,
             )
         if hit_tp:
             return _build_settled_decision(
@@ -306,16 +330,32 @@ def evaluate_position_settlement(
                 quantity=quantity,
                 exit_reason="TP_HIT",
                 trigger_timestamp=ts_val,
-                reason=f"Candle high {high_val} >= target_price {target_price}.",
+                reason=(
+                    f"Candle low {low_val} <= target_price {target_price}."
+                    if side_norm == "SHORT"
+                    else f"Candle high {high_val} >= target_price {target_price}."
+                ),
                 initial_stop_loss=eff_initial_sl,
                 asset_class=asset_class,
                 entry_fee_usd=entry_fee_usd,
                 apply_costs=apply_costs,
                 breakeven_triggered=be_triggered_now,
                 new_stop_loss=new_stop_loss,
+                side=side_norm,
             )
 
-        if (
+        if side_norm == "SHORT":
+            if (
+                not be_armed
+                and initial_risk_distance > 0.0
+                and active_sl > entry_price
+                and (entry_price - low_val) >= initial_risk_distance
+            ):
+                active_sl = round(entry_price * (1.0 - fee_buffer), 6)
+                be_armed = True
+                be_triggered_now = True
+                new_stop_loss = active_sl
+        elif (
             not be_armed
             and initial_risk_distance > 0.0
             and active_sl < entry_price
@@ -768,6 +808,11 @@ def settle_open_paper_trades(
             ),
         }
         _insert_close_row_backcompat(db, close_row)
+        try:
+            if get_settings().enable_reflective_memory:
+                ReflectiveMemoryService(db=db).record_closed_trade_lesson(close_row)
+        except Exception as exc:
+            logger.warning("Post-settlement reflective memory hook failed: %s", exc)
 
         if decision.exit_reason == "TP_HIT":
             tp_hits += 1

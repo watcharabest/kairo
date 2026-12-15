@@ -44,6 +44,8 @@ const STAGE_INDEX: Record<AgentId, number> = {
   gap_sentinel: 4,
   ml_oracle: 5,
   catalyst: 6,
+  investment_committee: 7,
+  risk_coach: 8,
 };
 
 export default function MonitorPage() {

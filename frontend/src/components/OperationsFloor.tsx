@@ -26,6 +26,8 @@ const PIPELINE_ORDER: AgentId[] = [
   "gap_sentinel",
   "ml_oracle",
   "catalyst",
+  "investment_committee",
+  "risk_coach",
 ];
 
 function stateVisuals(state: AgentState): {
@@ -219,8 +221,8 @@ export function OperationsFloor({
   return (
     <section
       aria-label="24/7 Autonomous Operations Floor"
-      className={`rounded-lg border bg-[#111113] transition-colors ${
-        isReplayMode ? "border-amber-500/35" : "border-[#27272A]"
+      className={`rounded-lg border bg-[#0B1221]/72 backdrop-blur-md transition-colors ${
+        isReplayMode ? "border-amber-500/35" : "border-slate-400/15"
       }`}
     >
       {/* Floor Header */}
@@ -246,7 +248,7 @@ export function OperationsFloor({
             Autonomous Operations Floor
           </h1>
           <p className="mt-0.5 text-xs text-[#A1A1AA]">
-            Six deterministic &amp; ML units wired end-to-end. Select any
+            6+2 Autonomous Pipeline (7 active units + 1 standby). Select any
             station to open its Glass-Box formula and live metric telemetry.
           </p>
         </div>
@@ -257,7 +259,7 @@ export function OperationsFloor({
               Units Reporting
             </span>
             <span className="font-semibold text-[#FAFAFA]">
-              {activeShiftCount} / 6
+              {activeShiftCount} / 8
             </span>
           </div>
           <div className="h-6 w-px bg-[#27272A]" aria-hidden="true" />

@@ -26,7 +26,7 @@ export function EdgeAnalyticsPanel({ metrics }: EdgeAnalyticsPanelProps) {
     <section
       aria-label="Edge Analytics"
       data-testid="edge-analytics-panel"
-      className="overflow-hidden rounded-lg border border-[#27272A] bg-[#111114]"
+      className="overflow-hidden rounded-lg border border-slate-400/15 bg-[#0B1221]/72 backdrop-blur-md"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272A] px-3.5 py-3 sm:px-4">
         <div className="flex items-center gap-2">

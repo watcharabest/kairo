@@ -81,7 +81,7 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
     <section
       aria-label="Proximity Radar"
       data-testid="proximity-radar-panel"
-      className="overflow-hidden rounded-lg border border-[#27272A] bg-[#111114]"
+      className="overflow-hidden rounded-lg border border-slate-400/15 bg-[#0B1221]/72 backdrop-blur-md"
     >
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272A] px-3.5 py-3 sm:px-4">
@@ -234,7 +234,7 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
               RADAR STANDBY - 0 QUALIFYING SETUPS NEAR ENTRY ZONE
             </p>
             <p className="mt-1 font-mono text-[11px] text-[#71717A]">
-              5-slot telemetry feed armed for Kairo v0.4.1 Engine (EMA20/50 Pullback
+              5-slot telemetry feed armed for Kairo v0.5.0 Engine (EMA20/50 Pullback
               + Volatility Squeeze).
             </p>
           </div>

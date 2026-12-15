@@ -19,6 +19,7 @@ import {
 } from "@/components/motion";
 import { PickCandleChart } from "@/components/PickCandleChart";
 import { ShapDriversChart } from "@/components/ShapDriversChart";
+import { InvestmentCommitteePanel } from "@/components/InvestmentCommitteePanel";
 import { copyTextToClipboard, formatPickBriefForKen } from "@/lib/kenBrief";
 import { getApiBaseUrl, getSupabaseClient } from "@/lib/supabase";
 import type {
@@ -1458,6 +1459,17 @@ export default function PicksPage() {
                             </p>
                           )}
                         </div>
+                      </div>
+                    )}
+                    {isExpanded && (
+                      <div className="mt-3">
+                        <InvestmentCommitteePanel
+                          committee={
+                            report?.investment_committee ??
+                            pick.calculation_trace?.investment_committee ??
+                            null
+                          }
+                        />
                       </div>
                     )}
                   </div>

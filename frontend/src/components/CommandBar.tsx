@@ -106,11 +106,11 @@ export function CommandBar({
   return (
     <section
       aria-label="Operations Command Bar"
-      className="overflow-hidden rounded-lg border border-[#27272A] bg-[#111114]"
+      className="overflow-hidden rounded-lg border border-slate-400/15 bg-[#0B1221]/72 backdrop-blur-md"
     >
       <div className="grid grid-cols-1 divide-y divide-[#27272A] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
         {/* Shift Clock & Next Patrol Countdown */}
-        <div className="flex items-center justify-between gap-3 px-3.5 py-3 sm:px-4 lg:col-span-4">
+        <div className="flex items-center justify-between gap-3 px-3.5 py-3 sm:px-4 lg:col-span-3">
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <div className="min-w-0">
               <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
@@ -143,7 +143,7 @@ export function CommandBar({
         </div>
 
         {/* Macro Regime Status Pills */}
-        <div className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4 lg:col-span-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-3 sm:px-4 lg:col-span-5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
               Regime
@@ -170,14 +170,14 @@ export function CommandBar({
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {onCopyBrief && (
               <motion.button
                 type="button"
                 onClick={onCopyBrief}
                 whileTap={{ scale: 0.97 }}
                 transition={SNAPPY_SPRING}
-                className={`inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded border px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors sm:min-h-[28px] sm:flex-none sm:px-2 sm:py-1 ${
+                className={`inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded border px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors sm:min-h-[28px] sm:px-2 sm:py-1 ${
                   briefCopied
                     ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
                     : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-zinc-600 hover:text-[#FAFAFA]"
@@ -235,7 +235,7 @@ export function CommandBar({
                 disabled={isRefreshing}
                 whileTap={{ scale: 0.97 }}
                 transition={SNAPPY_SPRING}
-                className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 font-mono text-[10px] font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-50 sm:min-h-[28px] sm:flex-none sm:px-2 sm:py-1"
+                className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 font-mono text-[10px] font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-50 sm:min-h-[28px] sm:px-2 sm:py-1"
                 title="Sync live telemetry from backend"
               >
                 <svg
@@ -256,8 +256,8 @@ export function CommandBar({
         </div>
 
         {/* Paper Ledger Mini-Readout */}
-        <div className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4 lg:col-span-4">
-          <div className="flex items-center justify-between gap-3 sm:justify-start sm:gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-3 sm:px-4 lg:col-span-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-4">
             <div>
               <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
                 Paper Equity
@@ -333,7 +333,7 @@ export function CommandBar({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <span
               className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
                 killSwitchActive

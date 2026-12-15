@@ -128,5 +128,40 @@ export function AgentEmblem({
           <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" />
         </svg>
       );
+    case "investment_committee":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={className}
+          aria-hidden="true"
+        >
+          <path d="M12 4v16" />
+          <path d="M5 8h14" />
+          <path d="M5 8l-2 5h4l-2-5z" />
+          <path d="M19 8l-2 5h4l-2-5z" />
+          <path d="M8 20h8" />
+        </svg>
+      );
+    case "risk_coach":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={className}
+          aria-hidden="true"
+        >
+          <path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z" />
+          <path d="M9 12l2 2 4-4" />
+        </svg>
+      );
   }
 }

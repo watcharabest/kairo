@@ -117,6 +117,38 @@ export const DEFAULT_AGENTS: AgentLiveStatus[] = [
     alert_count: 0,
     error_count: 0,
   },
+  {
+    agent_id: "investment_committee",
+    name: "Investment Committee",
+    role: "Bull/Bear Debate & Portfolio Judge Verdict",
+    state: "IDLE",
+    last_active_at: null,
+    last_ticker: null,
+    last_market: null,
+    last_formula: "",
+    last_metrics: {},
+    last_summary: "Standing by for next scheduled patrol.",
+    pass_count: 0,
+    reject_count: 0,
+    alert_count: 0,
+    error_count: 0,
+  },
+  {
+    agent_id: "risk_coach",
+    name: "Chief Risk & Coach",
+    role: "Portfolio Heat Guard & Reflective Memory Coach",
+    state: "IDLE",
+    last_active_at: null,
+    last_ticker: null,
+    last_market: null,
+    last_formula: "",
+    last_metrics: {},
+    last_summary: "Standing by for next scheduled patrol.",
+    pass_count: 0,
+    reject_count: 0,
+    alert_count: 0,
+    error_count: 0,
+  },
 ];
 
 const STAGE_TO_AGENT: Record<string, AgentId> = {
@@ -129,6 +161,9 @@ const STAGE_TO_AGENT: Record<string, AgentId> = {
   gap_guardrail: "gap_sentinel",
   meta_labeling: "ml_oracle",
   catalyst_agent: "catalyst",
+  investment_committee: "investment_committee",
+  cro_guard: "risk_coach",
+  reflective_memory: "risk_coach",
   pick_created: "catalyst",
   line_notify: "catalyst",
   auto_settlement: "catalyst",
@@ -144,6 +179,8 @@ const VALID_AGENTS = new Set<AgentId>([
   "gap_sentinel",
   "ml_oracle",
   "catalyst",
+  "investment_committee",
+  "risk_coach",
 ]);
 
 const VALID_STATES = new Set<AgentState>([

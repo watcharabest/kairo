@@ -664,7 +664,7 @@ export default function SettingsPage() {
               }`}
             >
               {health?.status === "ok"
-                ? `ONLINE (${health.version ?? "v0.4.1"})`
+                ? `ONLINE (${health.version ?? "v0.5.0"})`
                 : healthError
                   ? "OFFLINE"
                   : checking
@@ -705,7 +705,7 @@ export default function SettingsPage() {
 
         <div className="grid grid-cols-1 gap-3 py-4 text-xs sm:grid-cols-3">
           <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3.5">
-            <p className="text-[11px] text-[#71717A]">Rule Strategies (v0.4.1)</p>
+            <p className="text-[11px] text-[#71717A]">Rule Strategies (v0.5.0)</p>
             <p className="mt-1 font-mono font-semibold text-[#FAFAFA]">
               ema_pullback + volatility_squeeze
             </p>

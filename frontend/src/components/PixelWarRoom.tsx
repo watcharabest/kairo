@@ -72,7 +72,7 @@ const STATIONS: StationDef[] = [
     id: "scout",
     stage: "01",
     label: "SCOUT",
-    x: 86,
+    x: 64,
     y: 58,
     accent: "#06B6D4",
     visor: "#22D3EE",
@@ -83,7 +83,7 @@ const STATIONS: StationDef[] = [
     id: "gatekeeper",
     stage: "02",
     label: "GATEKEEPER",
-    x: 240,
+    x: 180,
     y: 58,
     accent: "#10B981",
     visor: "#34D399",
@@ -94,7 +94,7 @@ const STATIONS: StationDef[] = [
     id: "strategist",
     stage: "03",
     label: "STRATEGIST",
-    x: 394,
+    x: 300,
     y: 58,
     accent: "#38BDF8",
     visor: "#7DD3FC",
@@ -105,8 +105,8 @@ const STATIONS: StationDef[] = [
     id: "gap_sentinel",
     stage: "04",
     label: "GAP SENTINEL",
-    x: 86,
-    y: 164,
+    x: 416,
+    y: 58,
     accent: "#F59E0B",
     visor: "#FBBF24",
     body: "#272017",
@@ -116,7 +116,7 @@ const STATIONS: StationDef[] = [
     id: "ml_oracle",
     stage: "05",
     label: "ML ORACLE",
-    x: 240,
+    x: 64,
     y: 164,
     accent: "#06B6D4",
     visor: "#67E8F9",
@@ -127,16 +127,38 @@ const STATIONS: StationDef[] = [
     id: "catalyst",
     stage: "06",
     label: "CATALYST",
-    x: 394,
+    x: 180,
     y: 164,
     accent: "#10B981",
     visor: "#6EE7B7",
     body: "#182421",
     trim: "#047857",
   },
+  {
+    id: "investment_committee",
+    stage: "07",
+    label: "COMMITTEE",
+    x: 300,
+    y: 164,
+    accent: "#A855F7",
+    visor: "#C084FC",
+    body: "#221A2E",
+    trim: "#7E22CE",
+  },
+  {
+    id: "risk_coach",
+    stage: "08",
+    label: "RISK COACH",
+    x: 416,
+    y: 164,
+    accent: "#64748B",
+    visor: "#94A3B8",
+    body: "#181C24",
+    trim: "#475569",
+  },
 ];
 
-const STATION_IDLE_PHASES = [0, 11, 23, 37, 49, 61] as const;
+const STATION_IDLE_PHASES = [0, 11, 23, 37, 49, 61, 73, 85] as const;
 
 const BUBBLE_TONE_CLASSES: Record<BubbleTone, string> = {
   positive: "border-emerald-500/60 text-[#10B981]",
@@ -159,6 +181,10 @@ function getBubbleAnchorClass(agentId: AgentId): string {
     case "ml_oracle":
       return "top-[52%] left-1/2 -translate-x-1/2";
     case "catalyst":
+      return "top-[52%] right-[4%]";
+    case "investment_committee":
+      return "top-[52%] right-[22%]";
+    case "risk_coach":
       return "top-[52%] right-[4%]";
   }
 }
@@ -495,6 +521,10 @@ function buildIdleBubbleText(
       return "LGBM POOL READY";
     case "catalyst":
       return "LINE UPLINK STANDBY";
+    case "investment_committee":
+      return "COMMITTEE STANDBY";
+    case "risk_coach":
+      return "HEAT GUARD OK";
   }
 }
 
@@ -911,8 +941,8 @@ export function PixelWarRoom({
   return (
     <section
       aria-label="24/7 Living Pixel-Art War Room"
-      className={`overflow-hidden rounded-lg border bg-[#111114] transition-colors ${
-        isReplayMode ? "border-amber-500/40" : "border-[#27272A]"
+      className={`overflow-hidden rounded-lg border bg-[#070D19]/80 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-colors ${
+        isReplayMode ? "border-amber-500/40" : "border-slate-400/15"
       }`}
     >
       {/* War Room Header Bar + Boss Authority Controls */}
@@ -950,7 +980,7 @@ export function PixelWarRoom({
                   format={{ maximumFractionDigits: 0 }}
                   flashOnChange={false}
                 />
-                /6
+                /8 (6+2)
               </strong>
             </span>
             <span className="h-3 w-px bg-[#27272A]" aria-hidden="true" />
@@ -1117,13 +1147,13 @@ export function PixelWarRoom({
         </div>
       </div>
 
-      {/* Compact 6-Unit Status Strip (1 row desktop, 2x3 mobile) */}
+      {/* Compact 8-Unit (4x2) Status Strip */}
       <motion.div
         aria-label="Unit Status Strip"
         variants={STAGGER_CONTAINER}
         initial="hidden"
         animate="visible"
-        className="grid grid-cols-2 gap-px border-t border-[#27272A] bg-[#27272A] sm:grid-cols-3 lg:grid-cols-6"
+        className="grid grid-cols-2 gap-px border-t border-[#27272A] bg-[#27272A] sm:grid-cols-4"
       >
         {STATIONS.map((st) => {
           const agent = agentMap.get(st.id);

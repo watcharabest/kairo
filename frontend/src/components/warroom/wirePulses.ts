@@ -1,35 +1,43 @@
 import type { LiveTickDirection } from "@/lib/liveTickBus";
 
 export const INTAKE_SEGMENT: Array<[number, number]> = [
-  [6, 58],
-  [42, 58],
+  [4, 58],
+  [22, 58],
 ];
 
-// Conduit segments connecting the 6 stations in pipeline order
+// Conduit segments connecting the 8 (4x2) stations in pipeline order
 export const CONDUIT_SEGMENTS: Array<Array<[number, number]>> = [
   [
-    [130, 58],
-    [196, 58],
+    [106, 58],
+    [138, 58],
   ],
   [
-    [284, 58],
-    [350, 58],
+    [222, 58],
+    [258, 58],
   ],
   [
-    [438, 58],
-    [460, 58],
-    [460, 111],
-    [20, 111],
-    [20, 164],
-    [42, 164],
+    [342, 58],
+    [374, 58],
   ],
   [
-    [130, 164],
-    [196, 164],
+    [458, 58],
+    [470, 58],
+    [470, 111],
+    [12, 111],
+    [12, 164],
+    [22, 164],
   ],
   [
-    [284, 164],
-    [350, 164],
+    [106, 164],
+    [138, 164],
+  ],
+  [
+    [222, 164],
+    [258, 164],
+  ],
+  [
+    [342, 164],
+    [374, 164],
   ],
 ];
 

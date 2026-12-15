@@ -53,8 +53,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         : { dot: "bg-zinc-600", text: "Standby" };
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-30 border-b border-[#27272A] bg-[#09090B]/90 backdrop-blur-md">
+    <div className="relative z-10 flex min-h-screen flex-col bg-transparent">
+      <header className="sticky top-0 z-30 border-b border-slate-400/15 bg-[#050914]/75 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-7">
             <Link href="/monitor" className="flex min-w-0 items-center gap-2.5">
@@ -78,7 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     KAIRO
                   </span>
                   <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[9px] font-medium text-[#71717A]">
-                    v0.4.1
+                    v0.5.0
                   </span>
                 </div>
                 <span className="hidden text-[10px] text-[#71717A] sm:block">
@@ -185,7 +185,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-[#27272A] bg-[#09090B]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-slate-400/15 bg-[#050914]/80 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
       >
         {NAV_ITEMS.map((item) => {
           const active = pathname === item.href;

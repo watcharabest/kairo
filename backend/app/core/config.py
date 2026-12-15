@@ -69,6 +69,44 @@ class Settings(BaseSettings):
     default_risk_pct: float = 0.01
     max_position_pct: float = 0.20
 
+    # Phase 10 (v0.5.0): Dynamic Universe Screener (Sub-Agent 01-A)
+    enable_dynamic_universe: bool = True
+    dynamic_universe_cache_ttl_minutes: float = 60.0
+    dynamic_us_top_n: int = 30
+    dynamic_crypto_top_n: int = 25
+    dynamic_min_shortlist_threshold: int = 5
+
+    # Phase 10 (v0.5.0): 2-Tier Gemini Model Router
+    gemini_tier1_models: str = "gemini-3.5-flash-lite,gemini-3.1-flash-lite"
+    gemini_tier2_models: str = "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.6-flash"
+    gemini_request_timeout_sec: float = 25.0
+    gemini_tier1_daily_budget: int = 900
+    gemini_tier2_daily_budget: int = 55
+    gemini_tier2_per_model_rpm_cap: int = 4
+    gemini_tier2_per_model_daily_cap: int = 18
+    gemini_cooldown_seconds: float = 60.0
+
+    # Phase 10 (v0.5.0): Agent #07 Investment Committee
+    enable_investment_committee: bool = True
+    committee_max_evals_per_scan: int = 5
+    committee_reduce_size_multiplier: float = 0.5
+
+    # Phase 10 (v0.5.0): Agent #08 Chief Risk & Coach (CRO) + Reflective Memory
+    enable_cro_guard: bool = True
+    cro_max_portfolio_heat_pct: float = 3.5
+    cro_min_viable_risk_pct: float = 0.25
+    cro_correlation_threshold: float = 0.75
+    cro_max_correlated_positions: int = 2
+    enable_reflective_memory: bool = True
+    reflective_memory_max_lessons: int = 5
+
+    # Phase 10 (v0.5.0): Bear Short Playbook & Crypto Funding Filter
+    enable_bear_short_playbook: bool = True
+    bear_short_risk_multiplier: float = 0.5
+    enable_crypto_funding_filter: bool = True
+    crypto_funding_crowded_long_threshold: float = 0.0005
+    crypto_funding_crowded_short_threshold: float = -0.0005
+
     @property
     def resolved_execution_mode(self) -> str:
         return (self.execution_mode or "PAPER").upper().strip() or "PAPER"
@@ -80,6 +118,31 @@ class Settings(BaseSettings):
     @property
     def resolved_llm_api_key(self) -> str:
         return (self.llm_api_key or self.gemini_api_key).strip()
+
+    @property
+    def resolved_gemini_tier1_models(self) -> list[str]:
+        return _parse_model_list(
+            self.gemini_tier1_models,
+            fallback=["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+        )
+
+    @property
+    def resolved_gemini_tier2_models(self) -> list[str]:
+        return _parse_model_list(
+            self.gemini_tier2_models,
+            fallback=["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"],
+        )
+
+
+def _parse_model_list(raw: str | None, *, fallback: list[str]) -> list[str]:
+    if not raw:
+        return list(fallback)
+    seen: list[str] = []
+    for item in raw.split(","):
+        cleaned = item.strip()
+        if cleaned and cleaned not in seen:
+            seen.append(cleaned)
+    return seen or list(fallback)
 
 
 def parse_cors_origins(raw: str | None) -> list[str]:
