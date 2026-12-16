@@ -7,6 +7,8 @@ import { EdgeAnalyticsPanel } from "@/components/EdgeAnalyticsPanel";
 import { LiveMarketTape } from "@/components/LiveMarketTape";
 import { PixelWarRoom } from "@/components/PixelWarRoom";
 import { ProximityRadarPanel } from "@/components/ProximityRadarPanel";
+import { FunnelTelemetryStrip } from "@/components/monitor/FunnelTelemetryStrip";
+import { MistakeLabPanel } from "@/components/monitor/MistakeLabPanel";
 import {
   RawTerminalAccordion,
   type RealtimeStatus,
@@ -15,7 +17,7 @@ import { ReplayControlStrip } from "@/components/ReplayControlStrip";
 import { useBinanceTicker } from "@/hooks/useBinanceTicker";
 import { useLiveTelemetry } from "@/hooks/useLiveTelemetry";
 import { usePatrolReplay } from "@/hooks/usePatrolReplay";
-import { computeEdgeMetricsFromLedger } from "@/lib/edgeAnalytics";
+import { computeMultiTierEdgeMetrics } from "@/lib/edgeAnalytics";
 import { copyTextToClipboard, formatMonitorBriefForKen } from "@/lib/kenBrief";
 import {
   applyLivePricesToRadarItems,
@@ -27,13 +29,15 @@ import { getSupabaseClient } from "@/lib/supabase";
 import type {
   AgentId,
   AgentLiveStatus,
+  AgentMemoryRow,
   BotLog,
   BotRun,
-  EdgeMetricsResponse,
   Market,
+  MarketScope,
   PaperLedgerEvent,
   ProximityRadarRow,
   ScanResponse,
+  ShadowLedgerEvent,
   TradePick,
 } from "@/lib/types";
 
@@ -49,6 +53,7 @@ const STAGE_INDEX: Record<AgentId, number> = {
 };
 
 export default function MonitorPage() {
+  const [marketScope, setMarketScope] = useState<MarketScope>("ALL");
   const [dbRadarItems, setDbRadarItems] = useState<ProximityRadarItem[]>([]);
   const extraCryptoSymbols = useMemo(
     () =>
@@ -65,10 +70,12 @@ export default function MonitorPage() {
   const {
     data: telemetry,
     agents: liveAgents,
+    latestRunsByMarket,
+    activeFunnel,
     isRefreshing,
     isSyncingEngine,
     refresh: refreshTelemetry,
-  } = useLiveTelemetry();
+  } = useLiveTelemetry(marketScope);
 
   const replay = usePatrolReplay();
 
@@ -78,6 +85,8 @@ export default function MonitorPage() {
   const [activePicksCount, setActivePicksCount] = useState<number>(0);
   const [activePicks, setActivePicks] = useState<Partial<TradePick>[]>([]);
   const [ledgerEvents, setLedgerEvents] = useState<PaperLedgerEvent[]>([]);
+  const [shadowEvents, setShadowEvents] = useState<ShadowLedgerEvent[]>([]);
+  const [memoryRows, setMemoryRows] = useState<AgentMemoryRow[]>([]);
   const [startingEquity, setStartingEquity] = useState<number>(10000);
   const [rtStatus, setRtStatus] = useState<RealtimeStatus>("connecting");
   const [scanningKey, setScanningKey] = useState<string | null>(null);
@@ -93,10 +102,17 @@ export default function MonitorPage() {
     };
   }, []);
 
-  const edgeMetrics: EdgeMetricsResponse = useMemo(
-    () => computeEdgeMetricsFromLedger(ledgerEvents, startingEquity, "PAPER"),
-    [ledgerEvents, startingEquity]
+  const metricsByTier = useMemo(
+    () =>
+      computeMultiTierEdgeMetrics({
+        operatorEvents: ledgerEvents,
+        shadowEvents,
+        operatorStartingEquity: startingEquity,
+        shadowStartingEquity: 10000,
+      }),
+    [ledgerEvents, shadowEvents, startingEquity]
   );
+  const edgeMetrics = metricsByTier.OPERATOR;
 
   const handleCopyMonitorBrief = useCallback(async () => {
     const brief = formatMonitorBriefForKen(telemetry, cryptoTickers, edgeMetrics);
@@ -121,39 +137,58 @@ export default function MonitorPage() {
       return;
     }
 
-    const [runsRes, logsRes, picksRes, radarRes, ledgerRes, riskRes] =
-      await Promise.all([
-        supabase
-          .from("kairo_bot_runs")
-          .select("*")
-          .order("started_at", { ascending: false })
-          .limit(1),
-        supabase
-          .from("kairo_bot_logs")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(60),
-        supabase
-          .from("kairo_trade_picks")
-          .select(
-            "id, symbol, market, strategy, strategy_name, entry_low, entry_high, stop_loss, target_price, last_watched_price, live_price_at_check, status, created_at, last_watched_at",
-            { count: "exact" }
-          )
-          .in("status", ["pending", "approved"])
-          .order("created_at", { ascending: false })
-          .limit(20),
-        supabase
-          .from("kairo_proximity_radar")
-          .select("*")
-          .order("regime_aligned", { ascending: false })
-          .order("proximity_score", { ascending: false })
-          .limit(5),
-        supabase
-          .from("kairo_paper_ledger")
-          .select("*")
-          .order("created_at", { ascending: true }),
-        supabase.from("kairo_risk_state").select("starting_equity").limit(1),
-      ]);
+    const [
+      runsRes,
+      logsRes,
+      picksRes,
+      radarRes,
+      ledgerRes,
+      shadowRes,
+      memoryRes,
+      riskRes,
+    ] = await Promise.all([
+      supabase
+        .from("kairo_bot_runs")
+        .select("*")
+        .order("started_at", { ascending: false })
+        .limit(1),
+      supabase
+        .from("kairo_bot_logs")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(60),
+      supabase
+        .from("kairo_trade_picks")
+        .select(
+          "id, symbol, market, strategy, strategy_name, entry_low, entry_high, stop_loss, target_price, last_watched_price, live_price_at_check, status, created_at, last_watched_at",
+          { count: "exact" }
+        )
+        .in("status", ["pending", "approved"])
+        .order("created_at", { ascending: false })
+        .limit(20),
+      supabase
+        .from("kairo_proximity_radar")
+        .select("*")
+        .order("regime_aligned", { ascending: false })
+        .order("proximity_score", { ascending: false })
+        .limit(5),
+      supabase
+        .from("kairo_paper_ledger")
+        .select("*")
+        .order("created_at", { ascending: true })
+        .limit(1000),
+      supabase
+        .from("kairo_shadow_ledger")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(1000),
+      supabase
+        .from("kairo_agent_memory")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(200),
+      supabase.from("kairo_risk_state").select("starting_equity").limit(1),
+    ]);
 
     if (runsRes.data && runsRes.data.length > 0) {
       setLatestRun(runsRes.data[0] as BotRun);
@@ -176,6 +211,12 @@ export default function MonitorPage() {
     }
     if (ledgerRes.data) {
       setLedgerEvents(ledgerRes.data as PaperLedgerEvent[]);
+    }
+    if (shadowRes.data) {
+      setShadowEvents((shadowRes.data as ShadowLedgerEvent[]).slice().reverse());
+    }
+    if (memoryRes.data) {
+      setMemoryRows(memoryRes.data as AgentMemoryRow[]);
     }
     if (riskRes.data && riskRes.data.length > 0) {
       const eq = Number(
@@ -224,6 +265,20 @@ export default function MonitorPage() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "kairo_paper_ledger" },
+        () => {
+          void loadInitialState();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_shadow_ledger" },
+        () => {
+          void loadInitialState();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_agent_memory" },
         () => {
           void loadInitialState();
         }
@@ -428,6 +483,9 @@ export default function MonitorPage() {
       <PixelWarRoom
         agents={displayedAgents}
         latestRun={displayedLatestRun}
+        latestRunsByMarket={latestRunsByMarket}
+        marketScope={marketScope}
+        onChangeMarketScope={setMarketScope}
         macroRegime={telemetry?.macro_regime}
         cryptoTickers={cryptoTickers}
         wsState={wsState}
@@ -446,6 +504,9 @@ export default function MonitorPage() {
         onEnterReplay={(market) => replay.enterReplay(market)}
       />
 
+      {/* 4.25. Full-Funnel Scan Telemetry Strip & Near-Miss Diagnostics */}
+      <FunnelTelemetryStrip funnel={activeFunnel} marketScope={marketScope} />
+
       {error && (
         <div
           role="alert"
@@ -458,11 +519,15 @@ export default function MonitorPage() {
 
       {/* 4.5 & 5. Lower Desktop Split Deck */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 xl:items-start">
-        <div className="min-w-0 xl:col-span-7">
+        <div className="min-w-0 space-y-4 xl:col-span-7">
           <ProximityRadarPanel items={radarItems} />
+          <MistakeLabPanel memoryRows={memoryRows} />
         </div>
         <div className="min-w-0 space-y-4 xl:col-span-5">
-          <EdgeAnalyticsPanel metrics={edgeMetrics} />
+          <EdgeAnalyticsPanel
+            metrics={edgeMetrics}
+            metricsByTier={metricsByTier}
+          />
           <RawTerminalAccordion
             logs={logs}
             rtStatus={rtStatus}

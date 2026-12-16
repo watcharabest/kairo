@@ -1,0 +1,65 @@
+name: Kairo Ken Bridge Telemetry Sync
+
+on:
+  schedule:
+    # Daily UTC 00:30 sync directly from Supabase to Google Sheets (zero Railway wakeups)
+    - cron: "30 0 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview telemetry JSON without writing to Google Sheets"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: kairo-ken-bridge
+  cancel-in-progress: false
+
+jobs:
+  sync-telemetry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check bridge configuration
+        id: check
+        env:
+          KEN_BRIDGE_SA_JSON_B64: ${{ secrets.KEN_BRIDGE_SA_JSON_B64 }}
+          KEN_BRIDGE_SHEET_ID: ${{ secrets.KEN_BRIDGE_SHEET_ID }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" != "true" ] && { [ -z "$KEN_BRIDGE_SA_JSON_B64" ] || [ -z "$KEN_BRIDGE_SHEET_ID" ]; }; then
+            echo "Ken Bridge secrets not configured yet; skipping cleanly with exit 0."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Python 3.12
+        if: steps.check.outputs.should_run == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install lightweight bridge dependencies
+        if: steps.check.outputs.should_run == 'true'
+        run: |
+          python -m pip install --no-cache-dir supabase google-auth httpx
+
+      - name: Run Supabase to Google Sheets telemetry sync
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          KEN_BRIDGE_SA_JSON_B64: ${{ secrets.KEN_BRIDGE_SA_JSON_B64 }}
+          KEN_BRIDGE_SHEET_ID: ${{ secrets.KEN_BRIDGE_SHEET_ID }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python backend/scripts/sync_ken_bridge.py --mode telemetry --dry-run
+          else
+            python backend/scripts/sync_ken_bridge.py --mode telemetry --skip-if-unconfigured
+          fi

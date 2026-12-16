@@ -139,6 +139,12 @@ class PaperExecutionAdapter(ExecutionAdapter):
         entry_fee_usd = float(costs["fee_usd"])
         slippage_usd = float(costs["slippage_usd"])
         trade_id = str(uuid4())
+        ledger_side = (
+            "SHORT"
+            if str(side).upper().strip() in ("SELL", "SHORT")
+            else "LONG"
+        )
+        entry_context = kwargs.get("entry_context")
 
         full_row: dict[str, Any] = {
             "trade_id": trade_id,
@@ -146,7 +152,7 @@ class PaperExecutionAdapter(ExecutionAdapter):
             "symbol": symbol.upper().strip(),
             "asset_class": norm_asset,
             "event_type": "OPEN",
-            "side": "LONG",
+            "side": ledger_side,
             "quantity": qty_val,
             "price": fill_price,
             "realized_pnl": None,
@@ -159,9 +165,10 @@ class PaperExecutionAdapter(ExecutionAdapter):
             "breakeven_armed": False,
             "strategy_name": strategy_name,
             "ml_prob": float(ml_prob) if ml_prob is not None else None,
+            "entry_context": entry_context if isinstance(entry_context, dict) else {},
             "note": note
             or (
-                f"PAPER {order_type.upper()} fill @ {fill_price} "
+                f"PAPER {order_type.upper()} {ledger_side} fill @ {fill_price} "
                 f"(fee=${entry_fee_usd:.4f}, slip=${slippage_usd:.4f})"
             ),
         }
@@ -243,13 +250,18 @@ class PaperExecutionAdapter(ExecutionAdapter):
         if open_ev is None or already_closed:
             return {"status": "not_found", "order_id": order_id, "mode": "PAPER"}
 
+        open_side = (
+            "SHORT"
+            if str(open_ev.get("side") or "").upper().strip() in ("SELL", "SHORT")
+            else "LONG"
+        )
         close_row: dict[str, Any] = {
             "trade_id": order_id,
             "pick_id": open_ev.get("pick_id"),
             "symbol": open_ev["symbol"],
             "asset_class": open_ev["asset_class"],
             "event_type": "CLOSE_MANUAL",
-            "side": "LONG",
+            "side": open_side,
             "quantity": float(open_ev["quantity"]),
             "price": float(open_ev["price"]),
             "realized_pnl": 0.0,

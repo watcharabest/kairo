@@ -254,8 +254,8 @@ def test_bear_short_proximity_radar_and_db_sanitization() -> None:
     assert len(persisted) == 1
     assert len(db.tables["kairo_proximity_radar"]) == 1
     db_row = db.tables["kairo_proximity_radar"][0]
-    assert db_row["strategy"] == "EMA_PULLBACK"
-    assert "side" not in db_row
+    assert db_row["strategy"] == "EMA_PULLBACK_SHORT"
+    assert db_row["side"] == "SHORT"
     assert db_row["regime_aligned"] is True
 
 

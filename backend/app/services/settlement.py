@@ -12,6 +12,7 @@ from app.engine.position_sizer import (
     apply_execution_costs,
     get_round_trip_fee_buffer,
 )
+from app.engine.post_mortem import analyze_closed_trade_forensics
 from app.services.reflective_coach import ReflectiveMemoryService
 from app.engine.risk_ledger import (
     CLOSE_EVENT_TYPES,
@@ -643,6 +644,8 @@ def settle_open_paper_trades(
     run_id: str | None = None,
     now: datetime | None = None,
     apply_costs: bool = True,
+    current_regime: str | None = None,
+    scan_llm_counter: dict[str, int] | None = None,
 ) -> SettlementSummary:
     """Inspect all OPEN paper trades in kairo_paper_ledger and settle SL/TP hits idempotently."""
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -829,13 +832,31 @@ def settle_open_paper_trades(
         effective_be_armed = be_armed or decision.breakeven_triggered
         total_slippage_usd = round(open_slippage_usd + decision.slippage_usd, 6)
         closed_at = (now or datetime.now(timezone.utc)).isoformat()
+        pm = analyze_closed_trade_forensics(
+            symbol=symbol,
+            asset_class=asset_class,
+            side=trade_side,
+            strategy=strategy_name,
+            entry_price=entry_price,
+            exit_price=decision.exit_price,
+            initial_stop_loss=initial_stop_loss,
+            target_price=target_price,
+            exit_reason=decision.exit_reason,
+            realized_r=decision.realized_r,
+            realized_pnl=decision.realized_pnl,
+            opened_at=str(trade.get("created_at") or "") or None,
+            closed_at=closed_at,
+            candles=candle_cache.get(symbol),
+            entry_context=trade.get("entry_context") if isinstance(trade.get("entry_context"), dict) else {},
+            current_regime=current_regime,
+        )
         close_row: dict[str, Any] = {
             "trade_id": trade_id,
             "pick_id": trade.get("pick_id"),
             "symbol": symbol,
             "asset_class": asset_class,
             "event_type": decision.event_type,
-            "side": "LONG",
+            "side": trade_side,
             "quantity": quantity,
             "price": decision.exit_price,
             "stop_loss": effective_sl,
@@ -851,6 +872,9 @@ def settle_open_paper_trades(
             "breakeven_armed": effective_be_armed,
             "strategy_name": strategy_name,
             "ml_prob": ml_prob,
+            "mfe_r": pm.mfe_r,
+            "mae_r": pm.mae_r,
+            "hold_hours": pm.hold_hours,
             "closed_at": closed_at,
             "note": (
                 f"Auto-settled ({decision.exit_reason}): "
@@ -860,8 +884,15 @@ def settle_open_paper_trades(
         }
         _insert_close_row_backcompat(db, close_row)
         try:
-            if get_settings().enable_reflective_memory:
-                ReflectiveMemoryService(db=db).record_closed_trade_lesson(close_row)
+            ReflectiveMemoryService(db=db).record_post_mortem_lesson(
+                close_row,
+                open_trade=trade,
+                candles=candle_cache.get(symbol),
+                current_regime=current_regime,
+                ledger_tier="OPERATOR",
+                sleeve_code=strategy_name,
+                scan_llm_counter=scan_llm_counter,
+            )
         except Exception as exc:
             logger.warning("Post-settlement reflective memory hook failed: %s", exc)
 

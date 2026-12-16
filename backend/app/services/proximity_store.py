@@ -58,21 +58,29 @@ def persist_proximity_radar(
                             "symbol": existing.get("symbol"),
                             "market": existing.get("market"),
                             "strategy": existing.get("strategy"),
+                            "side": existing.get("side")
+                            or (
+                                "SHORT"
+                                if existing.get("strategy") == "EMA_PULLBACK_SHORT"
+                                else "LONG"
+                            ),
                             "current_price": existing.get("current_price"),
                             "entry_zone_low": existing.get("entry_zone_low"),
                             "entry_zone_high": existing.get("entry_zone_high"),
                             "trigger_price": existing.get("trigger_price"),
                             "distance_pct": existing.get("distance_pct"),
+                            "distance_atr": existing.get("distance_atr"),
                             "proximity_score": existing.get("proximity_score"),
                             "regime_aligned": existing.get("regime_aligned", True),
                             "status": existing.get("status"),
+                            "miss_reason": existing.get("miss_reason"),
                             "updated_at": existing.get("updated_at") or now_iso,
                         }
                     )
         except Exception as exc:
             logger.warning("Could not read existing %s proximity rows: %s", other_market, exc)
 
-    top_rows = rank_proximity_candidates(merged, limit=limit)
+    top_rows = rank_proximity_candidates(merged, limit=limit, balance_markets=True)
     if db is None:
         return top_rows
 
@@ -81,21 +89,26 @@ def persist_proximity_radar(
         "symbol",
         "market",
         "strategy",
+        "side",
         "current_price",
         "entry_zone_low",
         "entry_zone_high",
         "trigger_price",
         "distance_pct",
+        "distance_atr",
         "proximity_score",
         "regime_aligned",
         "status",
+        "miss_reason",
         "updated_at",
     )
     db_rows: list[dict[str, Any]] = []
     for row in top_rows:
         sanitized = {col: row.get(col) for col in db_columns if col in row}
-        if sanitized.get("strategy") == "EMA_PULLBACK_SHORT":
-            sanitized["strategy"] = "EMA_PULLBACK"
+        if "side" not in sanitized or not sanitized["side"]:
+            sanitized["side"] = (
+                "SHORT" if sanitized.get("strategy") == "EMA_PULLBACK_SHORT" else "LONG"
+            )
         db_rows.append(sanitized)
 
     try:

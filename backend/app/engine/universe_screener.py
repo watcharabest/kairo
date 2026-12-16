@@ -97,7 +97,7 @@ def _score_us_ticker(
     min_bars: int,
     min_price: float,
     min_avg_dollar_volume: float,
-) -> tuple[ScreenedAsset, float] | None:
+) -> tuple[ScreenedAsset, float, float, bool] | None:
     """Filter and score a single US equity DataFrame. Returns (ScreenedAsset, avg_dollar_vol) or None."""
     if df is None or getattr(df, "empty", True):
         return None
@@ -175,6 +175,14 @@ def _score_us_ticker(
         reasons.append("above_sma20")
     reason_str = ", ".join(reasons) if reasons else f"liquid_momentum(roc5d={roc_5d * 100:.1f}%)"
 
+    # Bear downtrend-pullback score (0-100): favors close < sma20, negative roc_20d, mild bounce/stabilization
+    bear_trend = _clamp01((-roc_20d) / 0.15)
+    bear_bounce = _clamp01(1.0 - abs(roc_5d - 0.01) / 0.08)
+    bear_mom = _clamp01(0.55 * bear_trend + 0.45 * bear_bounce)
+    if not above_sma20:
+        bear_mom = _clamp01(bear_mom * 0.80 + 0.20)
+    bear_score = round((0.30 * rel_vol_norm + 0.45 * bear_mom + 0.25 * squeeze_norm) * 100.0, 2)
+
     asset = ScreenedAsset(
         symbol=symbol,
         asset_class="US",
@@ -184,7 +192,7 @@ def _score_us_ticker(
         squeeze_ratio=round(squeeze_ratio, 3),
         reason=reason_str,
     )
-    return asset, avg_dollar_vol
+    return asset, avg_dollar_vol, bear_score, (not above_sma20)
 
 
 def screen_us_universe(
@@ -199,6 +207,7 @@ def screen_us_universe(
     min_price: float = 5.0,
     min_avg_dollar_volume: float = 20_000_000.0,
     downloader: Callable[..., Any] | None = None,
+    regime: Literal["BULL", "BEAR"] = "BULL",
 ) -> tuple[list[ScreenedAsset], int]:
     """Screen US equity universe in chunks via yfinance bulk download and return Top N."""
     raw_tickers = list(tickers) if tickers is not None else get_us_baseline_universe()
@@ -208,7 +217,7 @@ def screen_us_universe(
 
     dl_fn = downloader or yf.download
     step = max(1, int(chunk_size))
-    scored: list[tuple[ScreenedAsset, float]] = []
+    scored: list[tuple[ScreenedAsset, float, float, bool]] = []
 
     for i in range(0, len(clean_tickers), step):
         chunk = clean_tickers[i : i + step]
@@ -255,8 +264,42 @@ def screen_us_universe(
             if item is not None:
                 scored.append(item)
 
-    scored.sort(key=lambda pair: (pair[0].score, pair[1], pair[0].symbol), reverse=True)
-    return [pair[0] for pair in scored[:top_n]], len(clean_tickers)
+    if str(regime).upper() == "BEAR" and scored:
+        bear_quota = int(round(top_n * 0.7))
+        bear_ranked = sorted(
+            scored,
+            key=lambda tup: (tup[3], tup[2], tup[1], tup[0].symbol),
+            reverse=True,
+        )
+        bull_ranked = sorted(
+            scored,
+            key=lambda tup: (tup[0].score, tup[1], tup[0].symbol),
+            reverse=True,
+        )
+        selected: list[ScreenedAsset] = []
+        seen_syms: set[str] = set()
+        for tup in bear_ranked:
+            if len(selected) >= bear_quota:
+                break
+            asset = tup[0].model_copy(
+                update={
+                    "score": tup[2],
+                    "reason": f"bear_cohort({tup[0].reason})",
+                }
+            )
+            selected.append(asset)
+            seen_syms.add(asset.symbol)
+        for tup in bull_ranked:
+            if len(selected) >= top_n:
+                break
+            if tup[0].symbol in seen_syms:
+                continue
+            selected.append(tup[0])
+            seen_syms.add(tup[0].symbol)
+        return selected[:top_n], len(clean_tickers)
+
+    scored.sort(key=lambda tup: (tup[0].score, tup[1], tup[0].symbol), reverse=True)
+    return [tup[0] for tup in scored[:top_n]], len(clean_tickers)
 
 
 def _fetch_binance_24hr_tickers(
@@ -305,6 +348,7 @@ def screen_crypto_universe(
     min_quote_volume: float = 25_000_000.0,
     timeout: float = 10.0,
     transport: httpx.BaseTransport | None = None,
+    regime: Literal["BULL", "BEAR"] = "BULL",
 ) -> tuple[list[ScreenedAsset], int]:
     """Screen Binance USDT pairs in 1 HTTP call and return Top N liquid/momentum symbols."""
     if top_n <= 0:
@@ -355,7 +399,7 @@ def screen_crypto_universe(
     max_lv = max(log_vols)
     lv_span = (max_lv - min_lv) if max_lv > min_lv else 1.0
 
-    scored: list[tuple[ScreenedAsset, float]] = []
+    scored: list[tuple[ScreenedAsset, float, float, bool]] = []
     for item, lv in zip(pool, log_vols):
         liq_norm = _clamp01((lv - min_lv) / lv_span)
         capped_pct = max(-10.0, min(15.0, item["pct_change"]))
@@ -364,6 +408,11 @@ def screen_crypto_universe(
         range_norm = _clamp01(capped_range / 0.10)
 
         score = round((0.65 * liq_norm + 0.20 * mom_norm + 0.15 * range_norm) * 100.0, 2)
+        # Bear cohort favors liquid pairs in pullback/downtrend (-8% <= pct_change <= +2%)
+        bear_mom_norm = _clamp01(1.0 - abs(item["pct_change"] - (-3.0)) / 8.0)
+        bear_score = round((0.55 * liq_norm + 0.30 * bear_mom_norm + 0.15 * range_norm) * 100.0, 2)
+        is_bear_cohort = item["pct_change"] <= 2.0
+
         reason = (
             f"qvol=${item['quote_volume'] / 1_000_000:.1f}M, "
             f"chg24h={item['pct_change']:.1f}%, "
@@ -378,10 +427,44 @@ def screen_crypto_universe(
             squeeze_ratio=round(1.0 - range_norm, 3),
             reason=reason,
         )
-        scored.append((asset, float(item["quote_volume"])))
+        scored.append((asset, float(item["quote_volume"]), bear_score, is_bear_cohort))
 
-    scored.sort(key=lambda pair: (pair[0].score, pair[1], pair[0].symbol), reverse=True)
-    return [pair[0] for pair in scored[:top_n]], len(eligible)
+    if str(regime).upper() == "BEAR" and scored:
+        bear_quota = int(round(top_n * 0.7))
+        bear_ranked = sorted(
+            scored,
+            key=lambda tup: (tup[3], tup[2], tup[1], tup[0].symbol),
+            reverse=True,
+        )
+        bull_ranked = sorted(
+            scored,
+            key=lambda tup: (tup[0].score, tup[1], tup[0].symbol),
+            reverse=True,
+        )
+        selected: list[ScreenedAsset] = []
+        seen_syms: set[str] = set()
+        for tup in bear_ranked:
+            if len(selected) >= bear_quota:
+                break
+            asset = tup[0].model_copy(
+                update={
+                    "score": tup[2],
+                    "reason": f"bear_cohort({tup[0].reason})",
+                }
+            )
+            selected.append(asset)
+            seen_syms.add(asset.symbol)
+        for tup in bull_ranked:
+            if len(selected) >= top_n:
+                break
+            if tup[0].symbol in seen_syms:
+                continue
+            selected.append(tup[0])
+            seen_syms.add(tup[0].symbol)
+        return selected[:top_n], len(eligible)
+
+    scored.sort(key=lambda tup: (tup[0].score, tup[1], tup[0].symbol), reverse=True)
+    return [tup[0] for tup in scored[:top_n]], len(eligible)
 
 
 def _static_fallback_result(
@@ -419,10 +502,17 @@ def screen_market_watchlist(
     min_threshold: int | None = None,
     us_downloader: Callable[..., Any] | None = None,
     crypto_transport: httpx.BaseTransport | None = None,
+    regime: Literal["BULL", "BEAR"] = "BULL",
 ) -> ScreenerResult:
     """Return Stage-2 shortlisted watchlist for US or CRYPTO with TTL cache and static fallback."""
     started = time.monotonic()
     cfg = settings or get_settings()
+    effective_regime: Literal["BULL", "BEAR"] = (
+        "BEAR"
+        if (str(regime).upper() == "BEAR" and cfg.enable_bear_short_playbook)
+        else "BULL"
+    )
+    cache_key = f"{market}:{effective_regime}"
 
     raw_override = cfg.us_watchlist if market == "US" else cfg.crypto_watchlist
     override = _parse_watchlist_override(raw_override)
@@ -444,7 +534,7 @@ def screen_market_watchlist(
     ttl_seconds = max(0.0, float(cfg.dynamic_universe_cache_ttl_minutes) * 60.0)
     if not force_refresh and ttl_seconds > 0.0:
         with _UNIVERSE_CACHE_LOCK:
-            cached = _UNIVERSE_CACHE.get(market)
+            cached = _UNIVERSE_CACHE.get(cache_key)
             if cached is not None and (time.monotonic() - cached[0]) <= ttl_seconds:
                 return cached[1].model_copy(
                     update={
@@ -469,11 +559,13 @@ def screen_market_watchlist(
             assets, scanned_count = screen_us_universe(
                 top_n=effective_top_n,
                 downloader=us_downloader,
+                regime=effective_regime,
             )
         else:
             assets, scanned_count = screen_crypto_universe(
                 top_n=effective_top_n,
                 transport=crypto_transport,
+                regime=effective_regime,
             )
     except Exception as exc:
         msg = f"Dynamic {market} universe screener failed ({exc}); falling back to static watchlist."
@@ -512,7 +604,7 @@ def screen_market_watchlist(
 
     if ttl_seconds > 0.0:
         with _UNIVERSE_CACHE_LOCK:
-            _UNIVERSE_CACHE[market] = (time.monotonic(), result)
+            _UNIVERSE_CACHE[cache_key] = (time.monotonic(), result)
 
     return result
 

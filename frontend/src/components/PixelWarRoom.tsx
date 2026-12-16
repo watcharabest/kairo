@@ -37,12 +37,19 @@ import type {
   LatestRunTelemetry,
   MacroRegimeTelemetry,
   Market,
+  MarketScope,
   TradePick,
 } from "@/lib/types";
 
 interface PixelWarRoomProps {
   agents: AgentLiveStatus[];
   latestRun?: LatestRunTelemetry | null;
+  latestRunsByMarket?: {
+    US: LatestRunTelemetry | null;
+    CRYPTO: LatestRunTelemetry | null;
+  };
+  marketScope?: MarketScope;
+  onChangeMarketScope?: (scope: MarketScope) => void;
   macroRegime?: MacroRegimeTelemetry | null;
   cryptoTickers: BinanceTickerItem[];
   wsState?: BinanceConnectionState;
@@ -668,6 +675,9 @@ function drawRiskCoachSuite(
 export function PixelWarRoom({
   agents,
   latestRun,
+  latestRunsByMarket,
+  marketScope = "ALL",
+  onChangeMarketScope,
   macroRegime,
   cryptoTickers,
   wsState = "connecting",
@@ -1238,6 +1248,55 @@ export function PixelWarRoom({
 
         {/* Boss Controls & Status Readout */}
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+          {!isReplayMode && onChangeMarketScope && (
+            <div
+              role="tablist"
+              aria-label="War Room Market Scope"
+              data-testid="warroom-market-scope"
+              className="inline-flex items-center rounded-md border border-[#27272A] bg-[#09090B] p-0.5 font-mono text-[10px]"
+            >
+              {(["ALL", "US", "CRYPTO"] as const).map((scope) => {
+                const active = marketScope === scope;
+                const hasRun =
+                  scope === "ALL"
+                    ? Boolean(latestRun)
+                    : scope === "US"
+                      ? Boolean(latestRunsByMarket?.US)
+                      : Boolean(latestRunsByMarket?.CRYPTO);
+                return (
+                  <button
+                    key={scope}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-testid={`warroom-scope-${scope.toLowerCase()}`}
+                    onClick={() => {
+                      playClick();
+                      onChangeMarketScope(scope);
+                    }}
+                    className={`inline-flex min-h-[36px] items-center gap-1.5 rounded px-2.5 py-1 font-semibold uppercase tracking-wider transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] sm:min-h-[28px] ${
+                      active
+                        ? "bg-[#18181B] text-[#FAFAFA]"
+                        : "text-[#71717A] hover:text-[#D4D4D8]"
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        hasRun
+                          ? active
+                            ? "bg-[#10B981]"
+                            : "bg-[#52525B]"
+                          : "bg-[#27272A]"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    {scope}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-3 rounded border border-[#27272A] bg-[#09090B] px-3 py-1.5 font-mono text-[11px] tabular-nums sm:justify-start">
             <span>
               <span className="text-[#71717A]">UNITS </span>
@@ -1579,11 +1638,27 @@ export function PixelWarRoom({
                 <span className="truncate font-semibold text-[#A1A1AA]">
                   {agent.last_ticker ?? "WATCH"}
                 </span>
-                <span className="shrink-0 text-[9px]">
-                  <span className="text-[#10B981]">P:{agent.pass_count}</span>
-                  {" "}
-                  <span className="text-[#F43F5E]">R:{agent.reject_count}</span>
-                </span>
+                {agent.state === "IDLE" &&
+                typeof agent.last_metrics?.evaluated === "number" &&
+                agent.last_metrics.evaluated === 0 ? (
+                  <span className="shrink-0 text-[9px] text-[#71717A]">
+                    STANDBY (0 IN)
+                  </span>
+                ) : (
+                  <span className="shrink-0 text-[9px]">
+                    {typeof agent.last_metrics?.evaluated === "number" &&
+                      agent.last_metrics.evaluated > 0 && (
+                        <>
+                          <span className="text-[#22D3EE]">
+                            E:{agent.last_metrics.evaluated}
+                          </span>{" "}
+                        </>
+                      )}
+                    <span className="text-[#10B981]">P:{agent.pass_count}</span>
+                    {" "}
+                    <span className="text-[#F43F5E]">R:{agent.reject_count}</span>
+                  </span>
+                )}
               </div>
             </motion.button>
           );

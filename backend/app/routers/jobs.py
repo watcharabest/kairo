@@ -60,8 +60,10 @@ from app.services.market_data import (
     get_watchlist,
 )
 from app.engine.funding_filter import evaluate_funding_filter, fetch_binance_funding_rates
+from app.engine.funnel import build_scan_funnel, diagnose_symbol_near_miss
 from app.engine.portfolio_guard import OpenPositionRisk, evaluate_portfolio_guard
 from app.engine.rules.ema_pullback import evaluate_ema_pullback_short
+from app.engine.rules.shadow_lab import collect_shadow_lab_candidates
 from app.engine.universe_screener import screen_market_watchlist
 from app.services.investment_committee import InvestmentCommitteeService
 from app.services.reflective_coach import ReflectiveMemoryService
@@ -71,6 +73,12 @@ from app.services.model_cache import (
 )
 from app.services.proximity_store import persist_proximity_radar
 from app.services.settlement import SettlementSummary, settle_open_paper_trades
+from app.services.shadow_ledger import (
+    get_open_shadow_positions,
+    get_open_shadow_symbols,
+    open_shadow_position,
+    settle_shadow_positions,
+)
 
 _DEFAULT_FETCH_US_CANDLES = fetch_us_candles
 _DEFAULT_FETCH_CRYPTO_CANDLES = fetch_crypto_candles
@@ -82,6 +90,8 @@ def _resolve_scan_watchlist(
     market: Literal["US", "CRYPTO"],
     body_symbols: list[str] | None,
     settings: Any,
+    *,
+    regime: Literal["BULL", "BEAR"] = "BULL",
 ) -> tuple[list[str], dict[str, Any]]:
     """Resolve watchlist via explicit symbols or Stage-2 dynamic universe screener."""
     if body_symbols:
@@ -93,7 +103,7 @@ def _resolve_scan_watchlist(
             "duration_ms": 0.0,
             "cache_hit": False,
         }
-    res = screen_market_watchlist(market, settings=settings)
+    res = screen_market_watchlist(market, settings=settings, regime=regime)
     return list(res.symbols), {
         "universe_scanned_count": res.universe_scanned_count,
         "shortlist_count": res.shortlist_count,
@@ -101,6 +111,51 @@ def _resolve_scan_watchlist(
         "duration_ms": res.duration_ms,
         "cache_hit": res.cache_hit,
     }
+
+
+def _emit_missing_agent_stage_summaries(
+    db: Any,
+    run_id: str,
+    *,
+    market: Literal["US", "CRYPTO"],
+    emitted_agents: set[str],
+    upstream_blocker: str,
+    benchmark: str,
+) -> None:
+    """Emit one concise stage-summary log for any of the 8 agents that had 0 incoming candidates."""
+    if db is None:
+        return
+    defaults: list[tuple[AgentId, str, str]] = [
+        ("scout", "fetch_candles", "watchlist_size >= 1"),
+        ("gatekeeper", "regime_gate", "EMA30 > EMA90"),
+        ("strategist", "evaluate_rule", "EMA_PULLBACK OR VOLATILITY_SQUEEZE"),
+        ("gap_sentinel", "gap_guardrail", "chase_atr <= max AND effective_rr >= 1.50"),
+        ("ml_oracle", "meta_labeling", "pooled_lgbm_prob >= 0.55"),
+        ("catalyst", "catalyst_agent", "earnings_blackout == False AND conviction >= 3"),
+        ("investment_committee", "investment_committee", "verdict in (APPROVE, REDUCE_SIZE)"),
+        ("risk_coach", "cro_guard", "projected_heat_pct <= 3.50 AND correlated < 2"),
+    ]
+    for agent_id, stage, formula in defaults:
+        if agent_id in emitted_agents:
+            continue
+        _write_telemetry_log(
+            db,
+            run_id,
+            stage=stage,
+            agent_id=agent_id,
+            state="IDLE",
+            market="MACRO" if agent_id == "gatekeeper" else market,
+            ticker=benchmark if agent_id == "gatekeeper" else None,
+            formula=formula,
+            summary=f"Standby: 0 incoming candidates (upstream blocked by {upstream_blocker}).",
+            metrics={
+                "evaluated": 0,
+                "passed": 0,
+                "rejected": 0,
+                "upstream_blocked_by": upstream_blocker,
+            },
+            level="INFO",
+        )
 
 
 class ScanRequest(BaseModel):
@@ -348,6 +403,8 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
     recent_lessons_seen: list[str] = []
     open_position_risks: list[OpenPositionRisk] = []
     return_series_map: dict[str, list[float]] = {}
+    scan_llm_counter: dict[str, int] = {"used": 0}
+    emitted_agents: set[str] = set()
 
     try:
         # Step 0: Hard Kill Switch Gate (before any candle fetch, rules, LLM, or LINE)
@@ -492,12 +549,49 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             )
 
             if regime_blocked:
+                emitted_agents.add("gatekeeper")
                 radar_count = 0
                 bear_screener_meta: dict[str, Any] | None = None
+                bear_universe: dict[str, list[dict[str, Any]]] = {}
+                bear_short_picks: list[dict[str, Any]] = []
+                bear_fetch_errors = 0
+                bear_near_misses: list[dict[str, Any]] = []
+                bear_drop_offs: dict[str, int] = {}
+                shadow_summary: dict[str, Any] = {
+                    "core_opened": 0,
+                    "lab_opened": 0,
+                    "settlement": None,
+                    "zombie_symbols_added": 0,
+                }
+                stage_counts: dict[str, int] = {
+                    "scout_loaded": 0,
+                    "gatekeeper_long_allowed": 0,
+                    "gatekeeper_short_allowed": 0,
+                    "strategist_evaluated": 0,
+                    "strategist_qualified": 0,
+                    "funding_passed": 0,
+                    "gap_actionable": 0,
+                    "ml_scored": 0,
+                    "catalyst_passed": 0,
+                    "committee_approved": 0,
+                    "cro_approved": 0,
+                    "shadow_core_opened": 0,
+                    "shadow_lab_opened": 0,
+                }
                 if db is not None:
                     bear_watchlist, bear_screener_meta = _resolve_scan_watchlist(
-                        body.market, body.symbols, settings
+                        body.market, body.symbols, settings, regime="BEAR"
                     )
+                    zombie_symbols = (
+                        get_open_shadow_symbols(db, market=body.market)
+                        if settings.enable_shadow_ledger
+                        else []
+                    )
+                    watchlist_set = {s.upper().strip() for s in bear_watchlist}
+                    extra_zombies = [s for s in zombie_symbols if s not in watchlist_set]
+                    shadow_summary["zombie_symbols_added"] = len(extra_zombies)
+                    bear_fetch_list = list(dict.fromkeys(bear_watchlist + extra_zombies))
+
                     if body.market == "US":
                         single_us = (
                             fetch_us_candles
@@ -505,7 +599,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                             else None
                         )
                         bear_universe, _bear_errs, _bear_elapsed = fetch_us_candles_batch(
-                            bear_watchlist,
+                            bear_fetch_list,
                             single_fetcher=single_us,
                         )
                     else:
@@ -515,11 +609,20 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                             else None
                         )
                         bear_universe, _bear_errs, _bear_elapsed = fetch_crypto_candles_batch(
-                            bear_watchlist,
+                            bear_fetch_list,
                             single_fetcher=single_crypto,
                         )
+                    bear_fetch_errors = len(_bear_errs)
+                    stage_counts["scout_loaded"] = len(bear_universe)
+                    stage_counts["gatekeeper_short_allowed"] = (
+                        len(bear_watchlist) if settings.enable_bear_short_playbook else 0
+                    )
+
+                    radar_universe = {
+                        sym: c for sym, c in bear_universe.items() if sym in watchlist_set
+                    }
                     bear_candidates = compute_proximity_candidates(
-                        bear_universe,
+                        radar_universe,
                         body.market,
                         regime_aligned=False,
                         enable_bear_short_playbook=settings.enable_bear_short_playbook,
@@ -541,29 +644,85 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                         state="PASS",
                         market=body.market,
                         ticker=next(iter(bear_universe.keys()), benchmark),
-                        formula="fetch_candles_batch(bear_watchlist)",
+                        formula="fetch_candles_batch(bear_watchlist + open_shadow_symbols)",
                         summary=f"Scout loaded {len(bear_universe)} {body.market} assets for BEAR playbook & radar.",
-                        metrics={"scanned": len(bear_universe), "regime": "BEAR"},
+                        metrics={
+                            "scanned": len(bear_universe),
+                            "regime": "BEAR",
+                            "evaluated": len(bear_fetch_list),
+                            "passed": len(bear_universe),
+                            "rejected": bear_fetch_errors,
+                            "zombie_symbols_added": len(extra_zombies),
+                        },
                         level="INFO",
                     )
+                    emitted_agents.add("scout")
 
-                    bear_short_picks: list[dict[str, Any]] = []
-                    if settings.enable_bear_short_playbook and bear_universe:
-                        bear_funding = (
-                            fetch_binance_funding_rates()
-                            if body.market == "CRYPTO" and settings.enable_crypto_funding_filter
-                            else {}
+                    # Settle open OPERATOR and SHADOW positions using fresh candles
+                    settlement_summary = settle_open_paper_trades(
+                        db,
+                        market=body.market,
+                        candles_by_symbol=bear_universe,
+                        run_id=run_id,
+                        current_regime="BEAR",
+                        scan_llm_counter=scan_llm_counter,
+                    )
+                    if settings.enable_shadow_ledger:
+                        shadow_summary["settlement"] = settle_shadow_positions(
+                            db,
+                            market=body.market,
+                            candles_by_symbol=bear_universe,
+                            current_regime="BEAR",
+                            run_id=run_id,
+                            settings=settings,
+                            reflective_service=reflective_service,
+                            scan_llm_counter=scan_llm_counter,
                         )
-                        short_evaluated = len(bear_universe)
+
+                    bear_funding = (
+                        fetch_binance_funding_rates()
+                        if body.market == "CRYPTO" and settings.enable_crypto_funding_filter
+                        else {}
+                    )
+                    open_shadow_cache = (
+                        get_open_shadow_positions(db) if settings.enable_shadow_ledger else []
+                    )
+                    qualified_short_syms: set[str] = set()
+
+                    if settings.enable_bear_short_playbook and radar_universe:
+                        short_evaluated = len(radar_universe)
+                        stage_counts["strategist_evaluated"] = short_evaluated
                         funding_checked = 0
                         funding_blocked = 0
+                        gap_checked = 0
+                        gap_invalidated = 0
+                        cro_checked_bear = 0
+                        cro_rejected_bear = 0
                         last_short_sym: str | None = None
                         last_funding_sym: str | None = None
-                        for b_sym, b_candles in bear_universe.items():
+                        last_gap_sym: str | None = None
+
+                        for b_sym, b_candles in radar_universe.items():
                             short_plan = evaluate_ema_pullback_short(b_sym, body.market, b_candles)
                             if short_plan is None:
+                                miss = diagnose_symbol_near_miss(
+                                    b_sym,
+                                    body.market,
+                                    b_candles,
+                                    allow_longs=False,
+                                    enable_bear_short_playbook=True,
+                                )
+                                if miss is not None:
+                                    bear_near_misses.append(miss)
+                                    bkt = str(miss.get("drop_off_bucket") or "other")
+                                    bear_drop_offs[bkt] = bear_drop_offs.get(bkt, 0) + 1
                                 continue
+
+                            stage_counts["strategist_qualified"] += 1
                             last_short_sym = b_sym
+
+                            # 1. Funding Filter (Crypto)
+                            funding_rate_val: float | None = None
                             if body.market == "CRYPTO" and settings.enable_crypto_funding_filter:
                                 funding_checked += 1
                                 last_funding_sym = b_sym
@@ -574,14 +733,103 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                                     crowded_long_threshold=settings.crypto_funding_crowded_long_threshold,
                                     crowded_short_threshold=settings.crypto_funding_crowded_short_threshold,
                                 )
+                                funding_rate_val = f_dec.funding_rate
                                 if f_dec.action == "BLOCK_CROWDED_SHORT":
                                     funding_blocked += 1
+                                    bear_drop_offs["funding_crowded"] = bear_drop_offs.get("funding_crowded", 0) + 1
                                     continue
+                            stage_counts["funding_passed"] += 1
+
+                            # 2. Gap Guardrail (symmetric SHORT)
+                            gap_checked += 1
+                            last_gap_sym = b_sym
+                            live_p = fetch_latest_price(b_sym, body.market)
+                            if live_p is None and b_candles:
+                                live_p = float(b_candles[-1]["close"])
+                            raw_atr = (short_plan.get("indicators") or {}).get("atr14")
+                            atr_val = float(raw_atr) if raw_atr is not None else None
+                            prev_c = float(b_candles[-1]["close"]) if b_candles else None
+                            gap_res = evaluate_gap_guardrail(
+                                planned_entry=float(short_plan["entry_low"]),
+                                stop_loss=float(short_plan["stop_loss"]),
+                                target_price=float(short_plan["target_price"]),
+                                live_price=live_p,
+                                max_chase_pct=settings.gap_max_chase_pct,
+                                min_effective_rr=settings.gap_min_effective_rr,
+                                market=body.market,
+                                atr=atr_val,
+                                prev_close=prev_c,
+                                side="SHORT",
+                            )
+                            if gap_res.status == "INVALIDATED_GAP":
+                                gap_invalidated += 1
+                                bear_drop_offs["gap_invalidated"] = bear_drop_offs.get("gap_invalidated", 0) + 1
+                                continue
+                            stage_counts["gap_actionable"] += 1
+                            qualified_short_syms.add(b_sym)
+
+                            # 3. SHADOW_CORE autonomous open (post-deterministic gates, 0 LLM calls)
+                            if settings.enable_shadow_ledger:
+                                opened_core = open_shadow_position(
+                                    db,
+                                    tier="SHADOW_CORE",
+                                    sleeve_code="EMA_PULLBACK_SHORT",
+                                    plan=short_plan,
+                                    run_id=run_id,
+                                    entry_context={
+                                        "regime": "BEAR",
+                                        "regime_aligned": True,
+                                        "funding_rate": funding_rate_val,
+                                        "gap_status": gap_res.status,
+                                        "committee_verdict": "SKIPPED_BEAR_SHORT",
+                                        **(short_plan.get("indicators") or {}),
+                                    },
+                                    settings=settings,
+                                    open_positions_cache=open_shadow_cache,
+                                )
+                                if opened_core is not None:
+                                    shadow_summary["core_opened"] += 1
+                                    stage_counts["shadow_core_opened"] += 1
+
+                            # 4. CRO Portfolio Guard
+                            proposed_short_risk = round(
+                                settings.default_risk_pct * 100.0 * settings.bear_short_risk_multiplier,
+                                4,
+                            )
+                            cro_dec = None
+                            if settings.enable_cro_guard:
+                                cro_checked_bear += 1
+                                cro_dec = evaluate_portfolio_guard(
+                                    candidate_symbol=b_sym,
+                                    candidate_asset_class=body.market,
+                                    proposed_risk_pct=proposed_short_risk,
+                                    open_positions=open_position_risks,
+                                    return_series_map=return_series_map,
+                                    max_portfolio_heat_pct=settings.cro_max_portfolio_heat_pct,
+                                    min_viable_risk_pct=settings.cro_min_viable_risk_pct,
+                                    correlation_threshold=settings.cro_correlation_threshold,
+                                    max_correlated_positions=settings.cro_max_correlated_positions,
+                                )
+                            cro_blocked_bear = cro_dec is not None and cro_dec.action in (
+                                "REJECT_HEAT",
+                                "REJECT_CORRELATION",
+                            )
+                            if cro_blocked_bear:
+                                cro_rejected_bear += 1
+                                bear_drop_offs["cro_rejected"] = bear_drop_offs.get("cro_rejected", 0) + 1
+                            else:
+                                stage_counts["cro_approved"] += 1
+
+                            eff_short_risk = (
+                                (cro_dec.adjusted_risk_pct / 100.0)
+                                if (cro_dec is not None and not cro_blocked_bear)
+                                else (settings.default_risk_pct * settings.bear_short_risk_multiplier)
+                            )
                             short_sizing = calculate_position_size(
                                 equity=float(risk_state.get("starting_equity") or 10000.0),
                                 entry_price=float(short_plan["entry_low"]),
                                 stop_loss=float(short_plan["stop_loss"]),
-                                risk_pct=settings.default_risk_pct * settings.bear_short_risk_multiplier,
+                                risk_pct=eff_short_risk,
                                 max_position_pct=settings.max_position_pct * settings.bear_short_risk_multiplier,
                                 asset_class=body.market,
                             )
@@ -598,17 +846,32 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                                 "target_price": short_plan["target_price"],
                                 "rr_ratio": short_plan["rr_ratio"],
                                 "catalyst_summary": short_plan["catalyst_summary"],
+                                "gap_status": gap_res.status,
+                                "gap_pct": gap_res.gap_pct,
+                                "live_price_at_check": gap_res.live_price,
+                                "effective_rr": gap_res.effective_rr,
                                 "catalyst_report": {
                                     "side": "SHORT",
                                     "position_sizing": short_sizing,
                                     "bear_short_risk_multiplier": settings.bear_short_risk_multiplier,
+                                    "gap": gap_res.model_dump(),
+                                    "cro_guard": cro_dec.model_dump() if cro_dec is not None else None,
                                 },
-                                "status": "pending",
+                                "status": "cro_rejected" if cro_blocked_bear else "pending",
                             }
                             ins_short = db.table("kairo_trade_picks").insert(short_row).execute()
                             if ins_short.data:
                                 short_row = ins_short.data[0]
-                            bear_short_picks.append(short_row)
+                            if not cro_blocked_bear:
+                                bear_short_picks.append(short_row)
+                                if cro_dec is not None:
+                                    open_position_risks.append(
+                                        OpenPositionRisk(
+                                            symbol=b_sym,
+                                            asset_class=body.market,
+                                            risk_pct=cro_dec.adjusted_risk_pct,
+                                        )
+                                    )
 
                         _write_telemetry_log(
                             db,
@@ -617,34 +880,67 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                             agent_id="strategist",
                             state="ALERT" if bear_short_picks else "PASS",
                             market=body.market,
-                            ticker=last_short_sym or next(iter(bear_universe.keys()), None),
+                            ticker=last_short_sym or next(iter(radar_universe.keys()), None),
                             formula="close < EMA20 < EMA50 AND 35 <= RSI14 <= 58",
                             summary=f"Bear Short Playbook evaluated {short_evaluated} assets: {len(bear_short_picks)} short setup(s) qualified.",
                             metrics={
                                 "evaluated": short_evaluated,
+                                "passed": stage_counts["strategist_qualified"],
+                                "rejected": short_evaluated - stage_counts["strategist_qualified"],
                                 "short_picks": len(bear_short_picks),
                                 "mode": "BEAR_SHORT",
                             },
                             level="INFO",
                         )
-                        if funding_checked > 0:
+                        emitted_agents.add("strategist")
+
+                        if gap_checked > 0:
+                            _write_telemetry_log(
+                                db,
+                                run_id,
+                                stage="gap_guardrail",
+                                agent_id="gap_sentinel",
+                                state="REJECT" if (gap_invalidated == gap_checked) else "PASS",
+                                market=body.market,
+                                ticker=last_gap_sym,
+                                formula="chase_atr <= max AND effective_rr >= 1.50",
+                                summary=f"Gap Sentinel checked {gap_checked} Bear Short(s): {gap_checked - gap_invalidated} actionable, {gap_invalidated} invalidated.",
+                                metrics={
+                                    "evaluated": gap_checked,
+                                    "passed": gap_checked - gap_invalidated,
+                                    "rejected": gap_invalidated,
+                                },
+                                level="WARN" if gap_invalidated > 0 else "INFO",
+                            )
+                            emitted_agents.add("gap_sentinel")
+
+                        if funding_checked > 0 or cro_checked_bear > 0:
                             _write_telemetry_log(
                                 db,
                                 run_id,
                                 stage="cro_guard",
                                 agent_id="risk_coach",
-                                state="REJECT" if (funding_blocked > 0 and not bear_short_picks) else "PASS",
+                                state="REJECT" if ((funding_blocked > 0 or cro_rejected_bear > 0) and not bear_short_picks) else "PASS",
                                 market=body.market,
-                                ticker=last_funding_sym,
-                                formula="funding_rate > crypto_funding_crowded_short_threshold",
-                                summary=f"Crypto Funding Guard checked {funding_checked} short candidate(s): {funding_blocked} blocked (crowded short).",
+                                ticker=last_funding_sym or last_short_sym,
+                                formula="funding_rate > threshold AND heat <= 3.50%",
+                                summary=(
+                                    f"CRO & Funding Guard checked {funding_checked} funding / {cro_checked_bear} heat: "
+                                    f"{funding_blocked} funding blocked, {cro_rejected_bear} heat/corr rejected."
+                                ),
                                 metrics={
+                                    "evaluated": max(funding_checked, cro_checked_bear),
+                                    "passed": stage_counts["cro_approved"],
+                                    "rejected": funding_blocked + cro_rejected_bear,
                                     "funding_checked": funding_checked,
                                     "funding_blocked": funding_blocked,
+                                    "cro_rejected": cro_rejected_bear,
                                     "action": "BLOCK_CROWDED_SHORT" if funding_blocked > 0 else "GUARD OK",
                                 },
-                                level="WARN" if funding_blocked > 0 else "INFO",
+                                level="WARN" if (funding_blocked > 0 or cro_rejected_bear > 0) else "INFO",
                             )
+                            emitted_agents.add("risk_coach")
+
                         if bear_short_picks:
                             _write_telemetry_log(
                                 db,
@@ -656,13 +952,52 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                                 ticker=str(bear_short_picks[0].get("symbol") or ""),
                                 formula="bear_short_risk_multiplier == 0.5",
                                 summary=f"Created {len(bear_short_picks)} Bear Short pick(s) for operator review.",
-                                metrics={"bear_short_picks": len(bear_short_picks)},
+                                metrics={
+                                    "evaluated": len(bear_short_picks),
+                                    "passed": len(bear_short_picks),
+                                    "rejected": 0,
+                                    "bear_short_picks": len(bear_short_picks),
+                                },
                                 level="INFO",
                             )
+                            emitted_agents.add("catalyst")
 
-                    settlement_summary = settle_open_paper_trades(
-                        db, market=body.market, run_id=run_id
-                    )
+                    # SHADOW_LAB autonomous openings (0 LLM calls, capped at shadow_lab_max_new_per_scan)
+                    if settings.enable_shadow_ledger and settings.enable_shadow_lab and radar_universe:
+                        lab_candidates = collect_shadow_lab_candidates(
+                            radar_universe,
+                            market=body.market,
+                            regime="BEAR",
+                            radar_candidates=bear_candidates,
+                            funding_rates=bear_funding,
+                            exclude_symbols=qualified_short_syms,
+                            watchlist_symbols=watchlist_set,
+                            crowded_long_threshold=settings.crypto_funding_crowded_long_threshold,
+                            crowded_short_threshold=settings.crypto_funding_crowded_short_threshold,
+                        )
+                        for lab_plan in lab_candidates:
+                            if shadow_summary["lab_opened"] >= int(settings.shadow_lab_max_new_per_scan):
+                                break
+                            opened_lab = open_shadow_position(
+                                db,
+                                tier="SHADOW_LAB",
+                                sleeve_code=str(lab_plan["sleeve_code"]),
+                                plan=lab_plan,
+                                run_id=run_id,
+                                entry_context={
+                                    "regime": "BEAR",
+                                    "regime_aligned": bool(lab_plan.get("regime_aligned", True)),
+                                    "funding_rate": bear_funding.get(lab_plan["symbol"]),
+                                    "failed_soft_gate": lab_plan.get("failed_soft_gate"),
+                                    **(lab_plan.get("indicators") or {}),
+                                },
+                                settings=settings,
+                                open_positions_cache=open_shadow_cache,
+                            )
+                            if opened_lab is not None:
+                                shadow_summary["lab_opened"] += 1
+                                stage_counts["shadow_lab_opened"] += 1
+
                     if settlement_summary.checked_open_trades > 0:
                         _write_telemetry_log(
                             db,
@@ -686,40 +1021,60 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                             extra_meta=settlement_summary.model_dump(),
                             level="INFO",
                         )
+                        emitted_agents.add("catalyst")
+
+                    _emit_missing_agent_stage_summaries(
+                        db,
+                        run_id,
+                        market=body.market,
+                        emitted_agents=emitted_agents,
+                        upstream_blocker="strategist" if settings.enable_bear_short_playbook else "gatekeeper",
+                        benchmark=benchmark,
+                    )
+
+                bear_funnel = build_scan_funnel(
+                    regime="BEAR",
+                    benchmark=benchmark,
+                    universe_screened=int((bear_screener_meta or {}).get("universe_scanned_count") or len(bear_universe)),
+                    shortlist_size=int((bear_screener_meta or {}).get("shortlist_count") or len(bear_universe)),
+                    candles_loaded=len(bear_universe),
+                    fetch_errors=bear_fetch_errors,
+                    universe=bear_universe,
+                    stage_counts=stage_counts,
+                    drop_off_reasons=bear_drop_offs,
+                    near_misses=bear_near_misses,
+                )
                 summary = {
                     "market": body.market,
                     "demo_mode": False,
-                    "scanned": 0,
-                    "picks_created": len(locals().get("bear_short_picks", [])),
+                    "scanned": len(bear_universe),
+                    "picks_created": len(bear_short_picks),
                     "risk_rejected": 0,
-                    "fetch_errors": 0,
+                    "fetch_errors": bear_fetch_errors,
                     "regime_blocked": True,
                     "proximity_radar_count": radar_count,
-                    "bear_short_picks": len(locals().get("bear_short_picks", [])),
+                    "bear_short_picks": len(bear_short_picks),
                     "universe_screener": bear_screener_meta,
                     "regime": regime_info,
+                    "funnel": bear_funnel,
+                    "shadow": shadow_summary,
                     "settlement": (
                         settlement_summary.model_dump()
                         if settlement_summary is not None
                         else None
                     ),
                 }
-                _write_telemetry_log(
+                _write_log(
                     db,
                     run_id,
-                    stage="scan_complete",
-                    agent_id="gatekeeper",
-                    state="REJECT",
-                    market="MACRO",
-                    ticker=benchmark,
-                    formula="EMA30 > EMA90",
-                    summary=f"{benchmark} is BEAR - skipping long setups to protect capital.",
-                    metrics={
-                        "regime_blocked": True,
-                        "bear_short_picks": len(locals().get("bear_short_picks", [])),
-                    },
-                    extra_meta=summary,
-                    level="WARN",
+                    "INFO",
+                    "run_summary",
+                    (
+                        f"Completed {body.market} BEAR scan: {len(bear_universe)} scanned, "
+                        f"{len(bear_short_picks)} short pick(s), "
+                        f"{shadow_summary['core_opened']} core / {shadow_summary['lab_opened']} lab shadow opened."
+                    ),
+                    summary,
                 )
                 _finalize_run(db, run_id, "completed", summary)
                 return {
@@ -727,23 +1082,32 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "run_id": run_id,
                     "supabase_persisted": db is not None,
                     **summary,
-                    "picks": locals().get("bear_short_picks", []),
+                    "picks": bear_short_picks,
                 }
 
             # Step 2: Resolve watchlist via dynamic universe screener (or explicit symbols) and fetch candles
+            emitted_agents.add("gatekeeper")
             watchlist, screener_meta = _resolve_scan_watchlist(
-                body.market, body.symbols, settings
+                body.market, body.symbols, settings, regime="BULL" if allow_longs else "BEAR"
             )
+            zombie_symbols = (
+                get_open_shadow_symbols(db, market=body.market)
+                if (db is not None and settings.enable_shadow_ledger)
+                else []
+            )
+            watchlist_set = {s.upper().strip() for s in watchlist}
+            extra_zombies = [s for s in zombie_symbols if s not in watchlist_set]
+            fetch_symbols = list(dict.fromkeys(watchlist + extra_zombies))
             _write_log(
                 db,
                 run_id,
                 "INFO",
                 "fetch_candles",
                 (
-                    f"Fetching live {body.market} candles for {len(watchlist)} symbols "
-                    f"(screener={screener_meta['screener_mode']}, scanned={screener_meta['universe_scanned_count']})."
+                    f"Fetching live {body.market} candles for {len(fetch_symbols)} symbols "
+                    f"(screener={screener_meta['screener_mode']}, scanned={screener_meta['universe_scanned_count']}, zombies={len(extra_zombies)})."
                 ),
-                {"symbols": watchlist, "universe_screener": screener_meta},
+                {"symbols": fetch_symbols, "universe_screener": screener_meta, "zombie_symbols_added": len(extra_zombies)},
             )
 
             if body.market == "US":
@@ -753,7 +1117,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     else None
                 )
                 universe, sym_errors, fetch_elapsed_sec = fetch_us_candles_batch(
-                    watchlist,
+                    fetch_symbols,
                     single_fetcher=single_us,
                 )
             else:
@@ -763,7 +1127,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     else None
                 )
                 universe, sym_errors, fetch_elapsed_sec = fetch_crypto_candles_batch(
-                    watchlist,
+                    fetch_symbols,
                     single_fetcher=single_crypto,
                 )
 
@@ -810,11 +1174,15 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             )
 
             if db is not None:
+                emitted_agents.add("scout")
+                current_regime_str = str((regime_info or {}).get("regime") or "BULL")
                 settlement_summary = settle_open_paper_trades(
                     db,
                     market=body.market,
                     candles_by_symbol=universe,
                     run_id=run_id,
+                    current_regime=current_regime_str,
+                    scan_llm_counter=scan_llm_counter,
                 )
                 if settlement_summary.checked_open_trades > 0:
                     _write_telemetry_log(
@@ -859,7 +1227,53 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             else {}
         )
 
+        bull_shadow_summary: dict[str, Any] = {
+            "core_opened": 0,
+            "lab_opened": 0,
+            "settlement": None,
+            "zombie_symbols_added": len(locals().get("extra_zombies", [])),
+        }
+        bull_stage_counts: dict[str, int] = {
+            "scout_loaded": len(universe),
+            "gatekeeper_long_allowed": len(universe),
+            "gatekeeper_short_allowed": 0,
+            "strategist_evaluated": 0,
+            "strategist_qualified": 0,
+            "funding_passed": 0,
+            "gap_actionable": 0,
+            "ml_scored": 0,
+            "catalyst_passed": 0,
+            "committee_approved": 0,
+            "cro_approved": 0,
+            "shadow_core_opened": 0,
+            "shadow_lab_opened": 0,
+        }
+        bull_drop_offs: dict[str, int] = {}
+        bull_near_misses: list[dict[str, Any]] = []
+        qualified_bull_syms: set[str] = set()
+        active_watchlist_set: set[str] | None = locals().get("watchlist_set")
+        open_shadow_cache = (
+            get_open_shadow_positions(db)
+            if (db is not None and not body.demo_mode and settings.enable_shadow_ledger)
+            else []
+        )
+        if db is not None and not body.demo_mode and settings.enable_shadow_ledger:
+            bull_shadow_summary["settlement"] = settle_shadow_positions(
+                db,
+                market=body.market,
+                candles_by_symbol=universe,
+                current_regime=str((regime_info or {}).get("regime") or "BULL"),
+                run_id=run_id,
+                settings=settings,
+                reflective_service=reflective_service,
+                scan_llm_counter=scan_llm_counter,
+            )
+
         for symbol, candles in universe.items():
+            if active_watchlist_set is not None and symbol not in active_watchlist_set:
+                continue
+            bull_stage_counts["strategist_evaluated"] += 1
+            emitted_agents.add("strategist")
             plan, rejected_plans = evaluate_strategist_candidates(
                 symbol, body.market, candles, min_rr=2.0
             )
@@ -887,6 +1301,17 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 )
             if plan is None:
                 if not rejected_plans:
+                    miss = diagnose_symbol_near_miss(
+                        symbol,
+                        body.market,
+                        candles,
+                        allow_longs=True,
+                        enable_bear_short_playbook=settings.enable_bear_short_playbook,
+                    )
+                    if miss is not None:
+                        bull_near_misses.append(miss)
+                        bkt = str(miss.get("drop_off_bucket") or "other")
+                        bull_drop_offs[bkt] = bull_drop_offs.get(bkt, 0) + 1
                     _write_telemetry_log(
                         db,
                         run_id,
@@ -917,6 +1342,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 )
                 if f_dec.action == "BLOCK_CROWDED_LONG":
                     rejected_count += 1
+                    bull_drop_offs["funding_crowded"] = bull_drop_offs.get("funding_crowded", 0) + 1
                     _write_telemetry_log(
                         db,
                         run_id,
@@ -932,6 +1358,9 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     )
                     continue
 
+            bull_stage_counts["strategist_qualified"] += 1
+            bull_stage_counts["funding_passed"] += 1
+            qualified_bull_syms.add(symbol)
             strategy_code = str(plan.get("strategy") or "EMA_PULLBACK")
             _write_telemetry_log(
                 db,
@@ -1525,6 +1954,46 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 "position_sizing": sizing_payload,
             }
 
+            emitted_agents.update(
+                {"gap_sentinel", "ml_oracle", "catalyst", "investment_committee", "risk_coach"}
+            )
+            if gap_result.status == "ACTIONABLE":
+                bull_stage_counts["gap_actionable"] += 1
+            bull_stage_counts["ml_scored"] += 1
+            bull_stage_counts["catalyst_passed"] += 1
+            if committee_res.verdict != "REJECT":
+                bull_stage_counts["committee_approved"] += 1
+            if not cro_blocked:
+                bull_stage_counts["cro_approved"] += 1
+
+            # SHADOW_CORE autonomous open (strictly post-deterministic gates, 0 extra LLM calls)
+            if (
+                db is not None
+                and not body.demo_mode
+                and settings.enable_shadow_ledger
+                and gap_result.status != "INVALIDATED_GAP"
+            ):
+                opened_core = open_shadow_position(
+                    db,
+                    tier="SHADOW_CORE",
+                    sleeve_code=strategy_code,
+                    plan=plan,
+                    run_id=run_id,
+                    entry_context={
+                        "regime": str((regime_info or {}).get("regime") or "BULL"),
+                        "regime_aligned": True,
+                        "funding_rate": funding_rates.get(symbol),
+                        "gap_status": gap_result.status,
+                        "committee_verdict": committee_res.verdict,
+                        **(plan.get("indicators") or {}),
+                    },
+                    settings=settings,
+                    open_positions_cache=open_shadow_cache,
+                )
+                if opened_core is not None:
+                    bull_shadow_summary["core_opened"] += 1
+                    bull_stage_counts["shadow_core_opened"] += 1
+
             pick_status = (
                 "committee_rejected"
                 if committee_res.verdict == "REJECT"
@@ -1629,14 +2098,21 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             )
 
         radar_count = 0
+        radar_candidates: list[dict[str, Any]] = []
         if db is not None and universe:
             radar_aligned = (
                 bool(regime_info["allow_longs"]) if regime_info is not None else True
             )
+            radar_scope = (
+                {sym: c for sym, c in universe.items() if sym in active_watchlist_set}
+                if active_watchlist_set is not None
+                else universe
+            )
             radar_candidates = compute_proximity_candidates(
-                universe,
+                radar_scope,
                 body.market,
                 regime_aligned=radar_aligned,
+                enable_bear_short_playbook=settings.enable_bear_short_playbook,
             )
             persisted_radar = persist_proximity_radar(
                 db,
@@ -1646,6 +2122,70 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 limit=5,
             )
             radar_count = len(persisted_radar)
+
+        if (
+            db is not None
+            and not body.demo_mode
+            and settings.enable_shadow_ledger
+            and settings.enable_shadow_lab
+            and universe
+        ):
+            lab_candidates = collect_shadow_lab_candidates(
+                universe,
+                market=body.market,
+                regime=str((regime_info or {}).get("regime") or "BULL"),
+                radar_candidates=radar_candidates,
+                funding_rates=funding_rates,
+                exclude_symbols=qualified_bull_syms,
+                watchlist_symbols=active_watchlist_set,
+                crowded_long_threshold=settings.crypto_funding_crowded_long_threshold,
+                crowded_short_threshold=settings.crypto_funding_crowded_short_threshold,
+            )
+            for lab_plan in lab_candidates:
+                if bull_shadow_summary["lab_opened"] >= int(settings.shadow_lab_max_new_per_scan):
+                    break
+                opened_lab = open_shadow_position(
+                    db,
+                    tier="SHADOW_LAB",
+                    sleeve_code=str(lab_plan["sleeve_code"]),
+                    plan=lab_plan,
+                    run_id=run_id,
+                    entry_context={
+                        "regime": str((regime_info or {}).get("regime") or "BULL"),
+                        "regime_aligned": bool(lab_plan.get("regime_aligned", True)),
+                        "funding_rate": funding_rates.get(lab_plan["symbol"]),
+                        "failed_soft_gate": lab_plan.get("failed_soft_gate"),
+                        **(lab_plan.get("indicators") or {}),
+                    },
+                    settings=settings,
+                    open_positions_cache=open_shadow_cache,
+                )
+                if opened_lab is not None:
+                    bull_shadow_summary["lab_opened"] += 1
+                    bull_stage_counts["shadow_lab_opened"] += 1
+
+        if db is not None and not body.demo_mode:
+            _emit_missing_agent_stage_summaries(
+                db,
+                run_id,
+                market=body.market,
+                emitted_agents=emitted_agents,
+                upstream_blocker="strategist",
+                benchmark=str((regime_info or {}).get("benchmark") or ("SPY" if body.market == "US" else "BTCUSDT")),
+            )
+
+        bull_funnel = build_scan_funnel(
+            regime=str((regime_info or {}).get("regime") or "BULL"),
+            benchmark=str((regime_info or {}).get("benchmark") or ("SPY" if body.market == "US" else "BTCUSDT")),
+            universe_screened=int((screener_meta or {}).get("universe_scanned_count") or len(universe)),
+            shortlist_size=int((screener_meta or {}).get("shortlist_count") or len(universe)),
+            candles_loaded=len(universe),
+            fetch_errors=fetch_errors,
+            universe=universe,
+            stage_counts=bull_stage_counts,
+            drop_off_reasons=bull_drop_offs,
+            near_misses=bull_near_misses,
+        )
 
         summary = {
             "market": body.market,
@@ -1662,6 +2202,8 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             "cro_guard": cro_counters,
             "recent_memory_lessons": recent_lessons_seen,
             "regime": regime_info,
+            "funnel": bull_funnel,
+            "shadow": bull_shadow_summary,
             "settlement": (
                 settlement_summary.model_dump()
                 if settlement_summary is not None

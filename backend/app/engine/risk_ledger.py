@@ -171,6 +171,10 @@ class EdgeMetricsSummary(BaseModel):
 
 def _normalize_strategy_name(raw: Any) -> str:
     text = str(raw or "").upper().strip()
+    if text.startswith("LAB_"):
+        return text
+    if "SHORT" in text:
+        return "EMA_PULLBACK_SHORT"
     if "SQUEEZE" in text:
         return "VOLATILITY_SQUEEZE"
     return "EMA_PULLBACK"
@@ -195,6 +199,7 @@ def compute_strategy_edge_metrics(
 
     buckets: dict[str, list[dict[str, float]]] = {
         "EMA_PULLBACK": [],
+        "EMA_PULLBACK_SHORT": [],
         "VOLATILITY_SQUEEZE": [],
     }
 
@@ -242,7 +247,12 @@ def compute_strategy_edge_metrics(
                 or 0.0
             )
             qty = float(ev.get("quantity") or open_ev.get("quantity") or 0.0)
-            risk_usd = (entry_p - init_sl) * qty
+            ev_side = str(ev.get("side") or open_ev.get("side") or "LONG").upper().strip()
+            risk_usd = (
+                (init_sl - entry_p) * qty
+                if ev_side in ("SHORT", "SELL")
+                else (entry_p - init_sl) * qty
+            )
             r_val = pnl / risk_usd if risk_usd > 0.0 else 0.0
         else:
             r_val = float(r_mult)
@@ -267,7 +277,9 @@ def compute_strategy_edge_metrics(
     strategy_rows: list[StrategyEdgeMetrics] = []
     all_trades: list[dict[str, float]] = []
 
-    for strat_name in ("EMA_PULLBACK", "VOLATILITY_SQUEEZE"):
+    base_order = ["EMA_PULLBACK", "EMA_PULLBACK_SHORT", "VOLATILITY_SQUEEZE"]
+    extra_strats = sorted(k for k in buckets.keys() if k not in base_order)
+    for strat_name in base_order + extra_strats:
         trades = buckets.get(strat_name, [])
         all_trades.extend(trades)
         n = len(trades)

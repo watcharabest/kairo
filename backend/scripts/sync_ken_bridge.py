@@ -1,0 +1,820 @@
+from __future__ import annotations
+
+import argparse
+import base64
+from datetime import datetime, timezone
+import json
+import math
+import os
+from pathlib import Path
+import sys
+from typing import Any
+from urllib.parse import quote
+
+from google.auth.transport.requests import Request as GoogleAuthRequest
+from google.oauth2 import service_account
+import httpx
+from supabase import create_client
+
+SHEETS_API_BASE = "https://sheets.googleapis.com/v4/spreadsheets"
+DOCS_API_BASE = "https://docs.googleapis.com/v1/documents"
+GOOGLE_SCOPES = (
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/documents",
+)
+
+CLOSE_EVENT_TYPES = frozenset(
+    {"CLOSE_TP", "CLOSE_SL", "CLOSE_MANUAL", "CLOSE_TIME_STOP"}
+)
+
+FAILURE_TAXONOMY_CATEGORIES: tuple[str, ...] = (
+    "GOOD_EXECUTION",
+    "STOP_TOO_TIGHT",
+    "GAVE_BACK_PROFIT",
+    "FAKEOUT",
+    "REGIME_HEADWIND",
+    "FUNDING_DRAG",
+    "TIME_DECAY",
+    "BAD_RR_REALIZATION",
+)
+
+OVERVIEW_DAILY_HEADERS: list[str] = [
+    "date_utc",
+    "release_version",
+    "operator_open",
+    "operator_closed",
+    "operator_pf",
+    "operator_win_rate",
+    "operator_net_r",
+    "shadow_core_open",
+    "shadow_core_closed",
+    "shadow_core_pf",
+    "shadow_core_win_rate",
+    "shadow_core_net_r",
+    "shadow_lab_open",
+    "shadow_lab_closed",
+    "shadow_lab_pf",
+    "shadow_lab_win_rate",
+    "shadow_lab_net_r",
+    "memory_lessons_total",
+    "tier1_llm_calls_today",
+    "tier2_llm_calls_today",
+    "last_synced_utc",
+]
+
+SLEEVE_PERFORMANCE_HEADERS: list[str] = [
+    "tier",
+    "sleeve_code",
+    "open_count",
+    "closed_count",
+    "wins",
+    "losses",
+    "win_rate",
+    "profit_factor",
+    "avg_r",
+    "net_r",
+    "avg_mfe_r",
+    "avg_mae_r",
+    "health_status",
+]
+
+FAILURE_TAXONOMY_HEADERS: list[str] = [
+    "mistake_category",
+    "count",
+    "share_pct",
+    "total_r",
+    "avg_r",
+    "operator_count",
+    "shadow_core_count",
+    "shadow_lab_count",
+    "last_seen_utc",
+]
+
+RECENT_LESSONS_HEADERS: list[str] = [
+    "created_at",
+    "ledger_tier",
+    "sleeve_code",
+    "symbol",
+    "asset_class",
+    "outcome",
+    "mistake_category",
+    "pnl_r",
+    "mfe_r",
+    "mae_r",
+    "lesson_summary",
+]
+
+
+def _load_dotenv_if_present() -> None:
+    """Load key=value pairs from repo-root .env or backend/.env without overwriting os.environ."""
+    script_dir = Path(__file__).resolve().parent
+    candidates = [script_dir.parents[1] / ".env", script_dir.parent / ".env"]
+    for env_path in candidates:
+        if not env_path.is_file():
+            continue
+        try:
+            for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                key = key.strip()
+                val = val.strip().strip('"').strip("'")
+                if key and key not in os.environ:
+                    os.environ[key] = val
+        except OSError:
+            continue
+
+
+def _finite_float(val: Any, default: float = 0.0) -> float:
+    if val is None:
+        return default
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return default
+    return num if math.isfinite(num) else default
+
+
+def _compute_pf(gross_profit: float, gross_loss: float) -> float:
+    if gross_loss > 0.0:
+        return round(gross_profit / gross_loss, 4)
+    if gross_profit > 0.0:
+        return 99.99
+    return 0.0
+
+
+def _classify_health(closed_count: int, avg_r: float) -> str:
+    if closed_count < 10:
+        return "CALIBRATING"
+    if avg_r >= 0.15:
+        return "HEALTHY"
+    if avg_r >= -0.10:
+        return "WATCH"
+    return "DEGRADED"
+
+
+def _normalize_sleeve(tier: str, raw: Any) -> str:
+    text = str(raw or "").upper().strip()
+    if text.startswith("LAB_"):
+        return text
+    if "SHORT" in text:
+        return "EMA_PULLBACK_SHORT"
+    if "SQUEEZE" in text:
+        return "VOLATILITY_SQUEEZE"
+    if tier == "SHADOW_LAB" and text:
+        return text
+    return "EMA_PULLBACK"
+
+
+def _compute_trade_r(ev: dict[str, Any], open_ev: dict[str, Any]) -> float:
+    raw_r = ev.get("realized_r")
+    if raw_r is not None:
+        return _finite_float(raw_r, 0.0)
+    pnl = _finite_float(ev.get("realized_pnl"), 0.0)
+    entry_p = _finite_float(open_ev.get("price"), 0.0)
+    init_sl = _finite_float(
+        ev.get("initial_stop_loss")
+        or open_ev.get("initial_stop_loss")
+        or open_ev.get("stop_loss"),
+        0.0,
+    )
+    qty = _finite_float(ev.get("quantity") or open_ev.get("quantity"), 0.0)
+    side = str(ev.get("side") or open_ev.get("side") or "LONG").upper().strip()
+    risk_usd = (
+        (init_sl - entry_p) * qty
+        if side in ("SHORT", "SELL")
+        else (entry_p - init_sl) * qty
+    )
+    return round(pnl / risk_usd, 4) if risk_usd > 0.0 else 0.0
+
+
+def _summarize_tier_events(
+    events: list[dict[str, Any]],
+    *,
+    tier: str,
+) -> tuple[dict[str, Any], dict[tuple[str, str], dict[str, Any]]]:
+    ordered = sorted(
+        events,
+        key=lambda r: str(r.get("created_at") or ""),
+    )
+    open_by_id: dict[str, dict[str, Any]] = {}
+    sleeves: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def _bucket(sleeve_code: str) -> dict[str, Any]:
+        key = (tier, sleeve_code)
+        if key not in sleeves:
+            sleeves[key] = {
+                "open_ids": set(),
+                "closed": 0,
+                "wins": 0,
+                "losses": 0,
+                "gross_profit": 0.0,
+                "gross_loss": 0.0,
+                "sum_r": 0.0,
+                "sum_mfe": 0.0,
+                "sum_mae": 0.0,
+            }
+        return sleeves[key]
+
+    closed_count = 0
+    wins = 0
+    gross_profit = 0.0
+    gross_loss = 0.0
+    net_r = 0.0
+
+    for ev in ordered:
+        trade_id = str(ev.get("trade_id") or "").strip()
+        ev_type = str(ev.get("event_type") or "").upper().strip()
+        if ev_type == "OPEN":
+            sleeve = _normalize_sleeve(
+                tier, ev.get("sleeve_code") or ev.get("strategy_name")
+            )
+            if trade_id:
+                open_by_id[trade_id] = ev
+                _bucket(sleeve)["open_ids"].add(trade_id)
+            continue
+        if ev_type not in CLOSE_EVENT_TYPES:
+            continue
+
+        open_ev = open_by_id.pop(trade_id, {}) if trade_id else {}
+        sleeve = _normalize_sleeve(
+            tier,
+            ev.get("sleeve_code")
+            or ev.get("strategy_name")
+            or open_ev.get("sleeve_code")
+            or open_ev.get("strategy_name"),
+        )
+        bkt = _bucket(sleeve)
+        if trade_id:
+            bkt["open_ids"].discard(trade_id)
+
+        pnl = _finite_float(ev.get("realized_pnl"), 0.0)
+        r_val = _compute_trade_r(ev, open_ev)
+        mfe_r = _finite_float(ev.get("mfe_r"), 0.0)
+        mae_r = _finite_float(ev.get("mae_r"), 0.0)
+
+        closed_count += 1
+        bkt["closed"] += 1
+        net_r += r_val
+        bkt["sum_r"] += r_val
+        bkt["sum_mfe"] += mfe_r
+        bkt["sum_mae"] += mae_r
+
+        if pnl > 0.0:
+            wins += 1
+            gross_profit += pnl
+            bkt["wins"] += 1
+            bkt["gross_profit"] += pnl
+        elif pnl < 0.0:
+            gross_loss += abs(pnl)
+            bkt["losses"] += 1
+            bkt["gross_loss"] += abs(pnl)
+
+    tier_summary = {
+        "open": len(open_by_id),
+        "closed": closed_count,
+        "pf": _compute_pf(gross_profit, gross_loss),
+        "win_rate": round(wins / closed_count, 4) if closed_count > 0 else 0.0,
+        "net_r": round(net_r, 4),
+    }
+    return tier_summary, sleeves
+
+
+def build_telemetry_payloads(
+    *,
+    paper_events: list[dict[str, Any]],
+    shadow_events: list[dict[str, Any]],
+    memory_rows: list[dict[str, Any]],
+    bot_runs: list[dict[str, Any]],
+    release_version: str = "v0.8.0",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Deterministically build all 4 Google Sheets tab payloads from Supabase rows."""
+    ref_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    date_utc = ref_now.strftime("%Y-%m-%d")
+    synced_iso = ref_now.isoformat()
+
+    core_events = [
+        e for e in shadow_events if str(e.get("tier") or "").upper() == "SHADOW_CORE"
+    ]
+    lab_events = [
+        e for e in shadow_events if str(e.get("tier") or "").upper() == "SHADOW_LAB"
+    ]
+
+    op_sum, op_sleeves = _summarize_tier_events(paper_events, tier="OPERATOR")
+    core_sum, core_sleeves = _summarize_tier_events(core_events, tier="SHADOW_CORE")
+    lab_sum, lab_sleeves = _summarize_tier_events(lab_events, tier="SHADOW_LAB")
+
+    # LLM usage today (deterministic count from bot_runs + agent_memory)
+    tier2_today = 0
+    for run in bot_runs:
+        started = str(run.get("started_at") or "")
+        if not started.startswith(date_utc):
+            continue
+        summary = run.get("summary")
+        if isinstance(summary, dict):
+            ic = summary.get("investment_committee")
+            if isinstance(ic, dict):
+                tier2_today += int(ic.get("evaluated") or 0)
+
+    tier1_memory_today = sum(
+        1
+        for m in memory_rows
+        if str(m.get("created_at") or "").startswith(date_utc)
+        and str(m.get("rule_source") or "").upper().strip() == "LLM_TIER1"
+    )
+    tier1_today = (2 * tier2_today) + tier1_memory_today
+
+    overview_row: list[Any] = [
+        date_utc,
+        release_version,
+        op_sum["open"],
+        op_sum["closed"],
+        op_sum["pf"],
+        op_sum["win_rate"],
+        op_sum["net_r"],
+        core_sum["open"],
+        core_sum["closed"],
+        core_sum["pf"],
+        core_sum["win_rate"],
+        core_sum["net_r"],
+        lab_sum["open"],
+        lab_sum["closed"],
+        lab_sum["pf"],
+        lab_sum["win_rate"],
+        lab_sum["net_r"],
+        len(memory_rows),
+        tier1_today,
+        tier2_today,
+        synced_iso,
+    ]
+
+    # Sleeve_Performance (A2:M)
+    all_sleeves = {**op_sleeves, **core_sleeves, **lab_sleeves}
+    tier_order = {"OPERATOR": 0, "SHADOW_CORE": 1, "SHADOW_LAB": 2}
+    sleeve_rows: list[list[Any]] = []
+    for (tier, sleeve_code), bkt in sorted(
+        all_sleeves.items(),
+        key=lambda kv: (tier_order.get(kv[0][0], 9), kv[0][1]),
+    ):
+        closed_n = int(bkt["closed"])
+        wins_n = int(bkt["wins"])
+        losses_n = int(bkt["losses"])
+        avg_r = round(bkt["sum_r"] / closed_n, 4) if closed_n > 0 else 0.0
+        avg_mfe = round(bkt["sum_mfe"] / closed_n, 4) if closed_n > 0 else 0.0
+        avg_mae = round(bkt["sum_mae"] / closed_n, 4) if closed_n > 0 else 0.0
+        sleeve_rows.append(
+            [
+                tier,
+                sleeve_code,
+                len(bkt["open_ids"]),
+                closed_n,
+                wins_n,
+                losses_n,
+                round(wins_n / closed_n, 4) if closed_n > 0 else 0.0,
+                _compute_pf(bkt["gross_profit"], bkt["gross_loss"]),
+                avg_r,
+                round(bkt["sum_r"], 4),
+                avg_mfe,
+                avg_mae,
+                _classify_health(closed_n, avg_r),
+            ]
+        )
+
+    # Failure_Taxonomy (A2:I) — always 8 canonical categories
+    ordered_mem = sorted(
+        memory_rows,
+        key=lambda r: str(r.get("created_at") or ""),
+        reverse=True,
+    )
+    total_mem = len(ordered_mem)
+    tax_map: dict[str, dict[str, Any]] = {
+        cat: {
+            "count": 0,
+            "total_r": 0.0,
+            "op": 0,
+            "core": 0,
+            "lab": 0,
+            "last_seen": "",
+        }
+        for cat in FAILURE_TAXONOMY_CATEGORIES
+    }
+    for row in ordered_mem:
+        cat = str(row.get("mistake_category") or "").upper().strip()
+        if cat not in tax_map:
+            continue
+        entry = tax_map[cat]
+        entry["count"] += 1
+        entry["total_r"] += _finite_float(row.get("pnl_r"), 0.0)
+        tier = str(row.get("ledger_tier") or "OPERATOR").upper().strip()
+        if tier == "SHADOW_CORE":
+            entry["core"] += 1
+        elif tier == "SHADOW_LAB":
+            entry["lab"] += 1
+        else:
+            entry["op"] += 1
+        ts = str(row.get("created_at") or "")
+        if ts and (not entry["last_seen"] or ts > entry["last_seen"]):
+            entry["last_seen"] = ts
+
+    taxonomy_rows: list[list[Any]] = []
+    for cat in FAILURE_TAXONOMY_CATEGORIES:
+        entry = tax_map[cat]
+        cnt = int(entry["count"])
+        taxonomy_rows.append(
+            [
+                cat,
+                cnt,
+                round((cnt / total_mem) * 100.0, 2) if total_mem > 0 else 0.0,
+                round(entry["total_r"], 4),
+                round(entry["total_r"] / cnt, 4) if cnt > 0 else 0.0,
+                entry["op"],
+                entry["core"],
+                entry["lab"],
+                entry["last_seen"],
+            ]
+        )
+
+    # Recent_Lessons (A2:K) — latest 50 rows
+    recent_rows: list[list[Any]] = []
+    for row in ordered_mem[:50]:
+        recent_rows.append(
+            [
+                str(row.get("created_at") or ""),
+                str(row.get("ledger_tier") or "OPERATOR").upper().strip(),
+                str(row.get("sleeve_code") or row.get("strategy") or "EMA_PULLBACK"),
+                str(row.get("symbol") or "").upper().strip(),
+                str(row.get("asset_class") or "US").upper().strip(),
+                str(row.get("outcome") or ""),
+                str(row.get("mistake_category") or "NONE"),
+                _finite_float(row.get("pnl_r"), 0.0),
+                _finite_float(row.get("mfe_r"), 0.0),
+                _finite_float(row.get("mae_r"), 0.0),
+                str(row.get("lesson_summary") or "").strip(),
+            ]
+        )
+
+    return {
+        "date_utc": date_utc,
+        "Overview_Daily": {
+            "headers": OVERVIEW_DAILY_HEADERS,
+            "row": overview_row,
+        },
+        "Sleeve_Performance": {
+            "headers": SLEEVE_PERFORMANCE_HEADERS,
+            "rows": sleeve_rows,
+        },
+        "Failure_Taxonomy": {
+            "headers": FAILURE_TAXONOMY_HEADERS,
+            "rows": taxonomy_rows,
+        },
+        "Recent_Lessons": {
+            "headers": RECENT_LESSONS_HEADERS,
+            "rows": recent_rows,
+        },
+    }
+
+
+def load_service_account_info() -> dict[str, Any] | None:
+    """Load Google Service Account JSON from KEN_BRIDGE_SA_JSON_B64 or KEN_BRIDGE_SA_JSON_PATH."""
+    b64_raw = (os.getenv("KEN_BRIDGE_SA_JSON_B64") or "").strip()
+    if b64_raw:
+        decoded = base64.b64decode(b64_raw).decode("utf-8")
+        return dict(json.loads(decoded))
+
+    path_raw = (os.getenv("KEN_BRIDGE_SA_JSON_PATH") or "").strip()
+    if path_raw:
+        sa_path = Path(path_raw)
+        if not sa_path.is_file():
+            raise FileNotFoundError(f"Service account file not found: {sa_path}")
+        return dict(json.loads(sa_path.read_text(encoding="utf-8")))
+
+    return None
+
+
+def get_google_access_token(sa_info: dict[str, Any]) -> str:
+    """Mint a short-lived OAuth2 Bearer token for Sheets & Docs APIs."""
+    creds = service_account.Credentials.from_service_account_info(
+        sa_info,
+        scopes=list(GOOGLE_SCOPES),
+    )
+    creds.refresh(GoogleAuthRequest())
+    if not creds.token:
+        raise RuntimeError("Failed to obtain Google OAuth2 access token.")
+    return str(creds.token)
+
+
+def fetch_supabase_snapshot() -> dict[str, list[dict[str, Any]]]:
+    """Read live Quant Lab tables directly from Supabase (zero Railway wakeups)."""
+    url = (os.getenv("SUPABASE_URL") or "").strip()
+    key = (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+    if not url or not key:
+        raise RuntimeError(
+            "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for telemetry sync."
+        )
+    db = create_client(url, key)
+    paper = (
+        db.table("kairo_paper_ledger")
+        .select("*")
+        .order("created_at", desc=False)
+        .limit(2000)
+        .execute()
+    )
+    shadow = (
+        db.table("kairo_shadow_ledger")
+        .select("*")
+        .order("created_at", desc=False)
+        .limit(2000)
+        .execute()
+    )
+    memory = (
+        db.table("kairo_agent_memory")
+        .select("*")
+        .order("created_at", desc=True)
+        .limit(500)
+        .execute()
+    )
+    runs = (
+        db.table("kairo_bot_runs")
+        .select("*")
+        .order("started_at", desc=True)
+        .limit(30)
+        .execute()
+    )
+    return {
+        "paper_events": [dict(r) for r in (paper.data or [])],
+        "shadow_events": [dict(r) for r in (shadow.data or [])],
+        "memory_rows": [dict(r) for r in (memory.data or [])],
+        "bot_runs": [dict(r) for r in (runs.data or [])],
+    }
+
+
+def _sheets_put(
+    client: httpx.Client,
+    sheet_id: str,
+    range_a1: str,
+    values: list[list[Any]],
+) -> None:
+    enc_range = quote(range_a1, safe="!:")
+    resp = client.put(
+        f"{SHEETS_API_BASE}/{sheet_id}/values/{enc_range}",
+        params={"valueInputOption": "USER_ENTERED"},
+        json={"range": range_a1, "majorDimension": "ROWS", "values": values},
+    )
+    resp.raise_for_status()
+
+
+def _sheets_clear(client: httpx.Client, sheet_id: str, range_a1: str) -> None:
+    enc_range = quote(range_a1, safe="!:")
+    resp = client.post(f"{SHEETS_API_BASE}/{sheet_id}/values/{enc_range}:clear", json={})
+    resp.raise_for_status()
+
+
+def sync_sheets_telemetry(
+    *,
+    sheet_id: str,
+    access_token: str,
+    payloads: dict[str, Any],
+    transport: httpx.BaseTransport | None = None,
+    timeout: float = 20.0,
+) -> dict[str, Any]:
+    """Push all 4 Quant Lab tabs to Google Sheets via Sheets API v4."""
+    headers = {"Authorization": f"Bearer {access_token}"}
+    with httpx.Client(headers=headers, timeout=timeout, transport=transport) as client:
+        # 1. Overview_Daily: upsert today's UTC row
+        ov = payloads["Overview_Daily"]
+        date_utc = str(payloads["date_utc"])
+        enc_ov = quote("Overview_Daily!A1:U", safe="!:")
+        get_resp = client.get(f"{SHEETS_API_BASE}/{sheet_id}/values/{enc_ov}")
+        get_resp.raise_for_status()
+        existing_values = get_resp.json().get("values") or []
+
+        if not existing_values:
+            _sheets_put(client, sheet_id, "Overview_Daily!A1:U1", [ov["headers"]])
+
+        match_row_idx: int | None = None
+        for idx, row in enumerate(existing_values[1:], start=2):
+            if row and str(row[0]).strip() == date_utc:
+                match_row_idx = idx
+                break
+
+        if match_row_idx is not None:
+            _sheets_put(
+                client,
+                sheet_id,
+                f"Overview_Daily!A{match_row_idx}:U{match_row_idx}",
+                [ov["row"]],
+            )
+            overview_action = f"updated_row_{match_row_idx}"
+        else:
+            enc_append = quote("Overview_Daily!A1:U1", safe="!:")
+            app_resp = client.post(
+                f"{SHEETS_API_BASE}/{sheet_id}/values/{enc_append}:append",
+                params={
+                    "valueInputOption": "USER_ENTERED",
+                    "insertDataOption": "INSERT_ROWS",
+                },
+                json={"values": [ov["row"]]},
+            )
+            app_resp.raise_for_status()
+            overview_action = "appended_row"
+
+        # 2-4. Replace table tabs cleanly
+        tab_specs = (
+            ("Sleeve_Performance", "M"),
+            ("Failure_Taxonomy", "I"),
+            ("Recent_Lessons", "K"),
+        )
+        tab_counts: dict[str, int] = {}
+        for tab_name, end_col in tab_specs:
+            tab_data = payloads[tab_name]
+            _sheets_put(
+                client,
+                sheet_id,
+                f"{tab_name}!A1:{end_col}1",
+                [tab_data["headers"]],
+            )
+            _sheets_clear(client, sheet_id, f"{tab_name}!A2:{end_col}")
+            rows = tab_data["rows"]
+            if rows:
+                _sheets_put(
+                    client,
+                    sheet_id,
+                    f"{tab_name}!A2:{end_col}{1 + len(rows)}",
+                    rows,
+                )
+            tab_counts[tab_name] = len(rows)
+
+    return {
+        "status": "ok",
+        "overview_action": overview_action,
+        "tab_row_counts": tab_counts,
+    }
+
+
+def _find_sync_log_insert_index(doc_json: dict[str, Any]) -> int:
+    """Locate paragraph endIndex right after 'Sync Log' heading, or fallback to doc end."""
+    content = (doc_json.get("body") or {}).get("content") or []
+    last_end_index = 1
+    for block in content:
+        end_idx = int(block.get("endIndex") or 1)
+        if end_idx > last_end_index:
+            last_end_index = end_idx
+        para = block.get("paragraph")
+        if not isinstance(para, dict):
+            continue
+        text_parts: list[str] = []
+        for elem in para.get("elements") or []:
+            tr = elem.get("textRun")
+            if isinstance(tr, dict) and isinstance(tr.get("content"), str):
+                text_parts.append(tr["content"])
+        joined = "".join(text_parts).strip().lower()
+        if "sync log" in joined:
+            return end_idx
+    return max(1, last_end_index - 1)
+
+
+def format_doc_log_entry(
+    *,
+    milestone: str,
+    summary: str,
+    now: datetime | None = None,
+) -> str:
+    ref_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    ts = ref_now.strftime("%Y-%m-%d %H:%M UTC")
+    return f"- [{ts}] {milestone.strip()}: {summary.strip()}\n"
+
+
+def append_doc_sync_log(
+    *,
+    doc_id: str,
+    access_token: str,
+    milestone: str,
+    summary: str,
+    now: datetime | None = None,
+    transport: httpx.BaseTransport | None = None,
+    timeout: float = 20.0,
+) -> dict[str, Any]:
+    """Append a dated milestone entry under Sync Log in the Kairo Master Baseline Google Doc."""
+    entry_text = format_doc_log_entry(milestone=milestone, summary=summary, now=now)
+    headers = {"Authorization": f"Bearer {access_token}"}
+    with httpx.Client(headers=headers, timeout=timeout, transport=transport) as client:
+        get_resp = client.get(f"{DOCS_API_BASE}/{doc_id}")
+        get_resp.raise_for_status()
+        insert_index = _find_sync_log_insert_index(get_resp.json())
+
+        upd_resp = client.post(
+            f"{DOCS_API_BASE}/{doc_id}:batchUpdate",
+            json={
+                "requests": [
+                    {
+                        "insertText": {
+                            "location": {"index": insert_index},
+                            "text": entry_text,
+                        }
+                    }
+                ]
+            },
+        )
+        upd_resp.raise_for_status()
+
+    return {
+        "status": "ok",
+        "doc_id": doc_id,
+        "insert_index": insert_index,
+        "entry": entry_text.strip(),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    _load_dotenv_if_present()
+    parser = argparse.ArgumentParser(
+        description="Kairo Option B Shared Bridge (Supabase -> Google Sheets / Google Docs)."
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("telemetry", "doc-log"),
+        required=True,
+        help="Bridge target mode: 'telemetry' (Google Sheets) or 'doc-log' (Google Docs).",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview payloads as JSON without calling Google Sheets/Docs APIs.",
+    )
+    parser.add_argument(
+        "--skip-if-unconfigured",
+        action="store_true",
+        help="Exit 0 gracefully when Google bridge env vars are not configured.",
+    )
+    parser.add_argument("--milestone", default="", help="Milestone title for --mode doc-log.")
+    parser.add_argument("--summary", default="", help="Milestone summary for --mode doc-log.")
+    parser.add_argument(
+        "--release-version",
+        default=os.getenv("KAIRO_RELEASE_VERSION", "v0.8.0"),
+        help="Release version tag recorded in Overview_Daily.",
+    )
+    args = parser.parse_args(argv)
+
+    if args.mode == "doc-log":
+        if not args.milestone.strip() or not args.summary.strip():
+            print("ERROR: --milestone and --summary are required for --mode doc-log.", file=sys.stderr)
+            return 2
+        entry = format_doc_log_entry(milestone=args.milestone, summary=args.summary)
+        if args.dry_run:
+            print(json.dumps({"mode": "doc-log", "dry_run": True, "entry": entry.strip()}, indent=2))
+            return 0
+        doc_id = (os.getenv("KEN_BRIDGE_DOC_ID") or "").strip()
+        sa_info = load_service_account_info()
+        if not doc_id or sa_info is None:
+            if args.skip_if_unconfigured:
+                print("Ken Bridge doc-log skipped: KEN_BRIDGE_DOC_ID or Service Account not configured.")
+                return 0
+            print("ERROR: KEN_BRIDGE_DOC_ID and Service Account credentials are required.", file=sys.stderr)
+            return 1
+        token = get_google_access_token(sa_info)
+        res = append_doc_sync_log(
+            doc_id=doc_id,
+            access_token=token,
+            milestone=args.milestone,
+            summary=args.summary,
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+
+    # --mode telemetry
+    sheet_id = (os.getenv("KEN_BRIDGE_SHEET_ID") or "").strip()
+    sa_info = None if args.dry_run else load_service_account_info()
+    if not args.dry_run and (not sheet_id or sa_info is None):
+        if args.skip_if_unconfigured:
+            print("Ken Bridge telemetry skipped: KEN_BRIDGE_SHEET_ID or Service Account not configured.")
+            return 0
+        print("ERROR: KEN_BRIDGE_SHEET_ID and Service Account credentials are required.", file=sys.stderr)
+        return 1
+
+    snapshot = fetch_supabase_snapshot()
+    payloads = build_telemetry_payloads(
+        paper_events=snapshot["paper_events"],
+        shadow_events=snapshot["shadow_events"],
+        memory_rows=snapshot["memory_rows"],
+        bot_runs=snapshot["bot_runs"],
+        release_version=args.release_version,
+    )
+    if args.dry_run:
+        print(json.dumps({"mode": "telemetry", "dry_run": True, "payloads": payloads}, indent=2))
+        return 0
+
+    assert sa_info is not None
+    token = get_google_access_token(sa_info)
+    res = sync_sheets_telemetry(
+        sheet_id=sheet_id,
+        access_token=token,
+        payloads=payloads,
+    )
+    print(json.dumps(res, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -17,14 +17,17 @@ export interface ProximityRadarItem {
   symbol: string;
   market: Market;
   strategy: ProximityStrategy;
+  side: "LONG" | "SHORT";
   currentPrice: number;
   entryZoneLow: number;
   entryZoneHigh: number;
   triggerPrice: number;
   distancePct: number;
+  distanceAtr?: number | null;
   proximityScore: number;
   regimeAligned: boolean;
   status: ProximityStatus;
+  missReason?: string | null;
   updatedAt: string | null;
 }
 
@@ -63,24 +66,19 @@ export function rankProximityRadarItems(
 
 export function mapRadarRowToItem(
   row: ProximityRadarRow,
-  macroRegime?: MacroRegimeTelemetry | null
+  _macroRegime?: MacroRegimeTelemetry | null
 ): ProximityRadarItem {
   const market: Market = row.market === "CRYPTO" ? "CRYPTO" : "US";
   const regimeAligned = Boolean(row.regime_aligned);
-  const regimeEntry =
-    market === "CRYPTO" ? macroRegime?.crypto : macroRegime?.us;
   let strategy: ProximityStrategy =
     row.strategy === "VOLATILITY_SQUEEZE"
       ? "VOLATILITY_SQUEEZE"
       : row.strategy === "EMA_PULLBACK_SHORT"
         ? "EMA_PULLBACK_SHORT"
         : "EMA_PULLBACK";
-  if (
-    strategy === "EMA_PULLBACK" &&
-    regimeAligned &&
-    regimeEntry != null &&
-    regimeEntry.allow_longs === false
-  ) {
+  const side: "LONG" | "SHORT" =
+    row.side === "SHORT" || strategy === "EMA_PULLBACK_SHORT" ? "SHORT" : "LONG";
+  if (strategy === "EMA_PULLBACK" && side === "SHORT") {
     strategy = "EMA_PULLBACK_SHORT";
   }
 
@@ -88,14 +86,20 @@ export function mapRadarRowToItem(
     symbol: row.symbol.toUpperCase(),
     market,
     strategy,
+    side,
     currentPrice: Number(row.current_price),
     entryZoneLow: Number(row.entry_zone_low),
     entryZoneHigh: Number(row.entry_zone_high),
     triggerPrice: Number(row.trigger_price),
     distancePct: Number(row.distance_pct),
+    distanceAtr:
+      row.distance_atr != null && Number.isFinite(Number(row.distance_atr))
+        ? Number(row.distance_atr)
+        : null,
     proximityScore: Number(row.proximity_score),
     regimeAligned,
     status: row.status,
+    missReason: row.miss_reason ?? null,
     updatedAt: row.updated_at ?? row.created_at ?? null,
   };
 }
@@ -104,16 +108,11 @@ export function applyLivePricesToRadarItems(
   items: ProximityRadarItem[],
   livePricesBySymbol: Record<string, number | null | undefined>,
   limit = 5,
-  macroRegime?: MacroRegimeTelemetry | null
+  _macroRegime?: MacroRegimeTelemetry | null
 ): ProximityRadarItem[] {
   const updated = items.map((item) => {
-    const regimeEntry =
-      item.market === "CRYPTO" ? macroRegime?.crypto : macroRegime?.us;
     const strategy: ProximityStrategy =
-      item.strategy === "EMA_PULLBACK" &&
-      item.regimeAligned &&
-      regimeEntry != null &&
-      regimeEntry.allow_longs === false
+      item.strategy === "EMA_PULLBACK" && item.side === "SHORT"
         ? "EMA_PULLBACK_SHORT"
         : item.strategy;
 
@@ -251,14 +250,17 @@ export function deriveProximityFromSignals(params: {
       symbol,
       market,
       strategy,
+      side: strategy === "EMA_PULLBACK_SHORT" ? "SHORT" : "LONG",
       currentPrice,
       entryZoneLow: entryLow,
       entryZoneHigh: entryHigh,
       triggerPrice,
       distancePct,
+      distanceAtr: null,
       proximityScore,
       regimeAligned,
       status,
+      missReason: regimeAligned ? null : "REGIME_HOLD",
       updatedAt: pick.last_watched_at ?? pick.created_at ?? null,
     });
   }

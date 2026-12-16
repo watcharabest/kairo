@@ -2,6 +2,24 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [0.8.0] - 2026-12-16
+
+High-Visibility Quant Lab, Autonomous 3-Tier Shadow Ledger, and 2-Stage Mistake-Learning Engine (Waves 1 & 2).
+
+### Wave 1: Schema, Bug Remediation, Shadow Ledger & Mistake Forensics
+- Applied idempotent Migration 011 (`011_kairo_v080_shadow_lab_and_cleanup.sql`): created physically isolated `public.kairo_shadow_ledger` (`SHADOW_CORE`, `SHADOW_LAB`, RLS + Realtime), extended `public.kairo_agent_memory` (`ledger_tier`, `sleeve_code`, `rule_source`, `mfe_r`, `mae_r`, `hold_hours`, `forensics`), removed the `v0.7.2` `kairo_proximity_radar` `EMA_PULLBACK_SHORT` workaround, enabled `LONG`/`SHORT` sides on `kairo_paper_ledger`, and expanded `kairo_trade_picks` status constraints (`committee_rejected`, `cro_rejected`).
+- Fixed latent SHORT side persistence in `PaperExecutionAdapter` and `settle_open_paper_trades`, preserved `EMA_PULLBACK_SHORT` in edge analytics, fixed BEAR `scanned: 0` and Gatekeeper double-`REJECT`, and added full deterministic guardrail parity (Funding + Gap + CRO) to Bear Short setups.
+- Upgraded `universe_screener.py` with regime-aware BEAR screening (70% downtrend-pullback cohort + 30% leaders) and balanced Proximity Radar ranking across Crypto (up to 3) and US (up to 2) by `distance_atr`.
+- Added pure-Python `funnel.py`, `rules/shadow_lab.py` (`LAB_CRYPTO_MR_4H`, `LAB_NEAR_MISS`, `LAB_BEAR_BREAKDOWN`), `post_mortem.py` (MFE/MAE + 8-category failure taxonomy), and `shadow_ledger.py` with Zombie Position Guard and strict concurrency/risk caps (`max_open=8`, `max_new_per_scan=2`, `0.5%` virtual risk, zero extra Railway wakeups).
+- Wired 2-stage post-mortem learning in `ReflectiveMemoryService` (Stage 1 deterministic always persists; Stage 2 bounded Tier-1 LLM `<= 10/day`, `<= 3/scan`, `<= 8s` fail-open; Agent #07 Committee restricted to `OPERATOR` and `SHADOW_CORE` lessons).
+
+### Wave 2: High-Visibility Quant Lab UI (`/monitor`)
+- Added `[ALL | US | CRYPTO]` War Room market scope toggle and `latestRunsByMarket` hydration in `useLiveTelemetry.ts` + honest `STANDBY (0 IN)` / `E/P/R` agent stage telemetry.
+- Added `FunnelTelemetryStrip` directly below the War Room displaying stage pipeline counts, regime distribution pills, drop-off reasons, and an expandable Top Near-Miss Diagnostics table.
+- Upgraded `EdgeAnalyticsPanel` with segmented `[OPERATOR | SHADOW CORE | SHADOW LAB]` tabs, virtual equity/open counts, and per-sleeve breakdowns (`EMA_PULLBACK_SHORT`, `LAB_CRYPTO_MR_4H`, `LAB_NEAR_MISS`, `LAB_BEAR_BREAKDOWN`).
+- Added `MistakeLabPanel` subscribed directly to `kairo_agent_memory` via Supabase Realtime (zero Railway wakeups) showing the 8-category Failure Taxonomy, Rolling Sleeve Health Matrix (`CALIBRATING` when `n < 10`), and Latest 10 Structured Lessons.
+- Updated `ProximityRadarPanel` to display explicit `LONG`/`SHORT` side chips, `distance_atr`, and `miss_reason`.
+
 ## [0.3.0] - 2026-12-14
 
 Production milestone completing Phase 8: Finnhub Catalyst awareness, LightGBM native SHAP explainability, TradingView Lightweight Charts v5, full-app mobile/desktop UI polish, and Zero-Wakeup Railway sleep protection.

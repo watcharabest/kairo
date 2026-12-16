@@ -28,6 +28,31 @@ def _zone_distance_pct(current_price: float, entry_low: float, entry_high: float
     return 0.0
 
 
+def _zone_distance_atr(
+    current_price: float,
+    entry_low: float,
+    entry_high: float,
+    atr14: float,
+) -> float:
+    if atr14 <= 0.0:
+        return 0.0
+    if current_price > entry_high:
+        return round((current_price - entry_high) / atr14, 3)
+    if current_price < entry_low:
+        return round((entry_low - current_price) / atr14, 3)
+    return 0.0
+
+
+def _resolve_miss_reason(regime_aligned: bool, status: str) -> str:
+    if not regime_aligned:
+        return "REGIME_HOLD"
+    if status == "AT_ZONE":
+        return "NEAR_ENTRY_ZONE"
+    if status == "APPROACHING":
+        return "APPROACHING_ZONE"
+    return "WATCHING_ZONE"
+
+
 def compute_proximity_candidates(
     universe: dict[str, list[dict[str, Any]]],
     market: str,
@@ -75,19 +100,24 @@ def compute_proximity_candidates(
             entry_high = round(ema20 + 0.3 * atr14, decimals)
             trigger_price = round(ema20, decimals)
             dist_pct = round(_zone_distance_pct(close, entry_low, entry_high), 2)
+            dist_atr = _zone_distance_atr(close, entry_low, entry_high, atr14)
+            status = classify_proximity_status(dist_pct)
             per_symbol_options.append(
                 {
                     "symbol": symbol,
                     "market": market_norm,
                     "strategy": "EMA_PULLBACK",
+                    "side": "LONG",
                     "current_price": round(close, decimals),
                     "entry_zone_low": entry_low,
                     "entry_zone_high": entry_high,
                     "trigger_price": trigger_price,
                     "distance_pct": dist_pct,
+                    "distance_atr": dist_atr,
                     "proximity_score": compute_proximity_score(dist_pct),
                     "regime_aligned": bool(regime_aligned),
-                    "status": classify_proximity_status(dist_pct),
+                    "status": status,
+                    "miss_reason": _resolve_miss_reason(bool(regime_aligned), status),
                 }
             )
 
@@ -114,19 +144,24 @@ def compute_proximity_candidates(
                     entry_low = round(max(0.0001, donchian_high_20 - 0.25 * atr14), decimals)
                     entry_high = round(donchian_high_20 + 0.50 * atr14, decimals)
                     dist_pct = round(_zone_distance_pct(close, entry_low, entry_high), 2)
+                    dist_atr = _zone_distance_atr(close, entry_low, entry_high, atr14)
+                    status = classify_proximity_status(dist_pct)
                     per_symbol_options.append(
                         {
                             "symbol": symbol,
                             "market": market_norm,
                             "strategy": "VOLATILITY_SQUEEZE",
+                            "side": "LONG",
                             "current_price": round(close, decimals),
                             "entry_zone_low": entry_low,
                             "entry_zone_high": entry_high,
                             "trigger_price": trigger_price,
                             "distance_pct": dist_pct,
+                            "distance_atr": dist_atr,
                             "proximity_score": compute_proximity_score(dist_pct),
                             "regime_aligned": bool(regime_aligned),
-                            "status": classify_proximity_status(dist_pct),
+                            "status": status,
+                            "miss_reason": _resolve_miss_reason(bool(regime_aligned), status),
                         }
                     )
 
@@ -137,6 +172,8 @@ def compute_proximity_candidates(
                 entry_high = round(ema20 + 0.3 * atr14, decimals)
                 trigger_price = round(ema20, decimals)
                 dist_pct = round(_zone_distance_pct(close, entry_low, entry_high), 2)
+                dist_atr = _zone_distance_atr(close, entry_low, entry_high, atr14)
+                status = classify_proximity_status(dist_pct)
                 per_symbol_options.append(
                     {
                         "symbol": symbol,
@@ -148,9 +185,11 @@ def compute_proximity_candidates(
                         "entry_zone_high": entry_high,
                         "trigger_price": trigger_price,
                         "distance_pct": dist_pct,
+                        "distance_atr": dist_atr,
                         "proximity_score": compute_proximity_score(dist_pct),
                         "regime_aligned": True,
-                        "status": classify_proximity_status(dist_pct),
+                        "status": status,
+                        "miss_reason": _resolve_miss_reason(True, status),
                     }
                 )
 
@@ -167,12 +206,29 @@ def compute_proximity_candidates(
     return candidates
 
 
+def _radar_sort_key(item: dict[str, Any]) -> tuple[bool, float, float, float, str]:
+    raw_atr = item.get("distance_atr")
+    primary_dist = (
+        abs(float(raw_atr))
+        if raw_atr is not None
+        else abs(float(item.get("distance_pct") or 0.0))
+    )
+    return (
+        not bool(item.get("regime_aligned", True)),
+        primary_dist,
+        abs(float(item.get("distance_pct") or 0.0)),
+        -float(item.get("proximity_score") or 0.0),
+        str(item.get("symbol") or ""),
+    )
+
+
 def rank_proximity_candidates(
     candidates: list[dict[str, Any]],
     *,
     limit: int = 5,
+    balance_markets: bool = False,
 ) -> list[dict[str, Any]]:
-    """Deduplicate by (market, symbol) and rank by regime_aligned DESC, abs(distance_pct) ASC."""
+    """Deduplicate by (market, symbol) and rank by regime_aligned DESC, distance_atr ASC."""
     best_by_key: dict[tuple[str, str], dict[str, Any]] = {}
     for item in candidates:
         sym = str(item.get("symbol") or "").upper().strip()
@@ -181,21 +237,30 @@ def rank_proximity_candidates(
             continue
         key = (mkt, sym)
         existing = best_by_key.get(key)
-        if existing is None or (
-            not bool(existing.get("regime_aligned", True)) and bool(item.get("regime_aligned", True))
-        ) or (
-            bool(existing.get("regime_aligned", True)) == bool(item.get("regime_aligned", True))
-            and abs(float(item.get("distance_pct") or 0.0)) < abs(float(existing.get("distance_pct") or 0.0))
-        ):
+        if existing is None or _radar_sort_key(item) < _radar_sort_key(existing):
             best_by_key[key] = dict(item)
 
-    ordered = sorted(
-        best_by_key.values(),
-        key=lambda item: (
-            not bool(item.get("regime_aligned", True)),
-            abs(float(item.get("distance_pct") or 0.0)),
-            -float(item.get("proximity_score") or 0.0),
-            str(item.get("symbol") or ""),
-        ),
-    )
-    return ordered[: max(0, int(limit))]
+    ordered = sorted(best_by_key.values(), key=_radar_sort_key)
+    max_n = max(0, int(limit))
+    if not balance_markets or max_n < 2:
+        return ordered[:max_n]
+
+    crypto_rows = [r for r in ordered if str(r.get("market") or "").upper() == "CRYPTO"]
+    us_rows = [r for r in ordered if str(r.get("market") or "").upper() != "CRYPTO"]
+    if not crypto_rows or not us_rows:
+        return ordered[:max_n]
+
+    crypto_cap = min(3, max_n - 1)
+    us_cap = max_n - crypto_cap
+    selected = crypto_rows[:crypto_cap] + us_rows[:us_cap]
+    if len(selected) < max_n:
+        selected_keys = {(str(r.get("market")), str(r.get("symbol"))) for r in selected}
+        for row in ordered:
+            k = (str(row.get("market")), str(row.get("symbol")))
+            if k not in selected_keys:
+                selected.append(row)
+                selected_keys.add(k)
+                if len(selected) >= max_n:
+                    break
+    selected.sort(key=_radar_sort_key)
+    return selected[:max_n]

@@ -1,8 +1,27 @@
 import type {
+  EdgeAnalyticsTier,
   EdgeMetricsResponse,
   PaperLedgerEvent,
+  ShadowLedgerEvent,
   StrategyEdgeMetrics,
 } from "@/lib/types";
+
+export interface LedgerAnalyticsEvent {
+  trade_id?: string | null;
+  event_type?: string | null;
+  side?: string | null;
+  price?: number | null;
+  quantity?: number | null;
+  realized_pnl?: number | null;
+  realized_r?: number | null;
+  entry_fee_usd?: number | null;
+  exit_fee_usd?: number | null;
+  slippage_usd?: number | null;
+  initial_stop_loss?: number | null;
+  strategy_name?: string | null;
+  sleeve_code?: string | null;
+  created_at?: string | null;
+}
 
 const CLOSE_EVENTS = new Set([
   "CLOSE_TP",
@@ -13,6 +32,8 @@ const CLOSE_EVENTS = new Set([
 
 function normalizeStrategyName(raw: string | null | undefined): string {
   const upper = (raw ?? "").toUpperCase().trim();
+  if (upper.startsWith("LAB_")) return upper;
+  if (upper.includes("SHORT")) return "EMA_PULLBACK_SHORT";
   if (upper.includes("SQUEEZE")) return "VOLATILITY_SQUEEZE";
   return "EMA_PULLBACK";
 }
@@ -24,22 +45,24 @@ function computeProfitFactor(grossProfit: number, grossLoss: number): number {
 }
 
 export function computeEdgeMetricsFromLedger(
-  events: PaperLedgerEvent[],
+  events: ReadonlyArray<LedgerAnalyticsEvent>,
   startingEquity = 10000,
-  executionMode = "PAPER"
+  executionMode = "PAPER",
+  defaultStrategies: ReadonlyArray<string> = [
+    "EMA_PULLBACK",
+    "EMA_PULLBACK_SHORT",
+    "VOLATILITY_SQUEEZE",
+  ]
 ): EdgeMetricsResponse {
   const ordered = [...events].sort((a, b) =>
     String(a.created_at ?? "").localeCompare(String(b.created_at ?? ""))
   );
 
-  const openById = new Map<string, PaperLedgerEvent>();
+  const openById = new Map<string, LedgerAnalyticsEvent>();
   const buckets = new Map<
     string,
     Array<{ pnl: number; fees: number; slippage: number; r: number }>
-  >([
-    ["EMA_PULLBACK", []],
-    ["VOLATILITY_SQUEEZE", []],
-  ]);
+  >(defaultStrategies.map((s) => [s, []]));
 
   let equity = startingEquity;
   let peakEquity = equity;
@@ -58,7 +81,10 @@ export function computeEdgeMetricsFromLedger(
     if (tradeId) openById.delete(tradeId);
 
     const strat = normalizeStrategyName(
-      ev.strategy_name ?? openEv?.strategy_name
+      ev.sleeve_code ??
+        ev.strategy_name ??
+        openEv?.sleeve_code ??
+        openEv?.strategy_name
     );
     const list = buckets.get(strat) ?? [];
     const pnl = Number(ev.realized_pnl ?? 0) || 0;
@@ -76,7 +102,11 @@ export function computeEdgeMetricsFromLedger(
       const entryP = Number(openEv.price ?? 0) || 0;
       const initSl = Number(ev.initial_stop_loss ?? openEv.initial_stop_loss ?? 0) || 0;
       const qty = Number(ev.quantity ?? openEv.quantity ?? 0) || 0;
-      const riskUsd = (entryP - initSl) * qty;
+      const side = String(ev.side ?? openEv.side ?? "LONG").toUpperCase();
+      const riskUsd =
+        side === "SHORT"
+          ? (initSl - entryP) * qty
+          : (entryP - initSl) * qty;
       rVal = riskUsd > 0 ? pnl / riskUsd : 0;
     }
 
@@ -94,7 +124,11 @@ export function computeEdgeMetricsFromLedger(
   const strategies: StrategyEdgeMetrics[] = [];
   const allTrades: Array<{ pnl: number; fees: number; slippage: number; r: number }> = [];
 
-  for (const stratName of ["EMA_PULLBACK", "VOLATILITY_SQUEEZE"]) {
+  const baseOrder = [...defaultStrategies];
+  const extraStrats = [...buckets.keys()]
+    .filter((k) => !baseOrder.includes(k))
+    .sort();
+  for (const stratName of [...baseOrder, ...extraStrats]) {
     const trades = buckets.get(stratName) ?? [];
     allTrades.push(...trades);
     const n = trades.length;
@@ -156,6 +190,8 @@ export function computeEdgeMetricsFromLedger(
       total_slippage_usd: 0,
       avg_r_multiple: 0,
       max_drawdown_pct: 0,
+      open_positions_count: openById.size,
+      current_equity: Number(equity.toFixed(2)),
       strategies,
     };
   }
@@ -185,6 +221,46 @@ export function computeEdgeMetricsFromLedger(
     total_slippage_usd: Number(overallSlip.toFixed(4)),
     avg_r_multiple: Number(overallR.toFixed(4)),
     max_drawdown_pct: Number(maxDrawdownPct.toFixed(6)),
+    open_positions_count: openById.size,
+    current_equity: Number(equity.toFixed(2)),
     strategies,
+  };
+}
+
+export function computeMultiTierEdgeMetrics(params: {
+  operatorEvents: ReadonlyArray<PaperLedgerEvent>;
+  shadowEvents: ReadonlyArray<ShadowLedgerEvent>;
+  operatorStartingEquity?: number;
+  shadowStartingEquity?: number;
+}): Record<EdgeAnalyticsTier, EdgeMetricsResponse> {
+  const opEq = params.operatorStartingEquity ?? 10000;
+  const shEq = params.shadowStartingEquity ?? 10000;
+
+  const coreEvents = params.shadowEvents.filter(
+    (ev) => String(ev.tier).toUpperCase() === "SHADOW_CORE"
+  );
+  const labEvents = params.shadowEvents.filter(
+    (ev) => String(ev.tier).toUpperCase() === "SHADOW_LAB"
+  );
+
+  return {
+    OPERATOR: computeEdgeMetricsFromLedger(
+      params.operatorEvents,
+      opEq,
+      "PAPER",
+      ["EMA_PULLBACK", "EMA_PULLBACK_SHORT", "VOLATILITY_SQUEEZE"]
+    ),
+    SHADOW_CORE: computeEdgeMetricsFromLedger(
+      coreEvents,
+      shEq,
+      "SHADOW CORE",
+      ["EMA_PULLBACK", "EMA_PULLBACK_SHORT", "VOLATILITY_SQUEEZE"]
+    ),
+    SHADOW_LAB: computeEdgeMetricsFromLedger(
+      labEvents,
+      shEq,
+      "SHADOW LAB",
+      ["LAB_CRYPTO_MR_4H", "LAB_NEAR_MISS", "LAB_BEAR_BREAKDOWN"]
+    ),
   };
 }

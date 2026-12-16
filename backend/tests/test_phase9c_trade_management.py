@@ -333,7 +333,7 @@ def test_edge_metrics_endpoint_empty_and_populated(
     assert empty_data["profit_factor"] == 0.0
     assert empty_data["expectancy_usd"] == 0.0
     assert empty_data["max_drawdown_pct"] == 0.0
-    assert len(empty_data["strategies"]) == 2
+    assert len(empty_data["strategies"]) == 3
 
     # Populate closed trades across both strategies
     db.tables["kairo_paper_ledger"].extend(

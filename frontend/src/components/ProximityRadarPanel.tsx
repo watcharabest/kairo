@@ -168,15 +168,25 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
                         >
                           {formatStrategyChip(item.strategy)}
                         </span>
-                        {item.strategy === "EMA_PULLBACK_SHORT" && (
-                          <span className="rounded border border-[#F43F5E]/35 bg-[#F43F5E]/10 px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider text-[#F43F5E]">
-                            SHORT
-                          </span>
-                        )}
-                        {!item.regimeAligned && (
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider ${
+                            item.side === "SHORT"
+                              ? "border-[#F43F5E]/35 bg-[#F43F5E]/10 text-[#F43F5E]"
+                              : "border-[#10B981]/30 bg-[#10B981]/10 text-[#10B981]"
+                          }`}
+                        >
+                          {item.side}
+                        </span>
+                        {!item.regimeAligned ? (
                           <span className="rounded border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider text-[#F59E0B]">
                             REGIME HOLD
                           </span>
+                        ) : (
+                          item.missReason && (
+                            <span className="hidden rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#A1A1AA] sm:inline-block">
+                              {item.missReason.replace(/_/g, " ")}
+                            </span>
+                          )
                         )}
                       </div>
                       <span
@@ -217,7 +227,7 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
                         />
                       </div>
                       <span
-                        className={`w-16 shrink-0 text-right font-mono text-xs font-semibold tabular-nums ${statusColorClass(item.status)}`}
+                        className={`w-24 shrink-0 text-right font-mono text-xs font-semibold tabular-nums ${statusColorClass(item.status)}`}
                       >
                         <AnimatedNumber
                           value={item.distancePct}
@@ -229,6 +239,11 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
                           }}
                           flashOnChange
                         />
+                        {item.distanceAtr != null && (
+                          <span className="block text-[9px] font-normal text-[#71717A]">
+                            {item.distanceAtr.toFixed(2)} ATR
+                          </span>
+                        )}
                       </span>
                     </div>
                   </div>

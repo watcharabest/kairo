@@ -29,3 +29,8 @@ npm-debug.log*
 Thumbs.db
 .vscode/*
 !.vscode/extensions.json
+
+# Google Service Account Credentials
+*service-account*.json
+*.sa.json
+ken-bridge-*.json

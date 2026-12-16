@@ -110,6 +110,17 @@ class Settings(BaseSettings):
     # Hotfix v0.7.1: Sniper Watch Auto-Expiry TTL
     sniper_watch_ttl_hours: float = 72.0
 
+    # v0.8.0 (Wave 1): Shadow Ledger & 2-Stage Mistake Forensics
+    enable_shadow_ledger: bool = True
+    enable_shadow_lab: bool = True
+    shadow_virtual_equity: float = 10000.0
+    shadow_lab_risk_pct: float = 0.005
+    shadow_lab_max_open: int = 8
+    shadow_lab_max_new_per_scan: int = 2
+    post_mortem_llm_daily_cap: int = 10
+    post_mortem_llm_per_scan_cap: int = 3
+    post_mortem_llm_timeout_sec: float = 8.0
+
     @property
     def resolved_execution_mode(self) -> str:
         return (self.execution_mode or "PAPER").upper().strip() or "PAPER"

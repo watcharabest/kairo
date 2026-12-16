@@ -1,5 +1,40 @@
 export type Market = "US" | "CRYPTO";
 
+export type MarketScope = "ALL" | "US" | "CRYPTO";
+
+export type ShadowTier = "SHADOW_CORE" | "SHADOW_LAB";
+
+export type EdgeAnalyticsTier = "OPERATOR" | "SHADOW_CORE" | "SHADOW_LAB";
+
+export interface ScanFunnelNearMiss {
+  symbol: string;
+  strategy: string;
+  failed_gate: string;
+  actual: number | string | null;
+  threshold: string;
+  delta_pct: number;
+}
+
+export interface ScanFunnelRegimeDistribution {
+  above_ema50: number;
+  below_ema50: number;
+  in_squeeze: number;
+  median_rsi14: number | null;
+}
+
+export interface ScanFunnelTelemetry {
+  regime: "BULL" | "BEAR" | string;
+  benchmark: string;
+  universe_screened: number;
+  shortlist_size: number;
+  candles_loaded: number;
+  fetch_errors: number;
+  regime_distribution: ScanFunnelRegimeDistribution;
+  stage_counts: Record<string, number>;
+  drop_off_reasons: Record<string, number>;
+  top_near_misses: ScanFunnelNearMiss[];
+}
+
 export type BotRunStatus = "running" | "completed" | "failed";
 
 export type LogLevel = "INFO" | "WARN" | "ERROR";
@@ -239,14 +274,17 @@ export interface ProximityRadarRow {
   symbol: string;
   market: Market;
   strategy: "EMA_PULLBACK" | "EMA_PULLBACK_SHORT" | "VOLATILITY_SQUEEZE";
+  side?: "LONG" | "SHORT";
   current_price: number;
   entry_zone_low: number;
   entry_zone_high: number;
   trigger_price: number;
   distance_pct: number;
+  distance_atr?: number | null;
   proximity_score: number;
   regime_aligned: boolean;
   status: "AT_ZONE" | "APPROACHING" | "WATCHING";
+  miss_reason?: string | null;
   updated_at: string;
   created_at: string;
 }
@@ -290,7 +328,7 @@ export interface PaperLedgerEvent {
   symbol: string;
   asset_class: string;
   event_type: PaperLedgerEventType;
-  side: "LONG";
+  side: "LONG" | "SHORT";
   quantity: number;
   price: number;
   realized_pnl: number | null;
@@ -305,6 +343,63 @@ export interface PaperLedgerEvent {
   ml_prob?: number | null;
   note: string | null;
   created_at: string;
+}
+
+export interface ShadowLedgerEvent {
+  id: string;
+  trade_id: string;
+  run_id: string | null;
+  pick_id: string | null;
+  tier: ShadowTier;
+  sleeve_code: string;
+  symbol: string;
+  asset_class: string;
+  event_type: PaperLedgerEventType;
+  side: "LONG" | "SHORT";
+  quantity: number;
+  price: number;
+  stop_loss?: number | null;
+  initial_stop_loss?: number | null;
+  target_price?: number | null;
+  breakeven_armed?: boolean | null;
+  realized_pnl: number | null;
+  realized_pnl_pct?: number | null;
+  realized_r?: number | null;
+  entry_fee_usd?: number | null;
+  exit_fee_usd?: number | null;
+  slippage_usd?: number | null;
+  mfe_r?: number | null;
+  mae_r?: number | null;
+  hold_hours?: number | null;
+  exit_reason?: string | null;
+  entry_context?: Record<string, unknown> | null;
+  note: string | null;
+  closed_at?: string | null;
+  created_at: string;
+}
+
+export interface AgentMemoryRow {
+  id: string;
+  created_at: string;
+  trade_id: string | null;
+  symbol: string;
+  asset_class: string;
+  strategy: string;
+  regime: string | null;
+  outcome: string;
+  pnl_r: number | null;
+  pnl_usd: number | null;
+  mistake_category: string;
+  lesson_summary: string;
+  tags: string[];
+  model_used: string | null;
+  ledger_tier?: EdgeAnalyticsTier | null;
+  sleeve_code?: string | null;
+  rule_source?: "DETERMINISTIC" | "LLM_TIER1" | string | null;
+  mfe_r?: number | null;
+  mae_r?: number | null;
+  hold_hours?: number | null;
+  forensics?: Record<string, unknown> | null;
 }
 
 export interface StrategyEdgeMetrics {
@@ -334,6 +429,8 @@ export interface EdgeMetricsResponse {
   total_slippage_usd: number;
   avg_r_multiple: number;
   max_drawdown_pct: number;
+  open_positions_count?: number;
+  current_equity?: number;
   strategies: StrategyEdgeMetrics[];
 }
 
@@ -461,6 +558,7 @@ export interface LatestRunTelemetry {
   picks_created?: number;
   active_pending_picks?: number;
   scanned?: number;
+  funnel?: ScanFunnelTelemetry | null;
 }
 
 export interface LiveTelemetryResponse {

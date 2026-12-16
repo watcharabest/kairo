@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getApiBaseUrl, getSupabaseClient } from "@/lib/supabase";
 import type {
   AgentId,
@@ -11,7 +11,10 @@ import type {
   LiveTelemetryResponse,
   MacroRegimeTelemetry,
   MacroRegimeTelemetryEntry,
+  MarketScope,
   PaperLedgerTelemetry,
+  ScanFunnelNearMiss,
+  ScanFunnelTelemetry,
   TelemetryMarket,
 } from "@/lib/types";
 
@@ -259,7 +262,217 @@ function extractRegimeEntry(raw: unknown): MacroRegimeTelemetryEntry | null {
   };
 }
 
-async function hydrateFromSupabase(): Promise<LiveTelemetryResponse | null> {
+function parseFunnelTelemetry(raw: unknown): ScanFunnelTelemetry | null {
+  const obj = asRecord(raw);
+  if (typeof obj.regime !== "string" || typeof obj.benchmark !== "string") {
+    return null;
+  }
+  const dist = asRecord(obj.regime_distribution);
+  const rawStages = asRecord(obj.stage_counts);
+  const stageCounts: Record<string, number> = {};
+  for (const [k, v] of Object.entries(rawStages)) {
+    const n = Number(v);
+    if (Number.isFinite(n)) stageCounts[k] = n;
+  }
+  const rawDrops = asRecord(obj.drop_off_reasons);
+  const dropOffReasons: Record<string, number> = {};
+  for (const [k, v] of Object.entries(rawDrops)) {
+    const n = Number(v);
+    if (Number.isFinite(n) && n > 0) dropOffReasons[k] = n;
+  }
+  const rawMisses = Array.isArray(obj.top_near_misses) ? obj.top_near_misses : [];
+  const topNearMisses: ScanFunnelNearMiss[] = rawMisses
+    .map((item) => {
+      const m = asRecord(item);
+      const sym = typeof m.symbol === "string" ? m.symbol : "";
+      if (!sym) return null;
+      return {
+        symbol: sym,
+        strategy: typeof m.strategy === "string" ? m.strategy : "RULE",
+        failed_gate: typeof m.failed_gate === "string" ? m.failed_gate : "FILTER",
+        actual:
+          typeof m.actual === "number" || typeof m.actual === "string"
+            ? m.actual
+            : null,
+        threshold: typeof m.threshold === "string" ? m.threshold : "--",
+        delta_pct: Number(m.delta_pct ?? 0) || 0,
+      };
+    })
+    .filter((x): x is ScanFunnelNearMiss => x !== null);
+
+  return {
+    regime: obj.regime,
+    benchmark: obj.benchmark,
+    universe_screened: Number(obj.universe_screened ?? 0) || 0,
+    shortlist_size: Number(obj.shortlist_size ?? 0) || 0,
+    candles_loaded: Number(obj.candles_loaded ?? 0) || 0,
+    fetch_errors: Number(obj.fetch_errors ?? 0) || 0,
+    regime_distribution: {
+      above_ema50: Number(dist.above_ema50 ?? 0) || 0,
+      below_ema50: Number(dist.below_ema50 ?? 0) || 0,
+      in_squeeze: Number(dist.in_squeeze ?? 0) || 0,
+      median_rsi14:
+        typeof dist.median_rsi14 === "number" && Number.isFinite(dist.median_rsi14)
+          ? dist.median_rsi14
+          : null,
+    },
+    stage_counts: stageCounts,
+    drop_off_reasons: dropOffReasons,
+    top_near_misses: topNearMisses,
+  };
+}
+
+function buildLatestRunTelemetry(
+  row: Record<string, unknown> | null,
+  pendingCount: number
+): LatestRunTelemetry | null {
+  if (!row) return null;
+  const summary = asRecord(row.summary);
+  return {
+    run_id: String(row.id ?? ""),
+    market:
+      String(row.market ?? "US").toUpperCase() === "CRYPTO" ? "CRYPTO" : "US",
+    status: String(row.status ?? "completed"),
+    started_at: typeof row.started_at === "string" ? row.started_at : null,
+    finished_at: typeof row.finished_at === "string" ? row.finished_at : null,
+    demo_mode: Boolean(summary.demo_mode),
+    picks_created:
+      Number(summary.picks_created ?? 0) ||
+      Number(summary.bear_short_picks ?? 0) ||
+      0,
+    active_pending_picks: pendingCount,
+    scanned: Number(summary.scanned ?? 0) || 0,
+    funnel: parseFunnelTelemetry(summary.funnel),
+  };
+}
+
+function aggregateAgentsForRun(
+  rawLogs: Array<Record<string, unknown>>,
+  targetRun: LatestRunTelemetry | null,
+  fallbackToAllLogs: boolean
+): AgentLiveStatus[] {
+  const runId = targetRun?.run_id ?? "";
+  const runScopedLogs = runId
+    ? rawLogs.filter((r) => String(r.run_id ?? "") === runId)
+    : [];
+  const logsToProcess = (
+    runScopedLogs.length > 0
+      ? runScopedLogs
+      : fallbackToAllLogs
+        ? rawLogs
+        : []
+  )
+    .slice()
+    .reverse();
+
+  const agentMap = new Map<AgentId, AgentLiveStatus>();
+  for (const base of DEFAULT_AGENTS) {
+    agentMap.set(base.agent_id, { ...base, last_metrics: {} });
+  }
+
+  for (const row of logsToProcess) {
+    const meta = asRecord(row.meta);
+    const tel = asRecord(meta.telemetry);
+    const stage = String(row.stage ?? "");
+    const isLegacyBearBlock =
+      stage === "scan_complete" &&
+      meta.regime_blocked === true &&
+      typeof tel.agent_id !== "string";
+    const rawAgentId = isLegacyBearBlock
+      ? "gatekeeper"
+      : typeof tel.agent_id === "string"
+        ? (tel.agent_id as AgentId)
+        : STAGE_TO_AGENT[stage];
+
+    if (!rawAgentId || !VALID_AGENTS.has(rawAgentId)) continue;
+    const current = agentMap.get(rawAgentId);
+    if (!current) continue;
+
+    let state: AgentState = "ACTIVE";
+    if (isLegacyBearBlock) {
+      state = "REJECT";
+    } else if (
+      typeof tel.state === "string" &&
+      VALID_STATES.has(tel.state as AgentState)
+    ) {
+      state = tel.state as AgentState;
+    } else {
+      const lvl = String(row.level ?? "INFO").toUpperCase();
+      if (lvl === "ERROR") state = "ERROR";
+      else if (lvl === "WARN") state = "REJECT";
+      else if (stage === "pick_created") state = "ALERT";
+      else state = "PASS";
+    }
+
+    const ticker =
+      typeof tel.ticker === "string"
+        ? tel.ticker
+        : typeof meta.symbol === "string"
+          ? meta.symbol
+          : current.last_ticker;
+
+    const marketRaw = String(
+      tel.market ?? meta.market ?? targetRun?.market ?? ""
+    ).toUpperCase();
+    const lastMarket: TelemetryMarket | null =
+      marketRaw === "US" || marketRaw === "CRYPTO" || marketRaw === "MACRO"
+        ? (marketRaw as TelemetryMarket)
+        : current.last_market;
+
+    const formula =
+      typeof tel.formula === "string" && tel.formula.length > 0
+        ? tel.formula
+        : current.last_formula;
+
+    const metricsObj =
+      Object.keys(asRecord(tel.metrics)).length > 0
+        ? sanitizeMetrics(asRecord(tel.metrics))
+        : current.last_metrics;
+
+    const summaryText =
+      typeof tel.summary === "string" && tel.summary.length > 0
+        ? tel.summary
+        : typeof row.message === "string"
+          ? row.message
+          : current.last_summary;
+
+    const ts =
+      typeof tel.timestamp === "string"
+        ? tel.timestamp
+        : typeof row.created_at === "string"
+          ? row.created_at
+          : current.last_active_at;
+
+    agentMap.set(rawAgentId, {
+      ...current,
+      state,
+      last_active_at: ts,
+      last_ticker: ticker,
+      last_market: lastMarket,
+      last_formula: formula,
+      last_metrics: metricsObj,
+      last_summary: summaryText,
+      pass_count: current.pass_count + (state === "PASS" ? 1 : 0),
+      reject_count: current.reject_count + (state === "REJECT" ? 1 : 0),
+      alert_count: current.alert_count + (state === "ALERT" ? 1 : 0),
+      error_count: current.error_count + (state === "ERROR" ? 1 : 0),
+    });
+  }
+
+  return DEFAULT_AGENTS.map((a) => agentMap.get(a.agent_id)!);
+}
+
+interface HydratedTelemetryBundle {
+  base: LiveTelemetryResponse;
+  latestRunsByMarket: {
+    US: LatestRunTelemetry | null;
+    CRYPTO: LatestRunTelemetry | null;
+  };
+  latestRunByScope: Record<MarketScope, LatestRunTelemetry | null>;
+  agentsByScope: Record<MarketScope, AgentLiveStatus[]>;
+}
+
+async function hydrateFromSupabase(): Promise<HydratedTelemetryBundle | null> {
   const supabase = getSupabaseClient();
   if (!supabase) return null;
 
@@ -269,16 +482,17 @@ async function hydrateFromSupabase(): Promise<LiveTelemetryResponse | null> {
         .from("kairo_bot_runs")
         .select("*")
         .order("started_at", { ascending: false })
-        .limit(10),
+        .limit(20),
       supabase
         .from("kairo_bot_logs")
         .select("*")
         .order("created_at", { ascending: false })
-        .limit(180),
+        .limit(250),
       supabase
         .from("kairo_paper_ledger")
         .select("*")
-        .order("created_at", { ascending: true }),
+        .order("created_at", { ascending: true })
+        .limit(1000),
       supabase.from("kairo_risk_state").select("*").limit(1),
       supabase
         .from("kairo_trade_picks")
@@ -299,35 +513,18 @@ async function hydrateFromSupabase(): Promise<LiveTelemetryResponse | null> {
       return null;
     }
 
-    // 1. Latest Run & Macro Regime + Auto-Settlement
-    const latestRunRow = runs[0] ?? null;
-    let latestRun: LatestRunTelemetry | null = null;
-    if (latestRunRow) {
-      const summary = asRecord(latestRunRow.summary);
-      latestRun = {
-        run_id: String(latestRunRow.id ?? ""),
-        market:
-          String(latestRunRow.market ?? "US").toUpperCase() === "CRYPTO"
-            ? "CRYPTO"
-            : "US",
-        status: String(latestRunRow.status ?? "completed"),
-        started_at:
-          typeof latestRunRow.started_at === "string"
-            ? latestRunRow.started_at
-            : null,
-        finished_at:
-          typeof latestRunRow.finished_at === "string"
-            ? latestRunRow.finished_at
-            : null,
-        demo_mode: Boolean(summary.demo_mode),
-        picks_created:
-          Number(summary.picks_created ?? 0) ||
-          Number(summary.bear_short_picks ?? 0) ||
-          0,
-        active_pending_picks: pendingCount,
-        scanned: Number(summary.scanned ?? 0) || 0,
-      };
-    }
+    // 1. Latest Run overall + per-market (US & CRYPTO)
+    const latestRun = buildLatestRunTelemetry(runs[0] ?? null, pendingCount);
+    const latestUsRow =
+      runs.find((r) => String(r.market ?? "").toUpperCase() === "US") ?? null;
+    const latestCryptoRow =
+      runs.find((r) => String(r.market ?? "").toUpperCase() === "CRYPTO") ??
+      null;
+    const latestUsRun = buildLatestRunTelemetry(latestUsRow, pendingCount);
+    const latestCryptoRun = buildLatestRunTelemetry(
+      latestCryptoRow,
+      pendingCount
+    );
 
     const macroRegime: MacroRegimeTelemetry = { us: null, crypto: null };
     let autoSettlement: AutoSettlementSnapshot = {
@@ -363,107 +560,10 @@ async function hydrateFromSupabase(): Promise<LiveTelemetryResponse | null> {
       }
     }
 
-    // 2. Aggregate 6-agent statuses from kairo_bot_logs (prefer latest run; fall back to recent logs)
-    const latestRunId = latestRun?.run_id ?? "";
-    const runScopedLogs = latestRunId
-      ? rawLogs.filter((r) => String(r.run_id ?? "") === latestRunId)
-      : [];
-    const logsToProcess = (
-      runScopedLogs.length > 0 ? runScopedLogs : rawLogs
-    )
-      .slice()
-      .reverse();
-
-    const agentMap = new Map<AgentId, AgentLiveStatus>();
-    for (const base of DEFAULT_AGENTS) {
-      agentMap.set(base.agent_id, { ...base, last_metrics: {} });
-    }
-
-    for (const row of logsToProcess) {
-      const meta = asRecord(row.meta);
-      const tel = asRecord(meta.telemetry);
-      const stage = String(row.stage ?? "");
-      const isLegacyBearBlock =
-        stage === "scan_complete" &&
-        meta.regime_blocked === true &&
-        typeof tel.agent_id !== "string";
-      const rawAgentId = isLegacyBearBlock
-        ? "gatekeeper"
-        : typeof tel.agent_id === "string"
-          ? (tel.agent_id as AgentId)
-          : STAGE_TO_AGENT[stage];
-
-      if (!rawAgentId || !VALID_AGENTS.has(rawAgentId)) continue;
-      const current = agentMap.get(rawAgentId);
-      if (!current) continue;
-
-      let state: AgentState = "ACTIVE";
-      if (isLegacyBearBlock) {
-        state = "REJECT";
-      } else if (typeof tel.state === "string" && VALID_STATES.has(tel.state as AgentState)) {
-        state = tel.state as AgentState;
-      } else {
-        const lvl = String(row.level ?? "INFO").toUpperCase();
-        if (lvl === "ERROR") state = "ERROR";
-        else if (lvl === "WARN") state = "REJECT";
-        else if (stage === "pick_created") state = "ALERT";
-        else state = "PASS";
-      }
-
-      const ticker =
-        typeof tel.ticker === "string"
-          ? tel.ticker
-          : typeof meta.symbol === "string"
-            ? meta.symbol
-            : current.last_ticker;
-
-      const marketRaw = String(
-        tel.market ?? meta.market ?? latestRun?.market ?? ""
-      ).toUpperCase();
-      const lastMarket: TelemetryMarket | null =
-        marketRaw === "US" || marketRaw === "CRYPTO" || marketRaw === "MACRO"
-          ? (marketRaw as TelemetryMarket)
-          : current.last_market;
-
-      const formula =
-        typeof tel.formula === "string" && tel.formula.length > 0
-          ? tel.formula
-          : current.last_formula;
-
-      const metricsObj =
-        Object.keys(asRecord(tel.metrics)).length > 0
-          ? sanitizeMetrics(asRecord(tel.metrics))
-          : current.last_metrics;
-
-      const summaryText =
-        typeof tel.summary === "string" && tel.summary.length > 0
-          ? tel.summary
-          : typeof row.message === "string"
-            ? row.message
-            : current.last_summary;
-
-      const ts =
-        typeof tel.timestamp === "string"
-          ? tel.timestamp
-          : typeof row.created_at === "string"
-            ? row.created_at
-            : current.last_active_at;
-
-      agentMap.set(rawAgentId, {
-        ...current,
-        state,
-        last_active_at: ts,
-        last_ticker: ticker,
-        last_market: lastMarket,
-        last_formula: formula,
-        last_metrics: metricsObj,
-        last_summary: summaryText,
-        pass_count: current.pass_count + (state === "PASS" ? 1 : 0),
-        reject_count: current.reject_count + (state === "REJECT" ? 1 : 0),
-        alert_count: current.alert_count + (state === "ALERT" ? 1 : 0),
-        error_count: current.error_count + (state === "ERROR" ? 1 : 0),
-      });
-    }
+    // 2. Aggregate 8-agent statuses per market scope (ALL, US, CRYPTO)
+    const agentsAll = aggregateAgentsForRun(rawLogs, latestRun, true);
+    const agentsUs = aggregateAgentsForRun(rawLogs, latestUsRun, false);
+    const agentsCrypto = aggregateAgentsForRun(rawLogs, latestCryptoRun, false);
 
     // 3. Paper Ledger & Kill Switch metrics
     const startingEquity = Number(riskRow.starting_equity ?? 10000) || 10000;
@@ -509,23 +609,38 @@ async function hydrateFromSupabase(): Promise<LiveTelemetryResponse | null> {
       auto_settlement: autoSettlement,
     };
 
-    return {
+    const base: LiveTelemetryResponse = {
       status: "ok",
       generated_at: new Date().toISOString(),
       latest_run: latestRun,
-      agents: DEFAULT_AGENTS.map((a) => agentMap.get(a.agent_id)!),
+      agents: agentsAll,
       macro_regime: macroRegime,
       quote_snapshot: [],
       paper_ledger: paperLedger,
       next_patrol: computeClientNextPatrol(),
+    };
+
+    return {
+      base,
+      latestRunsByMarket: { US: latestUsRun, CRYPTO: latestCryptoRun },
+      latestRunByScope: {
+        ALL: latestRun,
+        US: latestUsRun,
+        CRYPTO: latestCryptoRun,
+      },
+      agentsByScope: {
+        ALL: agentsAll,
+        US: agentsUs,
+        CRYPTO: agentsCrypto,
+      },
     };
   } catch {
     return null;
   }
 }
 
-export function useLiveTelemetry() {
-  const [data, setData] = useState<LiveTelemetryResponse | null>(null);
+export function useLiveTelemetry(marketScope: MarketScope = "ALL") {
+  const [bundle, setBundle] = useState<HydratedTelemetryBundle | null>(null);
   const [dataSource, setDataSource] = useState<TelemetrySource>("none");
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
@@ -534,72 +649,7 @@ export function useLiveTelemetry() {
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
 
   const hasDataRef = useRef(false);
-  const railwayLoadedRef = useRef(false);
   const mountedRef = useRef(true);
-
-  const fetchRailwayTelemetry = useCallback(async (manual = false) => {
-    if (!mountedRef.current) return;
-
-    if (manual || hasDataRef.current) {
-      setIsRefreshing(true);
-    } else {
-      setIsLoading(true);
-    }
-
-    let wakeTimer: ReturnType<typeof setTimeout> | null = null;
-    if (!railwayLoadedRef.current) {
-      wakeTimer = setTimeout(() => {
-        if (mountedRef.current && !railwayLoadedRef.current) {
-          setIsSyncingEngine(true);
-        }
-      }, WAKE_THRESHOLD_MS);
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 20_000);
-
-    try {
-      const res = await fetch(`${getApiBaseUrl()}/api/telemetry/live`, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        cache: "no-store",
-        signal: controller.signal,
-      });
-
-      if (!res.ok) {
-        if (res.status === 502 || res.status === 503 || res.status === 504) {
-          setIsSyncingEngine(true);
-        }
-        throw new Error(`Telemetry HTTP ${res.status}`);
-      }
-
-      const payload = (await res.json()) as LiveTelemetryResponse;
-      if (!mountedRef.current) return;
-
-      hasDataRef.current = true;
-      railwayLoadedRef.current = true;
-      setData(payload);
-      setDataSource("railway");
-      setError(null);
-      setIsSyncingEngine(false);
-      setLastUpdatedAt(payload.generated_at || new Date().toISOString());
-    } catch (err) {
-      if (!mountedRef.current) return;
-      const msg =
-        err instanceof Error ? err.message : "Telemetry unreachable";
-      if (!railwayLoadedRef.current) {
-        setIsSyncingEngine(true);
-      }
-      setError(msg);
-    } finally {
-      if (wakeTimer !== null) clearTimeout(wakeTimer);
-      clearTimeout(timeoutId);
-      if (mountedRef.current) {
-        setIsLoading(false);
-        setIsRefreshing(false);
-      }
-    }
-  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -609,10 +659,11 @@ export function useLiveTelemetry() {
       if (!mountedRef.current) return;
       if (hydrated) {
         hasDataRef.current = true;
-        setData(hydrated);
+        setBundle(hydrated);
         setDataSource("supabase");
         setError(null);
-        setLastUpdatedAt(hydrated.generated_at);
+        setIsSyncingEngine(false);
+        setLastUpdatedAt(hydrated.base.generated_at);
       }
       setIsLoading(false);
     };
@@ -638,10 +689,10 @@ export function useLiveTelemetry() {
       if (!mountedRef.current) return;
       if (hydrated) {
         hasDataRef.current = true;
-        setData(hydrated);
+        setBundle(hydrated);
         setDataSource("supabase");
         setError(null);
-        setLastUpdatedAt(hydrated.generated_at);
+        setLastUpdatedAt(hydrated.base.generated_at);
       }
     } finally {
       if (mountedRef.current) {
@@ -650,11 +701,26 @@ export function useLiveTelemetry() {
     }
   }, []);
 
+  const scopedData: LiveTelemetryResponse | null = useMemo(() => {
+    if (!bundle) return null;
+    return {
+      ...bundle.base,
+      latest_run: bundle.latestRunByScope[marketScope] ?? bundle.base.latest_run,
+      agents: bundle.agentsByScope[marketScope] ?? bundle.base.agents,
+    };
+  }, [bundle, marketScope]);
+
+  const scopedAgents =
+    scopedData?.agents && scopedData.agents.length > 0
+      ? scopedData.agents
+      : DEFAULT_AGENTS;
+
   return {
-    data,
+    data: scopedData,
     dataSource,
-    agents:
-      data?.agents && data.agents.length > 0 ? data.agents : DEFAULT_AGENTS,
+    agents: scopedAgents,
+    latestRunsByMarket: bundle?.latestRunsByMarket ?? { US: null, CRYPTO: null },
+    activeFunnel: scopedData?.latest_run?.funnel ?? null,
     isLoading,
     isRefreshing,
     isSyncingEngine,
