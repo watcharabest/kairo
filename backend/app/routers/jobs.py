@@ -1767,12 +1767,48 @@ def open_paper_position_for_pick(
     return order
 
 
+def _parse_iso_datetime(raw: Any) -> datetime | None:
+    """Parse an ISO-8601 timestamp string into a timezone-aware UTC datetime."""
+    if not raw or not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _is_target_already_hit(
+    current_price: float | None,
+    target_price: Any,
+    side: Literal["LONG", "SHORT"],
+) -> bool:
+    """Return True if live price has already reached or passed target_price before entry."""
+    if current_price is None or current_price <= 0.0:
+        return False
+    try:
+        tp = float(target_price)
+    except (TypeError, ValueError):
+        return False
+    if tp <= 0.0:
+        return False
+    return current_price <= tp if side == "SHORT" else current_price >= tp
+
+
 @router.post("/watch-approved", dependencies=[Depends(verify_cron_secret)])
 def watch_approved_picks(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """Fast Sniper Watch for operator-approved picks (no heavy ML or full scan)."""
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
     db = get_supabase_admin()
     if db is None:
         return {
@@ -1781,6 +1817,7 @@ def watch_approved_picks(
             "alerts_sent": 0,
             "entry_triggered": 0,
             "invalidated": 0,
+            "expired": 0,
             "checked_at": now_iso,
             "results": [],
             "settlement": None,
@@ -1807,6 +1844,7 @@ def watch_approved_picks(
             "alerts_sent": 0,
             "entry_triggered": 0,
             "invalidated": 0,
+            "expired": 0,
             "checked_at": now_iso,
             "results": [],
             "settlement": (
@@ -1831,6 +1869,7 @@ def watch_approved_picks(
     alerts_sent = 0
     entry_triggered = 0
     invalidated_count = 0
+    expired_count = 0
     watch_results: list[dict[str, Any]] = []
 
     for pick in approved_picks:
@@ -1863,7 +1902,42 @@ def watch_approved_picks(
         delivery: dict[str, Any] | None = None
         paper_order: dict[str, Any] | None = None
 
-        if live_eval.live_status == "INVALIDATED":
+        ttl_expired = False
+        if not pick.get("entry_alert_sent_at") and settings.sniper_watch_ttl_hours > 0:
+            ref_dt = _parse_iso_datetime(pick.get("approved_at")) or _parse_iso_datetime(
+                pick.get("created_at")
+            )
+            if (
+                ref_dt is not None
+                and (now_dt - ref_dt).total_seconds()
+                >= settings.sniper_watch_ttl_hours * 3600.0
+            ):
+                ttl_expired = True
+
+        if ttl_expired:
+            action = "expired_ttl"
+            update_payload: dict[str, Any] = {
+                "status": "expired",
+                "last_watched_at": now_iso,
+            }
+            if live_eval.current_price is not None:
+                update_payload["last_watched_price"] = live_eval.current_price
+            if pick_id:
+                db.table("kairo_trade_picks").update(update_payload).eq(
+                    "id", pick_id
+                ).execute()
+            if pick.get("run_id"):
+                _write_log(
+                    db,
+                    str(pick["run_id"]),
+                    "INFO",
+                    "sniper_watch_expired",
+                    f"{symbol}: Sniper Watch auto-expired after TTL ({settings.sniper_watch_ttl_hours:.0f}h).",
+                    {"pick_id": pick_id, "reason": "ttl_exceeded"},
+                )
+            expired_count += 1
+
+        elif live_eval.live_status == "INVALIDATED":
             action = "invalidated"
             update_payload: dict[str, Any] = {
                 "status": "invalidated",
@@ -1890,6 +1964,38 @@ def watch_approved_picks(
             invalidated_count += 1
             if str(delivery.get("status") or "") in ("sent", "dry_run"):
                 alerts_sent += 1
+
+        elif not pick.get("entry_alert_sent_at") and _is_target_already_hit(
+            live_eval.current_price,
+            pick.get("target_price"),
+            pick_side,
+        ):
+            action = "expired_target_hit"
+            update_payload = {
+                "status": "expired",
+                "last_watched_price": live_eval.current_price,
+                "last_watched_at": now_iso,
+            }
+            if pick_id:
+                db.table("kairo_trade_picks").update(update_payload).eq(
+                    "id", pick_id
+                ).execute()
+            if pick.get("run_id"):
+                _write_log(
+                    db,
+                    str(pick["run_id"]),
+                    "INFO",
+                    "sniper_watch_expired",
+                    f"{symbol}: Sniper Watch auto-expired (target already hit before entry).",
+                    {
+                        "pick_id": pick_id,
+                        "reason": "target_already_hit",
+                        "side": pick_side,
+                        "current_price": live_eval.current_price,
+                        "target_price": pick.get("target_price"),
+                    },
+                )
+            expired_count += 1
 
         elif live_eval.live_status == "IN_ZONE" and not pick.get("entry_alert_sent_at"):
             action = "entry_triggered"
@@ -1971,6 +2077,7 @@ def watch_approved_picks(
         "alerts_sent": alerts_sent,
         "entry_triggered": entry_triggered,
         "invalidated": invalidated_count,
+        "expired": expired_count,
         "checked_at": now_iso,
         "results": watch_results,
         "settlement": (

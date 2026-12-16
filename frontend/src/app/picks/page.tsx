@@ -623,7 +623,10 @@ export default function PicksPage() {
     }, 2000);
   }
 
-  async function handleAction(pickId: string, action: "approve" | "reject") {
+  async function handleAction(
+    pickId: string,
+    action: "approve" | "reject" | "cancel"
+  ) {
     setBusyId(pickId);
     setError(null);
     setFeedback(null);
@@ -639,14 +642,20 @@ export default function PicksPage() {
       }
 
       const nextStatus: PickStatus =
-        action === "approve" ? "approved" : "rejected";
+        action === "approve"
+          ? "approved"
+          : action === "cancel"
+            ? "archived"
+            : "rejected";
       setPicks((prev) =>
         prev.map((p) => (p.id === pickId ? { ...p, status: nextStatus } : p))
       );
       setFeedback(
         action === "approve"
           ? "Pick approved. Sniper Watch (15m auto-poll) and LINE alert pipeline armed."
-          : "Pick marked as rejected."
+          : action === "cancel"
+            ? "Sniper Watch stopped. Pick archived and removed from 15m LINE monitoring."
+            : "Pick marked as rejected."
       );
       void loadPicks();
     } catch (err) {
@@ -1649,34 +1658,64 @@ export default function PicksPage() {
                   </div>
                 ) : (
                   <div className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-                    <motion.button
-                      type="button"
-                      onClick={() => void handleCopyForKen(pick)}
-                      whileTap={{ scale: 0.97 }}
-                      transition={SNAPPY_SPRING}
-                      className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors ${
-                        isCopied
-                          ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
-                          : "border-[#27272A] bg-[#18181B] text-[#D4D4D8] hover:border-zinc-600 hover:text-[#FAFAFA]"
-                      }`}
-                      title="Copy structured decision packet for Ken"
+                    <div
+                      className={
+                        isApproved
+                          ? "grid grid-cols-2 gap-2 sm:flex sm:items-center"
+                          : "flex items-center"
+                      }
                     >
-                      {isCopied ? (
-                        <>
-                          <Check className="h-3.5 w-3.5" />
-                          COPIED
-                        </>
-                      ) : (
-                        <>
-                          <ClipboardIcon className="h-3.5 w-3.5" />
-                          COPY FOR KEN
-                        </>
+                      <motion.button
+                        type="button"
+                        onClick={() => void handleCopyForKen(pick)}
+                        whileTap={{ scale: 0.97 }}
+                        transition={SNAPPY_SPRING}
+                        className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors ${
+                          isCopied
+                            ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
+                            : "border-[#27272A] bg-[#18181B] text-[#D4D4D8] hover:border-zinc-600 hover:text-[#FAFAFA]"
+                        }`}
+                        title="Copy structured decision packet for Ken"
+                      >
+                        {isCopied ? (
+                          <>
+                            <Check className="h-3.5 w-3.5" />
+                            COPIED
+                          </>
+                        ) : (
+                          <>
+                            <ClipboardIcon className="h-3.5 w-3.5" />
+                            COPY FOR KEN
+                          </>
+                        )}
+                      </motion.button>
+
+                      {isApproved && (
+                        <motion.button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleAction(pick.id, "cancel")}
+                          whileTap={isBusy ? undefined : { scale: 0.97 }}
+                          transition={SNAPPY_SPRING}
+                          title="Stop 15m LINE Sniper Watch and archive this pick"
+                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-rose-500/35 bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-rose-300 transition-colors hover:border-rose-500/60 hover:bg-rose-950/35 hover:text-[#F43F5E] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <X className="h-3.5 w-3.5 shrink-0" />
+                          {isBusy ? "STOPPING..." : "STOP WATCH"}
+                        </motion.button>
                       )}
-                    </motion.button>
+                    </div>
 
                     <div className="flex flex-1 items-center justify-between gap-3 text-xs text-[#71717A] sm:justify-end">
                       <span className="inline-flex items-center gap-1.5">
-                        <Check className="h-3.5 w-3.5 text-[#10B981]" />
+                        {pick.status === "approved" ||
+                        pick.status === "alerted" ? (
+                          <Check className="h-3.5 w-3.5 text-[#10B981]" />
+                        ) : (
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${pill.dot}`}
+                          />
+                        )}
                         {pill.label}
                       </span>
                       <span className="font-mono text-[11px] tabular-nums">

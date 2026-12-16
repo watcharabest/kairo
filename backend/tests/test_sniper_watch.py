@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
@@ -379,7 +379,7 @@ def test_watch_approved_in_zone_and_invalidated_idempotency(
                 "status": "approved",
                 "entry_alert_sent_at": None,
                 "invalidated_at": None,
-                "created_at": "2026-12-14T12:00:00+00:00",
+                "created_at": datetime.now(timezone.utc).isoformat(),
             },
             {
                 "id": "pick-msft",
@@ -392,7 +392,7 @@ def test_watch_approved_in_zone_and_invalidated_idempotency(
                 "status": "approved",
                 "entry_alert_sent_at": None,
                 "invalidated_at": None,
-                "created_at": "2026-12-14T11:00:00+00:00",
+                "created_at": datetime.now(timezone.utc).isoformat(),
             },
         ]
     )
@@ -471,5 +471,250 @@ def test_watch_approved_in_zone_and_invalidated_idempotency(
         assert d2["results"][0]["symbol"] == "NVDA"
         assert d2["results"][0]["action"] == "already_alerted"
         assert len(sent_alerts) == 2  # Strictly unchanged!
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
+
+
+# ---------------------------------------------------------------------------
+# 4. Hotfix v0.7.1: Cancel / Stop Watch & Auto-Expiry Guard Tests
+# ---------------------------------------------------------------------------
+
+
+def test_cancel_approved_pick_stops_sniper_watch_and_preserves_paper_ledger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_db = _FakeDB()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    fake_db.tables["kairo_trade_picks"].extend(
+        [
+            {
+                "id": "pick-cancel-1",
+                "run_id": "run-1",
+                "symbol": "NVDA",
+                "market": "US",
+                "entry_low": 130.0,
+                "entry_high": 132.0,
+                "stop_loss": 125.0,
+                "target_price": 148.0,
+                "status": "approved",
+                "approved_at": now_iso,
+                "created_at": now_iso,
+            },
+            {
+                "id": "pick-pending-1",
+                "run_id": "run-1",
+                "symbol": "AAPL",
+                "market": "US",
+                "entry_low": 220.0,
+                "entry_high": 225.0,
+                "stop_loss": 212.0,
+                "target_price": 245.0,
+                "status": "pending",
+                "created_at": now_iso,
+            },
+        ]
+    )
+    fake_db.tables["kairo_paper_ledger"].append(
+        {
+            "id": "ledger-1",
+            "trade_id": "trade-1",
+            "pick_id": "pick-cancel-1",
+            "symbol": "NVDA",
+            "asset_class": "US",
+            "event_type": "OPEN",
+            "side": "LONG",
+            "quantity": 10.0,
+            "price": 131.0,
+        }
+    )
+
+    monkeypatch.setattr(picks_module, "get_supabase_admin", lambda: fake_db)
+    monkeypatch.setattr(jobs_module, "get_supabase_admin", lambda: fake_db)
+    monkeypatch.setattr(
+        jobs_module,
+        "fetch_latest_prices_batch",
+        lambda _keys, **_kw: {("NVDA", "US"): 131.0},
+    )
+
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        _env_file=None, cron_secret="sniper-secret"  # type: ignore[call-arg]
+    )
+    try:
+        client = TestClient(app)
+
+        # Cancel pending pick -> 409
+        r_pending = client.post("/api/picks/pick-pending-1/cancel")
+        assert r_pending.status_code == 409
+
+        # Cancel approved pick -> 200 archived
+        r_cancel = client.post("/api/picks/pick-cancel-1/cancel")
+        assert r_cancel.status_code == 200
+        assert r_cancel.json()["status"] == "archived"
+
+        # Idempotent repeat cancel -> 200 archived
+        r_repeat = client.post("/api/picks/pick-cancel-1/cancel")
+        assert r_repeat.status_code == 200
+        assert r_repeat.json()["status"] == "archived"
+
+        # Paper ledger untouched
+        assert len(fake_db.tables["kairo_paper_ledger"]) == 1
+        assert fake_db.tables["kairo_paper_ledger"][0]["event_type"] == "OPEN"
+
+        # Subsequent watch-approved skips cancelled/archived pick
+        r_watch = client.post(
+            "/jobs/watch-approved",
+            headers={"X-CRON-SECRET": "sniper-secret"},
+        )
+        assert r_watch.status_code == 200
+        assert r_watch.json()["watched"] == 0
+        assert r_watch.json()["alerts_sent"] == 0
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
+
+
+def test_watch_approved_auto_expires_stale_ttl_without_line_alert(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_db = _FakeDB()
+    stale_iso = (datetime.now(timezone.utc) - timedelta(hours=80)).isoformat()
+    fake_db.tables["kairo_trade_picks"].append(
+        {
+            "id": "pick-stale-1",
+            "run_id": "run-stale",
+            "symbol": "MSFT",
+            "market": "US",
+            "entry_low": 430.0,
+            "entry_high": 435.0,
+            "stop_loss": 420.0,
+            "target_price": 465.0,
+            "status": "approved",
+            "entry_alert_sent_at": None,
+            "invalidated_at": None,
+            "approved_at": stale_iso,
+            "created_at": stale_iso,
+        }
+    )
+
+    sent_alerts: list[dict[str, Any]] = []
+    monkeypatch.setattr(jobs_module, "get_supabase_admin", lambda: fake_db)
+    monkeypatch.setattr(
+        jobs_module,
+        "dispatch_sniper_line_alert",
+        lambda *a, **kw: sent_alerts.append({"a": a, "kw": kw}) or {"status": "sent"},
+    )
+    monkeypatch.setattr(
+        jobs_module,
+        "fetch_latest_prices_batch",
+        lambda _keys, **_kw: {("MSFT", "US"): 432.0},
+    )
+
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        _env_file=None, cron_secret="sniper-secret", sniper_watch_ttl_hours=72.0  # type: ignore[call-arg]
+    )
+    try:
+        client = TestClient(app)
+        r1 = client.post(
+            "/jobs/watch-approved",
+            headers={"X-CRON-SECRET": "sniper-secret"},
+        )
+        assert r1.status_code == 200
+        d1 = r1.json()
+        assert d1["watched"] == 1
+        assert d1["expired"] == 1
+        assert d1["alerts_sent"] == 0
+        assert d1["results"][0]["action"] == "expired_ttl"
+        assert fake_db.tables["kairo_trade_picks"][0]["status"] == "expired"
+        assert len(sent_alerts) == 0
+
+        # Next run must not watch it again
+        r2 = client.post(
+            "/jobs/watch-approved",
+            headers={"X-CRON-SECRET": "sniper-secret"},
+        )
+        assert r2.status_code == 200
+        assert r2.json()["watched"] == 0
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
+
+
+def test_watch_approved_auto_expires_target_already_hit_long_and_short(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_db = _FakeDB()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    fake_db.tables["kairo_trade_picks"].extend(
+        [
+            {
+                "id": "pick-long-tp",
+                "run_id": "run-tp",
+                "symbol": "NVDA",
+                "market": "US",
+                "side": "LONG",
+                "entry_low": 130.0,
+                "entry_high": 132.0,
+                "stop_loss": 125.0,
+                "target_price": 148.0,
+                "status": "approved",
+                "entry_alert_sent_at": None,
+                "invalidated_at": None,
+                "approved_at": now_iso,
+                "created_at": now_iso,
+            },
+            {
+                "id": "pick-short-tp",
+                "run_id": "run-tp",
+                "symbol": "ORCL",
+                "market": "US",
+                "side": "SHORT",
+                "entry_low": 104.0,
+                "entry_high": 107.0,
+                "stop_loss": 117.0,
+                "target_price": 75.0,
+                "status": "approved",
+                "entry_alert_sent_at": None,
+                "invalidated_at": None,
+                "approved_at": now_iso,
+                "created_at": now_iso,
+            },
+        ]
+    )
+
+    sent_alerts: list[dict[str, Any]] = []
+    monkeypatch.setattr(jobs_module, "get_supabase_admin", lambda: fake_db)
+    monkeypatch.setattr(
+        jobs_module,
+        "dispatch_sniper_line_alert",
+        lambda *a, **kw: sent_alerts.append({"a": a, "kw": kw}) or {"status": "sent"},
+    )
+    monkeypatch.setattr(
+        jobs_module,
+        "fetch_latest_prices_batch",
+        lambda _keys, **_kw: {("NVDA", "US"): 150.0, ("ORCL", "US"): 74.0},
+    )
+
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        _env_file=None, cron_secret="sniper-secret"  # type: ignore[call-arg]
+    )
+    try:
+        client = TestClient(app)
+        r1 = client.post(
+            "/jobs/watch-approved",
+            headers={"X-CRON-SECRET": "sniper-secret"},
+        )
+        assert r1.status_code == 200
+        d1 = r1.json()
+        assert d1["watched"] == 2
+        assert d1["expired"] == 2
+        assert d1["alerts_sent"] == 0
+        assert all(res["action"] == "expired_target_hit" for res in d1["results"])
+        assert all(p["status"] == "expired" for p in fake_db.tables["kairo_trade_picks"])
+        assert len(sent_alerts) == 0
+
+        r2 = client.post(
+            "/jobs/watch-approved",
+            headers={"X-CRON-SECRET": "sniper-secret"},
+        )
+        assert r2.status_code == 200
+        assert r2.json()["watched"] == 0
     finally:
         app.dependency_overrides.pop(get_settings, None)

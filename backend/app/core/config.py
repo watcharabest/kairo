@@ -107,6 +107,9 @@ class Settings(BaseSettings):
     crypto_funding_crowded_long_threshold: float = 0.0005
     crypto_funding_crowded_short_threshold: float = -0.0005
 
+    # Hotfix v0.7.1: Sniper Watch Auto-Expiry TTL
+    sniper_watch_ttl_hours: float = 72.0
+
     @property
     def resolved_execution_mode(self) -> str:
         return (self.execution_mode or "PAPER").upper().strip() or "PAPER"

@@ -394,3 +394,50 @@ def reject_pick(pick_id: str) -> dict[str, object]:
         "status": "rejected",
         "pick_id": pick_id,
     }
+
+
+@router.post("/{pick_id}/cancel")
+def cancel_pick_watch(pick_id: str) -> dict[str, object]:
+    """Cancel Sniper Watch for an approved pick by archiving it (never mutates paper ledger)."""
+    db = get_supabase_admin()
+    if db is None:
+        raise HTTPException(status_code=503, detail="Supabase is not configured")
+
+    pick = _fetch_pick_or_404(db, pick_id)
+    current_status = str(pick.get("status") or "").lower().strip()
+
+    if current_status == "archived":
+        return {
+            "status": "archived",
+            "pick_id": pick_id,
+            "previous_status": "archived",
+        }
+
+    if current_status != "approved":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot cancel Sniper Watch for pick in '{current_status}' status",
+        )
+
+    db.table("kairo_trade_picks").update({"status": "archived"}).eq(
+        "id", pick_id
+    ).execute()
+
+    _log_pick_event(
+        db,
+        pick,
+        "INFO",
+        "pick_watch_cancelled",
+        f"{pick.get('symbol')}: Sniper Watch cancelled by operator.",
+        {
+            "pick_id": pick_id,
+            "previous_status": "approved",
+            "new_status": "archived",
+        },
+    )
+
+    return {
+        "status": "archived",
+        "pick_id": pick_id,
+        "previous_status": "approved",
+    }
