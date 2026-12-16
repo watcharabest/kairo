@@ -218,3 +218,66 @@ def test_bear_regime_scan_persists_regime_hold_radar_when_db_present(
     assert body["proximity_radar_count"] == 2
     assert len(fake_db.tables["kairo_proximity_radar"]) == 2
     assert all(r["regime_aligned"] is False for r in fake_db.tables["kairo_proximity_radar"])
+
+
+def test_bear_short_proximity_radar_and_db_sanitization() -> None:
+    universe = {
+        "BTCUSDT": jobs_module._generate_downtrend_candles(90000.0, total_bars=90),
+    }
+    enabled = compute_proximity_candidates(
+        universe,
+        "CRYPTO",
+        regime_aligned=False,
+        enable_bear_short_playbook=True,
+    )
+    assert len(enabled) == 1
+    assert enabled[0]["strategy"] == "EMA_PULLBACK_SHORT"
+    assert enabled[0]["side"] == "SHORT"
+    assert enabled[0]["regime_aligned"] is True
+
+    disabled = compute_proximity_candidates(
+        universe,
+        "CRYPTO",
+        regime_aligned=False,
+        enable_bear_short_playbook=False,
+    )
+    assert all(c["strategy"] != "EMA_PULLBACK_SHORT" for c in disabled)
+
+    db = _FakeDB()
+    persisted = persist_proximity_radar(
+        db,
+        run_id="run-bear-1",
+        market="CRYPTO",
+        candidates=enabled,
+        limit=5,
+    )
+    assert len(persisted) == 1
+    assert len(db.tables["kairo_proximity_radar"]) == 1
+    db_row = db.tables["kairo_proximity_radar"][0]
+    assert db_row["strategy"] == "EMA_PULLBACK"
+    assert "side" not in db_row
+    assert db_row["regime_aligned"] is True
+
+
+def test_bear_regime_scan_emits_honest_telemetry_logs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_db = _FakeDB()
+    monkeypatch.setattr(jobs_module, "get_supabase_admin", lambda: fake_db)
+    bear_candles = jobs_module._generate_downtrend_candles(500.0, total_bars=120)
+    monkeypatch.setattr(jobs_module, "fetch_benchmark_candles", lambda _m: bear_candles)
+    monkeypatch.setattr(jobs_module, "fetch_crypto_candles", lambda _sym: bear_candles)
+    monkeypatch.setattr(jobs_module, "fetch_binance_funding_rates", lambda: {"BTCUSDT": 0.0001})
+
+    client = TestClient(app)
+    cron_secret = get_settings().cron_secret
+    headers = {"X-Cron-Secret": cron_secret} if cron_secret else {}
+    resp = client.post(
+        "/jobs/scan",
+        json={"market": "CRYPTO", "demo_mode": False, "symbols": ["BTCUSDT"]},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    stages = [row.get("stage") for row in fake_db.tables["kairo_bot_logs"]]
+    assert "fetch_candles" in stages
+    assert "evaluate_rule" in stages

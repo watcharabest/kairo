@@ -82,6 +82,7 @@ _STAGE_TO_AGENT: dict[str, AgentId] = {
     "auto_settlement": "catalyst",
     "breakeven_armed": "catalyst",
     "paper_order_opened": "catalyst",
+    "sniper_watch_heartbeat": "catalyst",
     "scan_complete": "catalyst",
 }
 

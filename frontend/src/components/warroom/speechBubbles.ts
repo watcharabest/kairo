@@ -24,6 +24,8 @@ export interface SpeechBubbleContext {
   isReplayMode: boolean;
   activeEvent: AgentTelemetryEvent | null;
   replayStepIndex?: number;
+  closestWatch?: { symbol: string; distancePct: number; side?: string } | null;
+  topRadar?: { symbol: string; distancePct: number; strategy: string } | null;
 }
 
 const ORDER: AgentId[] = [
@@ -61,6 +63,18 @@ export function buildRealUnitBubbleText(
         return {
           text: clampBubbleText(`SCANNING ${activeTicker}`),
           tone: "info",
+        };
+      }
+      const btcTicker = ctx.cryptoTickers.find(
+        (t) =>
+          t.symbol === "BTC" &&
+          typeof t.price === "number" &&
+          Number.isFinite(t.price)
+      );
+      if (btcTicker && btcTicker.price !== null) {
+        return {
+          text: clampBubbleText(`WS BTC $${Math.round(btcTicker.price)}`),
+          tone: "positive",
         };
       }
       const hasLiveCrypto = ctx.cryptoTickers.some(
@@ -113,6 +127,15 @@ export function buildRealUnitBubbleText(
           tone: "positive",
         };
       }
+      if (ctx.topRadar && ctx.topRadar.strategy === "EMA_PULLBACK_SHORT") {
+        const sign = ctx.topRadar.distancePct > 0 ? "+" : "";
+        return {
+          text: clampBubbleText(
+            `SHORT ${ctx.topRadar.symbol} ${sign}${ctx.topRadar.distancePct.toFixed(1)}%`
+          ),
+          tone: "caution",
+        };
+      }
       return { text: "NO SETUP - WAITING", tone: "neutral" };
     }
 
@@ -156,6 +179,15 @@ export function buildRealUnitBubbleText(
         return {
           text: clampBubbleText(`REPLAY STEP ${(ctx.replayStepIndex ?? 0) + 1}`),
           tone: "caution",
+        };
+      }
+      if (ctx.closestWatch) {
+        const sign = ctx.closestWatch.distancePct > 0 ? "+" : "";
+        return {
+          text: clampBubbleText(
+            `WATCH ${ctx.closestWatch.symbol} ${sign}${ctx.closestWatch.distancePct.toFixed(1)}%`
+          ),
+          tone: Math.abs(ctx.closestWatch.distancePct) <= 1.0 ? "positive" : "info",
         };
       }
       if (ctx.latestRun?.status === "completed") {

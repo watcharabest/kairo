@@ -76,12 +76,34 @@ def persist_proximity_radar(
     if db is None:
         return top_rows
 
+    db_columns = (
+        "patrol_run_id",
+        "symbol",
+        "market",
+        "strategy",
+        "current_price",
+        "entry_zone_low",
+        "entry_zone_high",
+        "trigger_price",
+        "distance_pct",
+        "proximity_score",
+        "regime_aligned",
+        "status",
+        "updated_at",
+    )
+    db_rows: list[dict[str, Any]] = []
+    for row in top_rows:
+        sanitized = {col: row.get(col) for col in db_columns if col in row}
+        if sanitized.get("strategy") == "EMA_PULLBACK_SHORT":
+            sanitized["strategy"] = "EMA_PULLBACK"
+        db_rows.append(sanitized)
+
     try:
         tbl = db.table("kairo_proximity_radar")
         if hasattr(tbl, "delete"):
             tbl.delete().neq("symbol", "__NEVER__").execute()
-        if top_rows:
-            db.table("kairo_proximity_radar").insert(top_rows).execute()
+        if db_rows:
+            db.table("kairo_proximity_radar").insert(db_rows).execute()
     except Exception as exc:
         logger.warning("Failed to persist kairo_proximity_radar snapshot: %s", exc)
 

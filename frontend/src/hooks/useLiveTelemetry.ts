@@ -169,6 +169,7 @@ const STAGE_TO_AGENT: Record<string, AgentId> = {
   auto_settlement: "catalyst",
   breakeven_armed: "catalyst",
   paper_order_opened: "catalyst",
+  sniper_watch_heartbeat: "catalyst",
   scan_complete: "catalyst",
 };
 

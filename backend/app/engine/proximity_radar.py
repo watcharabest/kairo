@@ -33,6 +33,7 @@ def compute_proximity_candidates(
     market: str,
     *,
     regime_aligned: bool = True,
+    enable_bear_short_playbook: bool = False,
 ) -> list[dict[str, Any]]:
     """Compute honest proximity radar candidates across all fetched watchlist assets.
 
@@ -129,9 +130,37 @@ def compute_proximity_candidates(
                         }
                     )
 
+        # Option C: Bear Short Pullback proximity (when macro regime is BEAR and playbook enabled)
+        if not regime_aligned and enable_bear_short_playbook:
+            if not (ema20 > ema50) and (ema20 < ema50 or close <= ema50 * 1.02):
+                entry_low = round(max(0.0001, ema20 - 0.3 * atr14), decimals)
+                entry_high = round(ema20 + 0.3 * atr14, decimals)
+                trigger_price = round(ema20, decimals)
+                dist_pct = round(_zone_distance_pct(close, entry_low, entry_high), 2)
+                per_symbol_options.append(
+                    {
+                        "symbol": symbol,
+                        "market": market_norm,
+                        "strategy": "EMA_PULLBACK_SHORT",
+                        "side": "SHORT",
+                        "current_price": round(close, decimals),
+                        "entry_zone_low": entry_low,
+                        "entry_zone_high": entry_high,
+                        "trigger_price": trigger_price,
+                        "distance_pct": dist_pct,
+                        "proximity_score": compute_proximity_score(dist_pct),
+                        "regime_aligned": True,
+                        "status": classify_proximity_status(dist_pct),
+                    }
+                )
+
         if per_symbol_options:
             per_symbol_options.sort(
-                key=lambda item: (abs(float(item["distance_pct"])), -float(item["proximity_score"]))
+                key=lambda item: (
+                    not bool(item.get("regime_aligned", True)),
+                    abs(float(item["distance_pct"])),
+                    -float(item["proximity_score"]),
+                )
             )
             candidates.append(per_symbol_options[0])
 

@@ -7,6 +7,7 @@ import type {
 
 export type ProximityStrategy =
   | "EMA_PULLBACK"
+  | "EMA_PULLBACK_SHORT"
   | "VOLATILITY_SQUEEZE"
   | "UNKNOWN";
 
@@ -60,21 +61,40 @@ export function rankProximityRadarItems(
   return valid.slice(0, Math.max(0, limit));
 }
 
-export function mapRadarRowToItem(row: ProximityRadarRow): ProximityRadarItem {
+export function mapRadarRowToItem(
+  row: ProximityRadarRow,
+  macroRegime?: MacroRegimeTelemetry | null
+): ProximityRadarItem {
+  const market: Market = row.market === "CRYPTO" ? "CRYPTO" : "US";
+  const regimeAligned = Boolean(row.regime_aligned);
+  const regimeEntry =
+    market === "CRYPTO" ? macroRegime?.crypto : macroRegime?.us;
+  let strategy: ProximityStrategy =
+    row.strategy === "VOLATILITY_SQUEEZE"
+      ? "VOLATILITY_SQUEEZE"
+      : row.strategy === "EMA_PULLBACK_SHORT"
+        ? "EMA_PULLBACK_SHORT"
+        : "EMA_PULLBACK";
+  if (
+    strategy === "EMA_PULLBACK" &&
+    regimeAligned &&
+    regimeEntry != null &&
+    regimeEntry.allow_longs === false
+  ) {
+    strategy = "EMA_PULLBACK_SHORT";
+  }
+
   return {
     symbol: row.symbol.toUpperCase(),
-    market: row.market === "CRYPTO" ? "CRYPTO" : "US",
-    strategy:
-      row.strategy === "VOLATILITY_SQUEEZE"
-        ? "VOLATILITY_SQUEEZE"
-        : "EMA_PULLBACK",
+    market,
+    strategy,
     currentPrice: Number(row.current_price),
     entryZoneLow: Number(row.entry_zone_low),
     entryZoneHigh: Number(row.entry_zone_high),
     triggerPrice: Number(row.trigger_price),
     distancePct: Number(row.distance_pct),
     proximityScore: Number(row.proximity_score),
-    regimeAligned: Boolean(row.regime_aligned),
+    regimeAligned,
     status: row.status,
     updatedAt: row.updated_at ?? row.created_at ?? null,
   };
@@ -83,13 +103,24 @@ export function mapRadarRowToItem(row: ProximityRadarRow): ProximityRadarItem {
 export function applyLivePricesToRadarItems(
   items: ProximityRadarItem[],
   livePricesBySymbol: Record<string, number | null | undefined>,
-  limit = 5
+  limit = 5,
+  macroRegime?: MacroRegimeTelemetry | null
 ): ProximityRadarItem[] {
   const updated = items.map((item) => {
+    const regimeEntry =
+      item.market === "CRYPTO" ? macroRegime?.crypto : macroRegime?.us;
+    const strategy: ProximityStrategy =
+      item.strategy === "EMA_PULLBACK" &&
+      item.regimeAligned &&
+      regimeEntry != null &&
+      regimeEntry.allow_longs === false
+        ? "EMA_PULLBACK_SHORT"
+        : item.strategy;
+
     const sym = item.symbol.toUpperCase();
     const live = livePricesBySymbol[sym];
     if (typeof live !== "number" || !Number.isFinite(live) || live <= 0) {
-      return item;
+      return strategy === item.strategy ? item : { ...item, strategy };
     }
 
     let distancePct = 0;
@@ -113,6 +144,7 @@ export function applyLivePricesToRadarItems(
 
     return {
       ...item,
+      strategy,
       currentPrice: live,
       distancePct,
       proximityScore,
@@ -126,6 +158,7 @@ export function applyLivePricesToRadarItems(
 function mapStrategyName(strategyName: string | undefined): ProximityStrategy {
   const lower = (strategyName ?? "").toLowerCase();
   if (lower.includes("squeeze")) return "VOLATILITY_SQUEEZE";
+  if (lower.includes("short")) return "EMA_PULLBACK_SHORT";
   if (lower.includes("ema") || lower.includes("pullback")) {
     return "EMA_PULLBACK";
   }
@@ -200,17 +233,24 @@ export function deriveProximityFromSignals(params: {
           ? "APPROACHING"
           : "WATCHING";
 
+    const strategy = mapStrategyName(pick.strategy_name);
     const regimeEntry =
       market === "CRYPTO"
         ? params.macroRegime?.crypto
         : params.macroRegime?.us;
     const regimeAligned =
-      regimeEntry != null ? Boolean(regimeEntry.allow_longs) : true;
+      strategy === "EMA_PULLBACK_SHORT"
+        ? regimeEntry != null
+          ? !regimeEntry.allow_longs
+          : true
+        : regimeEntry != null
+          ? Boolean(regimeEntry.allow_longs)
+          : true;
 
     mapped.push({
       symbol,
       market,
-      strategy: mapStrategyName(pick.strategy_name),
+      strategy,
       currentPrice,
       entryZoneLow: entryLow,
       entryZoneHigh: entryHigh,

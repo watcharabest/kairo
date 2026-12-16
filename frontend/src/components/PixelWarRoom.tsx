@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTerminalAudio } from "@/components/audio";
 import {
@@ -24,7 +24,11 @@ import {
   type BubbleTone,
 } from "@/components/warroom/speechBubbles";
 import { subscribeLiveTick } from "@/lib/liveTickBus";
-import type { BinanceTickerItem } from "@/hooks/useBinanceTicker";
+import type {
+  BinanceConnectionState,
+  BinanceTickerItem,
+} from "@/hooks/useBinanceTicker";
+import type { ProximityRadarItem } from "@/lib/proximityRadar";
 import type {
   AgentId,
   AgentLiveStatus,
@@ -33,6 +37,7 @@ import type {
   LatestRunTelemetry,
   MacroRegimeTelemetry,
   Market,
+  TradePick,
 } from "@/lib/types";
 
 interface PixelWarRoomProps {
@@ -40,6 +45,10 @@ interface PixelWarRoomProps {
   latestRun?: LatestRunTelemetry | null;
   macroRegime?: MacroRegimeTelemetry | null;
   cryptoTickers: BinanceTickerItem[];
+  wsState?: BinanceConnectionState;
+  radarItems?: ProximityRadarItem[];
+  activePicks?: Partial<TradePick>[];
+  livePricesBySymbol?: Record<string, number>;
   killSwitchActive: boolean;
   selectedAgentId: AgentId | null;
   isReplayMode: boolean;
@@ -661,6 +670,10 @@ export function PixelWarRoom({
   latestRun,
   macroRegime,
   cryptoTickers,
+  wsState = "connecting",
+  radarItems = [],
+  activePicks = [],
+  livePricesBySymbol = {},
   killSwitchActive,
   selectedAgentId,
   isReplayMode,
@@ -1128,6 +1141,56 @@ export function PixelWarRoom({
     selectedAgentId,
   });
 
+  const approvedWatches = useMemo(
+    () => activePicks.filter((p) => p.status === "approved" && p.symbol),
+    [activePicks]
+  );
+
+  const closestWatch = useMemo(() => {
+    let best: { symbol: string; distancePct: number; side?: string } | null = null;
+    for (const pick of approvedWatches) {
+      const sym = String(pick.symbol ?? "").toUpperCase();
+      const low = Number(pick.entry_low);
+      const high = Number(pick.entry_high);
+      if (!sym || !Number.isFinite(low) || !Number.isFinite(high) || low <= 0 || high <= 0) {
+        continue;
+      }
+      const live =
+        livePricesBySymbol[sym] ??
+        (typeof pick.last_watched_price === "number" ? pick.last_watched_price : null);
+      if (typeof live !== "number" || !Number.isFinite(live) || live <= 0) continue;
+      let dist = 0;
+      if (live > high) dist = ((live - high) / high) * 100;
+      else if (live < low) dist = ((live - low) / low) * 100;
+      if (!best || Math.abs(dist) < Math.abs(best.distancePct)) {
+        best = {
+          symbol: sym,
+          distancePct: Number(dist.toFixed(2)),
+          side: typeof pick.side === "string" ? pick.side : undefined,
+        };
+      }
+    }
+    return best;
+  }, [approvedWatches, livePricesBySymbol]);
+
+  const liveTickTotal = useMemo(
+    () => cryptoTickers.reduce((sum, t) => sum + (t.tickSeq || 0), 0),
+    [cryptoTickers]
+  );
+
+  const btcTicker = useMemo(
+    () => cryptoTickers.find((t) => t.symbol === "BTC"),
+    [cryptoTickers]
+  );
+
+  const topRadar = radarItems[0]
+    ? {
+        symbol: radarItems[0].symbol,
+        distancePct: radarItems[0].distancePct,
+        strategy: radarItems[0].strategy,
+      }
+    : null;
+
   const bubbleCtx = {
     agents,
     macroRegime,
@@ -1138,6 +1201,8 @@ export function PixelWarRoom({
     isReplayMode,
     activeEvent,
     replayStepIndex,
+    closestWatch,
+    topRadar,
   };
 
   return (
@@ -1395,6 +1460,47 @@ export function PixelWarRoom({
           </AnimatePresence>
         </div>
 
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-[#27272A] bg-[#09090B] px-2.5 py-1.5 font-mono text-[10px] tabular-nums">
+          <div data-testid="warroom-ws-pulse" className="flex items-center gap-2">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                wsState === "live"
+                  ? "bg-[#10B981] kairo-heartbeat"
+                  : wsState === "offline"
+                    ? "bg-[#F43F5E]"
+                    : "bg-[#F59E0B]"
+              }`}
+            />
+            <span className="font-semibold text-[#FAFAFA]">
+              {wsState === "live" ? "WS LIVE" : wsState === "offline" ? "WS OFFLINE" : "WS SYNC"}
+            </span>
+            <span className="text-[#71717A]">TICKS {liveTickTotal}</span>
+            {btcTicker?.price != null && (
+              <span className="text-[#10B981]">
+                BTC ${btcTicker.price.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+              </span>
+            )}
+          </div>
+          <div data-testid="warroom-watch-readout" className="flex items-center gap-2 text-[#A1A1AA]">
+            {approvedWatches.length > 0 ? (
+              <span>
+                WATCHING {approvedWatches.length}
+                {closestWatch
+                  ? ` | CLOSEST ${closestWatch.symbol} ${closestWatch.distancePct > 0 ? "+" : ""}${closestWatch.distancePct.toFixed(2)}%`
+                  : ""}
+              </span>
+            ) : topRadar ? (
+              <span>
+                RADAR LEAD {topRadar.symbol} (
+                {topRadar.strategy === "EMA_PULLBACK_SHORT" ? "SHORT" : "LONG"}){" "}
+                {topRadar.distancePct > 0 ? "+" : ""}
+                {topRadar.distancePct.toFixed(2)}%
+              </span>
+            ) : (
+              <span>0 ACTIVE WATCHES</span>
+            )}
+          </div>
+        </div>
         <div className="pointer-events-none mt-1.5 flex items-center justify-between px-1 font-mono text-[10px] text-[#71717A]">
           <span>
             CLICK ANY WORKSTATION TO OPEN GLASS-BOX FORMULA INSPECTOR

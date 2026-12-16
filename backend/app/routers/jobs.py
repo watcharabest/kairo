@@ -522,6 +522,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                         bear_universe,
                         body.market,
                         regime_aligned=False,
+                        enable_bear_short_playbook=settings.enable_bear_short_playbook,
                     )
                     persisted_radar = persist_proximity_radar(
                         db,
@@ -532,6 +533,20 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     )
                     radar_count = len(persisted_radar)
 
+                    _write_telemetry_log(
+                        db,
+                        run_id,
+                        stage="fetch_candles",
+                        agent_id="scout",
+                        state="PASS",
+                        market=body.market,
+                        ticker=next(iter(bear_universe.keys()), benchmark),
+                        formula="fetch_candles_batch(bear_watchlist)",
+                        summary=f"Scout loaded {len(bear_universe)} {body.market} assets for BEAR playbook & radar.",
+                        metrics={"scanned": len(bear_universe), "regime": "BEAR"},
+                        level="INFO",
+                    )
+
                     bear_short_picks: list[dict[str, Any]] = []
                     if settings.enable_bear_short_playbook and bear_universe:
                         bear_funding = (
@@ -539,11 +554,19 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                             if body.market == "CRYPTO" and settings.enable_crypto_funding_filter
                             else {}
                         )
+                        short_evaluated = len(bear_universe)
+                        funding_checked = 0
+                        funding_blocked = 0
+                        last_short_sym: str | None = None
+                        last_funding_sym: str | None = None
                         for b_sym, b_candles in bear_universe.items():
                             short_plan = evaluate_ema_pullback_short(b_sym, body.market, b_candles)
                             if short_plan is None:
                                 continue
+                            last_short_sym = b_sym
                             if body.market == "CRYPTO" and settings.enable_crypto_funding_filter:
+                                funding_checked += 1
+                                last_funding_sym = b_sym
                                 f_dec = evaluate_funding_filter(
                                     b_sym,
                                     "SHORT",
@@ -552,6 +575,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                                     crowded_short_threshold=settings.crypto_funding_crowded_short_threshold,
                                 )
                                 if f_dec.action == "BLOCK_CROWDED_SHORT":
+                                    funding_blocked += 1
                                     continue
                             short_sizing = calculate_position_size(
                                 equity=float(risk_state.get("starting_equity") or 10000.0),
@@ -585,6 +609,56 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                             if ins_short.data:
                                 short_row = ins_short.data[0]
                             bear_short_picks.append(short_row)
+
+                        _write_telemetry_log(
+                            db,
+                            run_id,
+                            stage="evaluate_rule",
+                            agent_id="strategist",
+                            state="ALERT" if bear_short_picks else "PASS",
+                            market=body.market,
+                            ticker=last_short_sym or next(iter(bear_universe.keys()), None),
+                            formula="close < EMA20 < EMA50 AND 35 <= RSI14 <= 58",
+                            summary=f"Bear Short Playbook evaluated {short_evaluated} assets: {len(bear_short_picks)} short setup(s) qualified.",
+                            metrics={
+                                "evaluated": short_evaluated,
+                                "short_picks": len(bear_short_picks),
+                                "mode": "BEAR_SHORT",
+                            },
+                            level="INFO",
+                        )
+                        if funding_checked > 0:
+                            _write_telemetry_log(
+                                db,
+                                run_id,
+                                stage="cro_guard",
+                                agent_id="risk_coach",
+                                state="REJECT" if (funding_blocked > 0 and not bear_short_picks) else "PASS",
+                                market=body.market,
+                                ticker=last_funding_sym,
+                                formula="funding_rate > crypto_funding_crowded_short_threshold",
+                                summary=f"Crypto Funding Guard checked {funding_checked} short candidate(s): {funding_blocked} blocked (crowded short).",
+                                metrics={
+                                    "funding_checked": funding_checked,
+                                    "funding_blocked": funding_blocked,
+                                    "action": "BLOCK_CROWDED_SHORT" if funding_blocked > 0 else "GUARD OK",
+                                },
+                                level="WARN" if funding_blocked > 0 else "INFO",
+                            )
+                        if bear_short_picks:
+                            _write_telemetry_log(
+                                db,
+                                run_id,
+                                stage="pick_created",
+                                agent_id="catalyst",
+                                state="ALERT",
+                                market=body.market,
+                                ticker=str(bear_short_picks[0].get("symbol") or ""),
+                                formula="bear_short_risk_multiplier == 0.5",
+                                summary=f"Created {len(bear_short_picks)} Bear Short pick(s) for operator review.",
+                                metrics={"bear_short_picks": len(bear_short_picks)},
+                                level="INFO",
+                            )
 
                     settlement_summary = settle_open_paper_trades(
                         db, market=body.market, run_id=run_id
@@ -2070,6 +2144,43 @@ def watch_approved_picks(
         candles_by_symbol={sym: [] for sym in live_prices_by_symbol},
         live_prices_by_symbol=live_prices_by_symbol,
     )
+
+    heartbeat_run_id = next(
+        (str(p.get("run_id") or "").strip() for p in approved_picks if p.get("run_id")),
+        "",
+    )
+    if heartbeat_run_id:
+        closest_item = min(
+            watch_results,
+            key=lambda item: (
+                abs(float(item["distance_to_entry_pct"]))
+                if item.get("distance_to_entry_pct") is not None
+                else float("inf")
+            ),
+        )
+        closest_dist = closest_item.get("distance_to_entry_pct")
+        _write_telemetry_log(
+            db,
+            heartbeat_run_id,
+            stage="sniper_watch_heartbeat",
+            agent_id="catalyst",
+            state="ALERT" if (entry_triggered > 0 or invalidated_count > 0) else "PASS",
+            market=str(closest_item.get("market") or "US"),
+            ticker=str(closest_item.get("symbol") or "") or None,
+            formula="entry_low <= live_price <= entry_high",
+            summary=(
+                f"Sniper Watch checked {len(approved_picks)} approved pick(s): "
+                f"{entry_triggered} hit, {invalidated_count} invalidated, {expired_count} expired."
+            ),
+            metrics={
+                "watched": len(approved_picks),
+                "entry_triggered": entry_triggered,
+                "invalidated": invalidated_count,
+                "expired": expired_count,
+                "closest_distance_pct": closest_dist,
+            },
+            level="INFO",
+        )
 
     return {
         "status": "ok",

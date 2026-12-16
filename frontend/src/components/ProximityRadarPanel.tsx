@@ -23,6 +23,8 @@ function strategyChipClass(strategy: ProximityStrategy): string {
   switch (strategy) {
     case "VOLATILITY_SQUEEZE":
       return "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#F59E0B]";
+    case "EMA_PULLBACK_SHORT":
+      return "border-[#F43F5E]/35 bg-[#F43F5E]/10 text-[#F43F5E]";
     case "EMA_PULLBACK":
       return "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#38BDF8]";
     default:
@@ -34,6 +36,8 @@ function formatStrategyChip(strategy: ProximityStrategy): string {
   switch (strategy) {
     case "EMA_PULLBACK":
       return "PULLBACK";
+    case "EMA_PULLBACK_SHORT":
+      return "BEAR PULLBACK";
     case "VOLATILITY_SQUEEZE":
       return "SQUEEZE";
     default:
@@ -164,6 +168,11 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
                         >
                           {formatStrategyChip(item.strategy)}
                         </span>
+                        {item.strategy === "EMA_PULLBACK_SHORT" && (
+                          <span className="rounded border border-[#F43F5E]/35 bg-[#F43F5E]/10 px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider text-[#F43F5E]">
+                            SHORT
+                          </span>
+                        )}
                         {!item.regimeAligned && (
                           <span className="rounded border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider text-[#F59E0B]">
                             REGIME HOLD

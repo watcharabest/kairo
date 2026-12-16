@@ -238,7 +238,7 @@ export interface ProximityRadarRow {
   patrol_run_id: string | null;
   symbol: string;
   market: Market;
-  strategy: "EMA_PULLBACK" | "VOLATILITY_SQUEEZE";
+  strategy: "EMA_PULLBACK" | "EMA_PULLBACK_SHORT" | "VOLATILITY_SQUEEZE";
   current_price: number;
   entry_zone_low: number;
   entry_zone_high: number;

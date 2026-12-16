@@ -169,7 +169,9 @@ export default function MonitorPage() {
     }
     if (radarRes.data) {
       setDbRadarItems(
-        (radarRes.data as ProximityRadarRow[]).map(mapRadarRowToItem)
+        (radarRes.data as ProximityRadarRow[]).map((row) =>
+          mapRadarRowToItem(row)
+        )
       );
     }
     if (ledgerRes.data) {
@@ -335,7 +337,12 @@ export default function MonitorPage() {
       }
     }
     if (dbRadarItems.length > 0) {
-      return applyLivePricesToRadarItems(dbRadarItems, livePricesBySymbol, 5);
+      return applyLivePricesToRadarItems(
+        dbRadarItems,
+        livePricesBySymbol,
+        5,
+        telemetry?.macro_regime
+      );
     }
     return deriveProximityFromSignals({
       picks: activePicks,
@@ -423,6 +430,10 @@ export default function MonitorPage() {
         latestRun={displayedLatestRun}
         macroRegime={telemetry?.macro_regime}
         cryptoTickers={cryptoTickers}
+        wsState={wsState}
+        radarItems={radarItems}
+        activePicks={activePicks}
+        livePricesBySymbol={cryptoPricesBySymbol}
         killSwitchActive={telemetry?.paper_ledger?.kill_switch_active ?? false}
         openPositionsCount={telemetry?.paper_ledger?.open_positions_count ?? 0}
         selectedAgentId={selectedAgentId}

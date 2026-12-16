@@ -718,3 +718,55 @@ def test_watch_approved_auto_expires_target_already_hit_long_and_short(
         assert r2.json()["watched"] == 0
     finally:
         app.dependency_overrides.pop(get_settings, None)
+
+
+def test_watch_approved_emits_sniper_heartbeat_when_active(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_db = _FakeDB()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    fake_db.tables["kairo_trade_picks"].append(
+        {
+            "id": "pick-hb-1",
+            "run_id": "run-hb-1",
+            "symbol": "SOLUSDT",
+            "market": "CRYPTO",
+            "entry_low": 140.0,
+            "entry_high": 145.0,
+            "stop_loss": 132.0,
+            "target_price": 165.0,
+            "status": "approved",
+            "entry_alert_sent_at": None,
+            "invalidated_at": None,
+            "approved_at": now_iso,
+            "created_at": now_iso,
+        }
+    )
+
+    monkeypatch.setattr(jobs_module, "get_supabase_admin", lambda: fake_db)
+    monkeypatch.setattr(
+        jobs_module,
+        "fetch_latest_prices_batch",
+        lambda _keys, **_kw: {("SOLUSDT", "CRYPTO"): 150.0},
+    )
+
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        _env_file=None, cron_secret="sniper-secret"  # type: ignore[call-arg]
+    )
+    try:
+        client = TestClient(app)
+        resp = client.post(
+            "/jobs/watch-approved",
+            headers={"X-Cron-Secret": "sniper-secret"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["watched"] == 1
+        hb_logs = [
+            row
+            for row in fake_db.tables["kairo_bot_logs"]
+            if row.get("stage") == "sniper_watch_heartbeat"
+        ]
+        assert len(hb_logs) == 1
+        assert hb_logs[0]["meta"]["telemetry"]["agent_id"] == "catalyst"
+    finally:
+        app.dependency_overrides.pop(get_settings, None)
