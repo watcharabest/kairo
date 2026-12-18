@@ -47,7 +47,7 @@ jobs:
       - name: Install lightweight bridge dependencies
         if: steps.check.outputs.should_run == 'true'
         run: |
-          python -m pip install --no-cache-dir supabase google-auth httpx
+          python -m pip install --no-cache-dir supabase google-auth requests httpx
 
       - name: Run Supabase to Google Sheets telemetry sync
         if: steps.check.outputs.should_run == 'true'
