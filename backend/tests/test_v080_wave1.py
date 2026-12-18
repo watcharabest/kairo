@@ -576,7 +576,27 @@ def test_post_mortem_all_8_categories_and_bounded_llm_caps() -> None:
         exit_reason="TIME_STOP", realized_r=-0.1, realized_pnl=-10.0, opened_at=t0, closed_at=t2,
     )
     assert r_time.mistake_category == "TIME_DECAY"
-    assert len(MISTAKE_CATEGORIES) == 8
+
+    # 9. BREAKEVEN_PROTECTED (both explicit breakeven_armed and MFE >= 1.0R near-zero SL_HIT)
+    r_be_armed = analyze_closed_trade_forensics(
+        symbol="SOLUSDT", asset_class="CRYPTO", side="SHORT", strategy="EMA_PULLBACK_SHORT",
+        entry_price=100.0, exit_price=99.98, initial_stop_loss=105.0, target_price=87.5,
+        exit_reason="SL_HIT", realized_r=0.0044, realized_pnl=0.20, opened_at=t0, closed_at=t2,
+        candles=[{"timestamp": t1, "high": 100.0, "low": 94.5, "close": 95.0}],
+        breakeven_armed=True,
+    )
+    assert r_be_armed.mistake_category == "BREAKEVEN_PROTECTED"
+    assert r_be_armed.forensics["breakeven_armed"] is True
+
+    r_be_inferred = analyze_closed_trade_forensics(
+        symbol="ETHUSDT", asset_class="CRYPTO", side="SHORT", strategy="EMA_PULLBACK_SHORT",
+        entry_price=100.0, exit_price=99.98, initial_stop_loss=105.0, target_price=87.5,
+        exit_reason="SL_HIT", realized_r=0.0042, realized_pnl=0.20, opened_at=t0, closed_at=t2,
+        candles=[{"timestamp": t1, "high": 100.5, "low": 93.0, "close": 94.0}],
+        breakeven_armed=False,
+    )
+    assert r_be_inferred.mistake_category == "BREAKEVEN_PROTECTED"
+    assert len(MISTAKE_CATEGORIES) == 9
 
     # Stage 1 persists even on LLM quota failure + Stage 2 respects per-scan cap & tier isolation
     reset_post_mortem_llm_budget()
@@ -616,6 +636,26 @@ def test_post_mortem_all_8_categories_and_bounded_llm_caps() -> None:
         )
     assert calls["n"] == 2  # Capped at per_scan_cap=2
     assert len(db.tables["kairo_agent_memory"]) == 4  # All 4 persisted deterministically
+    llm_rows = [r for r in db.tables["kairo_agent_memory"] if r.get("rule_source") == "LLM_TIER1"]
+    assert len(llm_rows) == 2
+
+    # Severe SHADOW_LAB loss (<= -0.95R) also upgrades to LLM_TIER1 when under caps
+    lab_counter = {"used": 0}
+    lab_row = svc.record_post_mortem_lesson(
+        {"trade_id": "t-lab-severe", "symbol": "ETHUSDT", "asset_class": "CRYPTO", "exit_reason": "SL_HIT", "realized_r": -1.05, "realized_pnl": -52.5, "price": 95.0, "initial_stop_loss": 95.0},
+        open_trade={"price": 100.0, "side": "LONG"},
+        ledger_tier="SHADOW_LAB",
+        sleeve_code="LAB_CRYPTO_MR_4H",
+        scan_llm_counter=lab_counter,
+    )
+    assert lab_row["rule_source"] == "LLM_TIER1"
+
+    # GeminiModelRouter clamps <10s timeout to >=10s (Google Gemini API minimum deadline)
+    from app.services.gemini_router import GeminiModelRouter, MIN_GEMINI_TIMEOUT_SEC
+    short_cfg = Settings(_env_file=None, gemini_api_key="test-key", gemini_request_timeout_sec=8.0)  # type: ignore[call-arg]
+    clamped_router = GeminiModelRouter(settings=short_cfg)
+    assert clamped_router._timeout_sec >= MIN_GEMINI_TIMEOUT_SEC
+    assert Settings(_env_file=None).post_mortem_llm_timeout_sec >= MIN_GEMINI_TIMEOUT_SEC  # type: ignore[call-arg]
 
     # SHADOW_LAB lessons must NEVER leak into Agent #07 Committee fetch
     committee_lessons = svc.fetch_relevant_lessons("BTCUSDT", limit=10)

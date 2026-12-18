@@ -2,6 +2,18 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [0.8.1] - 2026-12-18
+
+Targeted operational reliability fixes, post-mortem taxonomy upgrade, Crypto screener hygiene, Bridge hardening, and `/monitor` radar polish.
+
+### Reliability & Post-Mortem Enrichment
+- Fixed silent Stage-2 `LLM_TIER1` post-mortem failure: `post_mortem_llm_timeout_sec` (`8.0s`) violated Google Gemini API's 10s minimum server deadline (`400 INVALID_ARGUMENT`). Raised default to `12.0s`, clamped `GeminiModelRouter` minimum timeout to `10.0s`, and added structured warning logs on Stage-2 failure while preserving fail-open Stage-1 persistence and Tier-1 caps (`<= 10/day`, `<= 3/scan`).
+- Shifted `.github/workflows/kairo-scan.yml` cron schedules off top-of-hour GitHub Actions congestion (`47 14 * * 1-5` for US Daily, `23 0,4,8,12,16,20 * * *` for Crypto 4H) and updated the workflow `SCHEDULE_EXPR` routing match.
+- Excluded tokenized stock/ETF pairs (e.g., `NVDABUSDT`, `SOXLBUSDT`, `TSLABUSDT`, `AAPLBUSDT`, `SPYBUSDT`, `QQQBUSDT`) in `universe_data.py` while preserving genuine crypto `*BUSDT` pairs (`BNBUSDT`, `ARBUSDT`, `SHIBUSDT`).
+- Added `BREAKEVEN_PROTECTED` as the 9th canonical taxonomy category across `post_mortem.py`, `reflective_coach.py`, `mistakeLab.ts`, `MistakeLabPanel.tsx`, and `sync_ken_bridge.py`, and excluded breakeven-protected exits from win/loss/PF denominators in `edgeAnalytics.ts`, `mistakeLab.ts`, and `sync_ken_bridge.py` to prevent skewed win rates and misleading `0.00` PF readouts.
+- Hardened `load_service_account_info()` in `backend/scripts/sync_ken_bridge.py` to strip surrounding quotes/whitespace, auto-pad missing Base64 `=` padding, and accept raw JSON fallback.
+- Fixed ticker symbol truncation in `ProximityRadarPanel.tsx` (`shrink-0 whitespace-nowrap` + `lg:col-span-6` layout) while strictly adhering to `DESIGN.md`.
+
 ## [0.8.0] - 2026-12-16
 
 High-Visibility Quant Lab, Autonomous 3-Tier Shadow Ledger, and 2-Stage Mistake-Learning Engine (Waves 1 & 2).

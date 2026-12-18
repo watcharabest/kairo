@@ -88,10 +88,76 @@ EXCLUDED_CRYPTO_LEVERAGED_SUFFIXES: tuple[str, ...] = (
     "BEARUSDT",
 )
 
+# Genuine crypto assets ending in BUSDT that must never be filtered out.
+GENUINE_CRYPTO_BUSDT_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "BNBUSDT",
+        "ARBUSDT",
+        "SHIBUSDT",
+        "BOBUSDT",
+        "VIBUSDT",
+        "MOBUSDT",
+    }
+)
+
+# Explicit tokenized stock/ETF pairs (including leveraged ETFs and non-S&P500 tickers).
+TOKENIZED_EQUITY_CRYPTO_SYMBOLS: frozenset[str] = frozenset(
+    {
+        "NVDABUSDT",
+        "SOXLBUSDT",
+        "SOXSBUSDT",
+        "TSLABUSDT",
+        "AAPLBUSDT",
+        "COINBUSDT",
+        "SPYBUSDT",
+        "QQQBUSDT",
+        "IWMBUSDT",
+        "TQQQBUSDT",
+        "SQQQBUSDT",
+        "AMZNBUSDT",
+        "MSFTBUSDT",
+        "METABUSDT",
+        "GOOGLBUSDT",
+        "GOOGBUSDT",
+        "MSTRBUSDT",
+        "PLTRBUSDT",
+        "AMDBUSDT",
+        "INTCBUSDT",
+        "NFLXBUSDT",
+        "HOODBUSDT",
+        "CRCLBUSDT",
+        "GLDBUSDT",
+        "SLVBUSDT",
+        "TSMBUSDT",
+        "ARMBUSDT",
+        "BABABUSDT",
+    }
+)
+
+_US_EQUITY_TICKER_SET: frozenset[str] = frozenset(
+    sym.replace("-", "")
+    for sym in SP500_AND_NASDAQ100_US_UNIVERSE
+    if len(sym.replace("-", "")) >= 3
+)
+
 
 def get_us_baseline_universe() -> list[str]:
     """Return a deduplicated list of S&P 500 + Nasdaq 100 US tickers."""
     return list(SP500_AND_NASDAQ100_US_UNIVERSE)
+
+
+def is_tokenized_equity_crypto_symbol(symbol: str) -> bool:
+    """Return True if symbol is a tokenized/synthetic equity or ETF pair (e.g. NVDABUSDT, SOXLBUSDT)."""
+    sym = str(symbol or "").strip().upper()
+    if not sym or sym in GENUINE_CRYPTO_BUSDT_ALLOWLIST:
+        return False
+    if sym in TOKENIZED_EQUITY_CRYPTO_SYMBOLS:
+        return True
+    if sym.endswith("BUSDT"):
+        stem = sym[:-5]
+        if len(stem) >= 3 and stem in _US_EQUITY_TICKER_SET:
+            return True
+    return False
 
 
 def is_excluded_crypto_symbol(symbol: str) -> bool:
@@ -100,5 +166,7 @@ def is_excluded_crypto_symbol(symbol: str) -> bool:
     if not sym or not sym.endswith("USDT"):
         return True
     if sym in STABLECOIN_AND_EXCLUDED_CRYPTO:
+        return True
+    if is_tokenized_equity_crypto_symbol(sym):
         return True
     return sym.endswith(EXCLUDED_CRYPTO_LEVERAGED_SUFFIXES)

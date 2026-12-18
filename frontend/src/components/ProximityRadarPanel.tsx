@@ -152,42 +152,44 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
                 >
                   <div className="flex flex-col gap-2 lg:grid lg:grid-cols-12 lg:items-center lg:gap-3">
                     {/* Col 1: Rank, Symbol, Market, Strategy, Regime */}
-                    <div className="flex min-w-0 items-center justify-between gap-2 lg:col-span-5 lg:justify-start">
+                    <div className="flex min-w-0 items-center justify-between gap-2 lg:col-span-6 lg:justify-start">
                       <div className="flex min-w-0 items-center gap-2">
-                        <span className="font-mono text-[11px] tabular-nums text-[#71717A]">
+                        <span className="shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-[#71717A]">
                           {rankLabel}
                         </span>
-                        <span className="truncate font-mono text-xs font-semibold tracking-wide text-[#FAFAFA] group-hover:text-[#38BDF8]">
+                        <span className="shrink-0 whitespace-nowrap font-mono text-xs font-semibold tracking-wide text-[#FAFAFA] group-hover:text-[#38BDF8]">
                           {item.symbol}
                         </span>
-                        <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#A1A1AA]">
-                          {item.market}
-                        </span>
-                        <span
-                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${strategyChipClass(item.strategy)}`}
-                        >
-                          {formatStrategyChip(item.strategy)}
-                        </span>
-                        <span
-                          className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider ${
-                            item.side === "SHORT"
-                              ? "border-[#F43F5E]/35 bg-[#F43F5E]/10 text-[#F43F5E]"
-                              : "border-[#10B981]/30 bg-[#10B981]/10 text-[#10B981]"
-                          }`}
-                        >
-                          {item.side}
-                        </span>
-                        {!item.regimeAligned ? (
-                          <span className="rounded border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider text-[#F59E0B]">
-                            REGIME HOLD
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <span className="shrink-0 rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#A1A1AA]">
+                            {item.market}
                           </span>
-                        ) : (
-                          item.missReason && (
-                            <span className="hidden rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#A1A1AA] sm:inline-block">
-                              {item.missReason.replace(/_/g, " ")}
+                          <span
+                            className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${strategyChipClass(item.strategy)}`}
+                          >
+                            {formatStrategyChip(item.strategy)}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider ${
+                              item.side === "SHORT"
+                                ? "border-[#F43F5E]/35 bg-[#F43F5E]/10 text-[#F43F5E]"
+                                : "border-[#10B981]/30 bg-[#10B981]/10 text-[#10B981]"
+                            }`}
+                          >
+                            {item.side}
+                          </span>
+                          {!item.regimeAligned ? (
+                            <span className="shrink-0 rounded border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider text-[#F59E0B]">
+                              REGIME HOLD
                             </span>
-                          )
-                        )}
+                          ) : (
+                            item.missReason && (
+                              <span className="hidden max-w-[140px] truncate rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#A1A1AA] sm:inline-block">
+                                {item.missReason.replace(/_/g, " ")}
+                              </span>
+                            )
+                          )}
+                        </div>
                       </div>
                       <span
                         title={
@@ -202,7 +204,7 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
                     </div>
 
                     {/* Col 2: Live Price & Entry Zone */}
-                    <div className="flex items-center justify-between gap-2 font-mono text-xs tabular-nums lg:col-span-4 lg:justify-start lg:gap-4">
+                    <div className="flex items-center justify-between gap-2 font-mono text-xs tabular-nums lg:col-span-3 lg:justify-start lg:gap-3">
                       <span className="text-[#FAFAFA]">
                         <AnimatedNumber
                           value={item.currentPrice}

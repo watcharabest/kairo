@@ -29,6 +29,7 @@ CLOSE_EVENT_TYPES = frozenset(
 
 FAILURE_TAXONOMY_CATEGORIES: tuple[str, ...] = (
     "GOOD_EXECUTION",
+    "BREAKEVEN_PROTECTED",
     "STOP_TOO_TIGHT",
     "GAVE_BACK_PROFIT",
     "FAKEOUT",
@@ -261,21 +262,28 @@ def _summarize_tier_events(
         bkt["sum_mfe"] += mfe_r
         bkt["sum_mae"] += mae_r
 
-        if pnl > 0.0:
-            wins += 1
-            gross_profit += pnl
-            bkt["wins"] += 1
-            bkt["gross_profit"] += pnl
-        elif pnl < 0.0:
-            gross_loss += abs(pnl)
-            bkt["losses"] += 1
-            bkt["gross_loss"] += abs(pnl)
+        be_armed = bool(ev.get("breakeven_armed") or open_ev.get("breakeven_armed"))
+        is_breakeven = ev_type == "CLOSE_SL" and (
+            (be_armed and -0.10 <= r_val <= 0.20)
+            or (mfe_r >= 1.0 and -0.05 <= r_val <= 0.15)
+        )
+        if not is_breakeven:
+            if pnl > 0.0:
+                wins += 1
+                gross_profit += pnl
+                bkt["wins"] += 1
+                bkt["gross_profit"] += pnl
+            elif pnl < 0.0:
+                gross_loss += abs(pnl)
+                bkt["losses"] += 1
+                bkt["gross_loss"] += abs(pnl)
 
+    decisive_total = wins + sum(int(b["losses"]) for b in sleeves.values())
     tier_summary = {
         "open": len(open_by_id),
         "closed": closed_count,
         "pf": _compute_pf(gross_profit, gross_loss),
-        "win_rate": round(wins / closed_count, 4) if closed_count > 0 else 0.0,
+        "win_rate": round(wins / decisive_total, 4) if decisive_total > 0 else 0.0,
         "net_r": round(net_r, 4),
     }
     return tier_summary, sleeves
@@ -287,7 +295,7 @@ def build_telemetry_payloads(
     shadow_events: list[dict[str, Any]],
     memory_rows: list[dict[str, Any]],
     bot_runs: list[dict[str, Any]],
-    release_version: str = "v0.8.0",
+    release_version: str = "v0.8.1",
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Deterministically build all 4 Google Sheets tab payloads from Supabase rows."""
@@ -372,7 +380,7 @@ def build_telemetry_payloads(
                 closed_n,
                 wins_n,
                 losses_n,
-                round(wins_n / closed_n, 4) if closed_n > 0 else 0.0,
+                round(wins_n / (wins_n + losses_n), 4) if (wins_n + losses_n) > 0 else 0.0,
                 _compute_pf(bkt["gross_profit"], bkt["gross_loss"]),
                 avg_r,
                 round(bkt["sum_r"], 4),
@@ -382,7 +390,7 @@ def build_telemetry_payloads(
             ]
         )
 
-    # Failure_Taxonomy (A2:I) — always 8 canonical categories
+    # Failure_Taxonomy (A2:I) — always 9 canonical categories
     ordered_mem = sorted(
         memory_rows,
         key=lambda r: str(r.get("created_at") or ""),
@@ -480,7 +488,16 @@ def load_service_account_info() -> dict[str, Any] | None:
     """Load Google Service Account JSON from KEN_BRIDGE_SA_JSON_B64 or KEN_BRIDGE_SA_JSON_PATH."""
     b64_raw = (os.getenv("KEN_BRIDGE_SA_JSON_B64") or "").strip()
     if b64_raw:
-        decoded = base64.b64decode(b64_raw).decode("utf-8")
+        cleaned = b64_raw
+        if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ("'", '"'):
+            cleaned = cleaned[1:-1].strip()
+        if cleaned.startswith("{"):
+            return dict(json.loads(cleaned))
+        compact = "".join(cleaned.split())
+        pad = (-len(compact)) % 4
+        if pad:
+            compact += "=" * pad
+        decoded = base64.b64decode(compact).decode("utf-8")
         return dict(json.loads(decoded))
 
     path_raw = (os.getenv("KEN_BRIDGE_SA_JSON_PATH") or "").strip()
@@ -752,7 +769,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--summary", default="", help="Milestone summary for --mode doc-log.")
     parser.add_argument(
         "--release-version",
-        default=os.getenv("KAIRO_RELEASE_VERSION", "v0.8.0"),
+        default=os.getenv("KAIRO_RELEASE_VERSION", "v0.8.1"),
         help="Release version tag recorded in Overview_Daily.",
     )
     args = parser.parse_args(argv)

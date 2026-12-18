@@ -382,6 +382,7 @@ def settle_shadow_positions(
             candles=candles,
             entry_context=ctx,
             current_regime=current_regime,
+            breakeven_armed=(be_armed or decision.breakeven_triggered),
         )
 
         close_row: dict[str, Any] = {

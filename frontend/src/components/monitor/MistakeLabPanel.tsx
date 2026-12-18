@@ -70,19 +70,21 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
         </div>
       </div>
 
-      {/* Section 1: Failure Taxonomy Breakdown (8 Categories) */}
+      {/* Section 1: Failure Taxonomy Breakdown (9 Categories) */}
       <div className="border-b border-[#27272A] px-3.5 py-3 sm:px-4">
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#71717A]">
-          FAILURE TAXONOMY (8 CATEGORIES)
+          FAILURE TAXONOMY (9 CATEGORIES)
         </p>
         <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {summary.taxonomyBuckets.map((bucket) => {
             const ratio = bucket.count > 0 ? Math.max(0.06, bucket.count / maxCatCount) : 0;
             const barColor = bucket.isPositive
               ? "bg-[#10B981]"
-              : bucket.totalR < 0
-                ? "bg-[#F43F5E]"
-                : "bg-[#F59E0B]";
+              : bucket.isNeutral
+                ? "bg-[#22D3EE]"
+                : bucket.totalR < 0
+                  ? "bg-[#F43F5E]"
+                  : "bg-[#F59E0B]";
             return (
               <div
                 key={bucket.category}
@@ -225,7 +227,15 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
                       <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 text-[9px] uppercase text-[#A1A1AA]">
                         {lesson.sleeve_code || lesson.strategy}
                       </span>
-                      <span className="rounded border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-1.5 py-0.5 text-[9px] uppercase text-[#F59E0B]">
+                      <span
+                        className={`rounded border px-1.5 py-0.5 text-[9px] uppercase ${
+                          lesson.mistake_category === "GOOD_EXECUTION"
+                            ? "border-[#10B981]/35 bg-[#10B981]/10 text-[#10B981]"
+                            : lesson.mistake_category === "BREAKEVEN_PROTECTED"
+                              ? "border-[#22D3EE]/35 bg-[#22D3EE]/10 text-[#22D3EE]"
+                              : "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#F59E0B]"
+                        }`}
+                      >
                         {lesson.mistake_category}
                       </span>
                     </div>

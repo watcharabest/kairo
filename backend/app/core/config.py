@@ -119,7 +119,7 @@ class Settings(BaseSettings):
     shadow_lab_max_new_per_scan: int = 2
     post_mortem_llm_daily_cap: int = 10
     post_mortem_llm_per_scan_cap: int = 3
-    post_mortem_llm_timeout_sec: float = 8.0
+    post_mortem_llm_timeout_sec: float = 12.0
 
     @property
     def resolved_execution_mode(self) -> str:

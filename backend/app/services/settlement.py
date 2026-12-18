@@ -849,6 +849,7 @@ def settle_open_paper_trades(
             candles=candle_cache.get(symbol),
             entry_context=trade.get("entry_context") if isinstance(trade.get("entry_context"), dict) else {},
             current_regime=current_regime,
+            breakeven_armed=effective_be_armed,
         )
         close_row: dict[str, Any] = {
             "trade_id": trade_id,

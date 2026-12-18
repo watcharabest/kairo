@@ -253,9 +253,9 @@ def test_build_telemetry_payloads_overview_sleeves_taxonomy_and_lessons():
     assert sleeve_by_key[("SHADOW_LAB", "LAB_CRYPTO_MR_4H")]["avg_mfe_r"] == 0.9
     assert sleeve_by_key[("SHADOW_LAB", "LAB_CRYPTO_MR_4H")]["avg_mae_r"] == -0.25
 
-    # 3. Failure_Taxonomy always has all 8 canonical categories
+    # 3. Failure_Taxonomy always has all 9 canonical categories
     tax_rows = payloads["Failure_Taxonomy"]["rows"]
-    assert len(tax_rows) == 8
+    assert len(tax_rows) == 9
     assert [r[0] for r in tax_rows] == list(bridge.FAILURE_TAXONOMY_CATEGORIES)
     assert sum(r[1] for r in tax_rows) == 65
 
@@ -413,7 +413,7 @@ def test_cli_dry_run_and_skip_if_unconfigured(monkeypatch, capsys):
     assert rc2 == 0
     out2 = json.loads(capsys.readouterr().out)
     assert out2["dry_run"] is True
-    assert len(out2["payloads"]["Failure_Taxonomy"]["rows"]) == 8
+    assert len(out2["payloads"]["Failure_Taxonomy"]["rows"]) == 9
 
     # 3. telemetry --skip-if-unconfigured returns 0 when secrets absent
     monkeypatch.delenv("KEN_BRIDGE_SHEET_ID", raising=False)
@@ -445,3 +445,80 @@ def test_bridge_security_and_hygiene():
     # .gitignore protects Service Account JSON keys
     assert "*service-account*.json" in gitignore_text
     assert "*.sa.json" in gitignore_text
+
+
+def test_load_service_account_info_unpadded_quoted_and_raw_json(monkeypatch):
+    import base64
+
+    sa_payload = {"type": "service_account", "client_email": "kairo@example.iam.gserviceaccount.com"}
+    raw_json = json.dumps(sa_payload)
+    b64_padded = base64.b64encode(raw_json.encode("utf-8")).decode("ascii")
+    b64_unpadded = b64_padded.rstrip("=")
+
+    monkeypatch.delenv("KEN_BRIDGE_SA_JSON_PATH", raising=False)
+
+    # 1. Unpadded Base64
+    monkeypatch.setenv("KEN_BRIDGE_SA_JSON_B64", b64_unpadded)
+    assert bridge.load_service_account_info() == sa_payload
+
+    # 2. Quoted + whitespace/newline wrapped Base64
+    wrapped = f'  "{b64_unpadded[:12]}\n  {b64_unpadded[12:]}"  '
+    monkeypatch.setenv("KEN_BRIDGE_SA_JSON_B64", wrapped)
+    assert bridge.load_service_account_info() == sa_payload
+
+    # 3. Raw JSON fallback
+    monkeypatch.setenv("KEN_BRIDGE_SA_JSON_B64", f"  {raw_json}  ")
+    assert bridge.load_service_account_info() == sa_payload
+
+
+def test_breakeven_exits_do_not_skew_win_rate_or_pf():
+    events = [
+        {
+            "trade_id": "be-1",
+            "tier": "SHADOW_CORE",
+            "sleeve_code": "EMA_PULLBACK_SHORT",
+            "symbol": "SOLUSDT",
+            "asset_class": "CRYPTO",
+            "event_type": "OPEN",
+            "side": "SHORT",
+            "quantity": 1.0,
+            "price": 100.0,
+            "initial_stop_loss": 105.0,
+            "created_at": "2026-04-19T10:00:00+00:00",
+        },
+        {
+            "trade_id": "be-1",
+            "tier": "SHADOW_CORE",
+            "sleeve_code": "EMA_PULLBACK_SHORT",
+            "symbol": "SOLUSDT",
+            "asset_class": "CRYPTO",
+            "event_type": "CLOSE_SL",
+            "side": "SHORT",
+            "quantity": 1.0,
+            "price": 99.98,
+            "breakeven_armed": True,
+            "realized_pnl": 0.20,
+            "realized_r": 0.0044,
+            "mfe_r": 1.096,
+            "mae_r": 0.0,
+            "created_at": "2026-04-20T08:00:00+00:00",
+        },
+        *_make_shadow_trade(
+            trade_id="loss-1",
+            tier="SHADOW_CORE",
+            sleeve_code="EMA_PULLBACK_SHORT",
+            realized_pnl=-50.0,
+            realized_r=-1.0,
+        ),
+    ]
+    payloads = bridge.build_telemetry_payloads(
+        paper_events=[],
+        shadow_events=events,
+        memory_rows=[],
+        bot_runs=[],
+        now=FIXED_NOW,
+    )
+    ov = dict(zip(payloads["Overview_Daily"]["headers"], payloads["Overview_Daily"]["row"]))
+    assert ov["shadow_core_closed"] == 2
+    assert ov["shadow_core_win_rate"] == 0.0
+    assert ov["shadow_core_pf"] == 0.0

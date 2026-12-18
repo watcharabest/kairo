@@ -2,6 +2,7 @@ import type { AgentMemoryRow, EdgeAnalyticsTier } from "@/lib/types";
 
 export const FAILURE_TAXONOMY_CATEGORIES = [
   "GOOD_EXECUTION",
+  "BREAKEVEN_PROTECTED",
   "STOP_TOO_TIGHT",
   "GAVE_BACK_PROFIT",
   "FAKEOUT",
@@ -16,6 +17,7 @@ export type FailureTaxonomyCategory =
 
 const CATEGORY_LABELS: Record<FailureTaxonomyCategory, string> = {
   GOOD_EXECUTION: "Good Execution",
+  BREAKEVEN_PROTECTED: "Breakeven Protected",
   STOP_TOO_TIGHT: "Stop Too Tight",
   GAVE_BACK_PROFIT: "Gave Back Profit",
   FAKEOUT: "Fakeout",
@@ -32,6 +34,7 @@ export interface TaxonomyBucket {
   totalR: number;
   sharePct: number;
   isPositive: boolean;
+  isNeutral: boolean;
 }
 
 export type SleeveHealthStatus =
@@ -148,8 +151,13 @@ export function aggregateMistakeLab(
       sumMae: 0,
     };
     existing.totalTrades += 1;
-    if (pnlR > 0) existing.wins += 1;
-    else if (pnlR < 0) existing.losses += 1;
+    const isBreakeven =
+      cat === "BREAKEVEN_PROTECTED" ||
+      (Math.abs(pnlR) <= 0.05 && mfeR >= 1.0);
+    if (!isBreakeven) {
+      if (pnlR > 0) existing.wins += 1;
+      else if (pnlR < 0) existing.losses += 1;
+    }
     existing.sumR += pnlR;
     existing.sumMfe += mfeR;
     existing.sumMae += maeR;
@@ -170,6 +178,7 @@ export function aggregateMistakeLab(
             ? Number(((entry.count / totalLessons) * 100).toFixed(1))
             : 0,
         isPositive: category === "GOOD_EXECUTION",
+        isNeutral: category === "BREAKEVEN_PROTECTED",
       };
     }
   );
@@ -179,13 +188,14 @@ export function aggregateMistakeLab(
       const avgR = s.totalTrades > 0 ? s.sumR / s.totalTrades : 0;
       const avgMfeR = s.totalTrades > 0 ? s.sumMfe / s.totalTrades : 0;
       const avgMaeR = s.totalTrades > 0 ? s.sumMae / s.totalTrades : 0;
+      const decisive = s.wins + s.losses;
       return {
         sleeveCode: s.sleeveCode,
         tier: s.tier,
         totalTrades: s.totalTrades,
         wins: s.wins,
         losses: s.losses,
-        winRate: s.totalTrades > 0 ? s.wins / s.totalTrades : 0,
+        winRate: decisive > 0 ? s.wins / decisive : 0,
         avgR: Number(avgR.toFixed(2)),
         avgMfeR: Number(avgMfeR.toFixed(2)),
         avgMaeR: Number(avgMaeR.toFixed(2)),

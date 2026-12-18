@@ -87,6 +87,20 @@ def test_baseline_universe_integrity_and_crypto_exclusions() -> None:
     assert is_excluded_crypto_symbol("BTC/USDT") is False
     assert is_excluded_crypto_symbol("ETHBTC") is True
 
+    # Tokenized stock/ETF perpetuals must be excluded, while genuine crypto *BUSDT pairs stay eligible
+    for tokenized in (
+        "NVDABUSDT",
+        "SOXLBUSDT",
+        "TSLABUSDT",
+        "AAPLBUSDT",
+        "COINBUSDT",
+        "SPYBUSDT",
+        "QQQBUSDT",
+    ):
+        assert is_excluded_crypto_symbol(tokenized) is True
+    for genuine_crypto in ("BNBUSDT", "ARBUSDT", "SHIBUSDT", "ETHUSDT", "SOLUSDT"):
+        assert is_excluded_crypto_symbol(genuine_crypto) is False
+
 
 def test_screen_us_universe_chunking_filters_and_top_30_cap() -> None:
     tickers = [f"SYM{i:03d}" for i in range(105)]

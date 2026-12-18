@@ -18,6 +18,9 @@ export interface LedgerAnalyticsEvent {
   exit_fee_usd?: number | null;
   slippage_usd?: number | null;
   initial_stop_loss?: number | null;
+  breakeven_armed?: boolean | null;
+  mfe_r?: number | null;
+  exit_reason?: string | null;
   strategy_name?: string | null;
   sleeve_code?: string | null;
   created_at?: string | null;
@@ -44,6 +47,22 @@ function computeProfitFactor(grossProfit: number, grossLoss: number): number {
   return 0;
 }
 
+function isBreakevenProtectedExit(
+  ev: LedgerAnalyticsEvent,
+  openEv: LedgerAnalyticsEvent | undefined,
+  rVal: number
+): boolean {
+  const evType = String(ev.event_type ?? "").toUpperCase().trim();
+  const exitReason = String(ev.exit_reason ?? "").toUpperCase().trim();
+  if (evType !== "CLOSE_SL" && exitReason !== "SL_HIT") return false;
+  const beArmed = Boolean(ev.breakeven_armed ?? openEv?.breakeven_armed);
+  const mfeR = Number(ev.mfe_r ?? 0) || 0;
+  return (
+    (beArmed && rVal >= -0.1 && rVal <= 0.2) ||
+    (mfeR >= 1.0 && rVal >= -0.05 && rVal <= 0.15)
+  );
+}
+
 export function computeEdgeMetricsFromLedger(
   events: ReadonlyArray<LedgerAnalyticsEvent>,
   startingEquity = 10000,
@@ -61,7 +80,7 @@ export function computeEdgeMetricsFromLedger(
   const openById = new Map<string, LedgerAnalyticsEvent>();
   const buckets = new Map<
     string,
-    Array<{ pnl: number; fees: number; slippage: number; r: number }>
+    Array<{ pnl: number; fees: number; slippage: number; r: number; isBreakeven: boolean }>
   >(defaultStrategies.map((s) => [s, []]));
 
   let equity = startingEquity;
@@ -110,7 +129,8 @@ export function computeEdgeMetricsFromLedger(
       rVal = riskUsd > 0 ? pnl / riskUsd : 0;
     }
 
-    list.push({ pnl, fees, slippage, r: rVal });
+    const isBreakeven = isBreakevenProtectedExit(ev, openEv, rVal);
+    list.push({ pnl, fees, slippage, r: rVal, isBreakeven });
     buckets.set(strat, list);
 
     equity += pnl;
@@ -122,7 +142,13 @@ export function computeEdgeMetricsFromLedger(
   }
 
   const strategies: StrategyEdgeMetrics[] = [];
-  const allTrades: Array<{ pnl: number; fees: number; slippage: number; r: number }> = [];
+  const allTrades: Array<{
+    pnl: number;
+    fees: number;
+    slippage: number;
+    r: number;
+    isBreakeven: boolean;
+  }> = [];
 
   const baseOrder = [...defaultStrategies];
   const extraStrats = [...buckets.keys()]
@@ -149,23 +175,29 @@ export function computeEdgeMetricsFromLedger(
       continue;
     }
 
-    const wins = trades.filter((t) => t.pnl > 0).length;
-    const losses = trades.filter((t) => t.pnl < 0).length;
-    const gp = trades.filter((t) => t.pnl > 0).reduce((s, t) => s + t.pnl, 0);
+    const decisiveTrades = trades.filter((t) => !t.isBreakeven);
+    const wins = decisiveTrades.filter((t) => t.pnl > 0).length;
+    const losses = decisiveTrades.filter((t) => t.pnl < 0).length;
+    const gp = decisiveTrades
+      .filter((t) => t.pnl > 0)
+      .reduce((s, t) => s + t.pnl, 0);
     const gl = Math.abs(
-      trades.filter((t) => t.pnl < 0).reduce((s, t) => s + t.pnl, 0)
+      decisiveTrades
+        .filter((t) => t.pnl < 0)
+        .reduce((s, t) => s + t.pnl, 0)
     );
     const totalPnl = trades.reduce((s, t) => s + t.pnl, 0);
     const totalFees = trades.reduce((s, t) => s + t.fees, 0);
     const totalSlip = trades.reduce((s, t) => s + t.slippage, 0);
     const avgR = trades.reduce((s, t) => s + t.r, 0) / n;
+    const decisiveCount = wins + losses;
 
     strategies.push({
       strategy_name: stratName,
       total_trades: n,
       winning_trades: wins,
       losing_trades: losses,
-      win_rate: Number((wins / n).toFixed(4)),
+      win_rate: decisiveCount > 0 ? Number((wins / decisiveCount).toFixed(4)) : 0,
       profit_factor: computeProfitFactor(gp, gl),
       expectancy_usd: Number((totalPnl / n).toFixed(4)),
       total_pnl_usd: Number(totalPnl.toFixed(4)),
@@ -196,12 +228,17 @@ export function computeEdgeMetricsFromLedger(
     };
   }
 
-  const totalWins = allTrades.filter((t) => t.pnl > 0).length;
-  const totalGp = allTrades
+  const allDecisive = allTrades.filter((t) => !t.isBreakeven);
+  const totalWins = allDecisive.filter((t) => t.pnl > 0).length;
+  const totalLosses = allDecisive.filter((t) => t.pnl < 0).length;
+  const totalDecisive = totalWins + totalLosses;
+  const totalGp = allDecisive
     .filter((t) => t.pnl > 0)
     .reduce((s, t) => s + t.pnl, 0);
   const totalGl = Math.abs(
-    allTrades.filter((t) => t.pnl < 0).reduce((s, t) => s + t.pnl, 0)
+    allDecisive
+      .filter((t) => t.pnl < 0)
+      .reduce((s, t) => s + t.pnl, 0)
   );
   const overallPnl = allTrades.reduce((s, t) => s + t.pnl, 0);
   const overallFees = allTrades.reduce((s, t) => s + t.fees, 0);
@@ -213,7 +250,7 @@ export function computeEdgeMetricsFromLedger(
     generated_at: new Date().toISOString(),
     execution_mode: executionMode,
     total_closed_trades: totalN,
-    win_rate: Number((totalWins / totalN).toFixed(4)),
+    win_rate: totalDecisive > 0 ? Number((totalWins / totalDecisive).toFixed(4)) : 0,
     profit_factor: computeProfitFactor(totalGp, totalGl),
     expectancy_usd: Number((overallPnl / totalN).toFixed(4)),
     total_pnl_usd: Number(overallPnl.toFixed(4)),

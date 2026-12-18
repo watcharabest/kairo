@@ -16,6 +16,8 @@ from app.core.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
 
+MIN_GEMINI_TIMEOUT_SEC = 10.0
+
 T = TypeVar("T", bound=BaseModel)
 
 
@@ -119,7 +121,7 @@ class GeminiModelRouter:
             Tier.WORKER: max(1, int(cfg.gemini_tier1_daily_budget)),
             Tier.JUDGE: max(1, int(cfg.gemini_tier2_daily_budget)),
         }
-        self._timeout_sec = max(1.0, float(cfg.gemini_request_timeout_sec))
+        self._timeout_sec = max(MIN_GEMINI_TIMEOUT_SEC, float(cfg.gemini_request_timeout_sec))
         self._cooldown_sec = max(0.0, float(cfg.gemini_cooldown_seconds))
         self._tier2_per_model_rpm_cap = max(1, int(cfg.gemini_tier2_per_model_rpm_cap))
         self._tier2_per_model_daily_cap = max(1, int(cfg.gemini_tier2_per_model_daily_cap))

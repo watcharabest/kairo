@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 MistakeCategory = Literal[
     "GOOD_EXECUTION",
+    "BREAKEVEN_PROTECTED",
     "STOP_TOO_TIGHT",
     "GAVE_BACK_PROFIT",
     "FAKEOUT",
@@ -19,6 +20,7 @@ MistakeCategory = Literal[
 
 MISTAKE_CATEGORIES: tuple[MistakeCategory, ...] = (
     "GOOD_EXECUTION",
+    "BREAKEVEN_PROTECTED",
     "STOP_TOO_TIGHT",
     "GAVE_BACK_PROFIT",
     "FAKEOUT",
@@ -88,8 +90,9 @@ def analyze_closed_trade_forensics(
     candles: list[dict[str, Any]] | None = None,
     entry_context: dict[str, Any] | None = None,
     current_regime: str | None = None,
+    breakeven_armed: bool = False,
 ) -> PostMortemForensics:
-    """Compute MFE/MAE, hold duration, regime transition, and 8-category mistake taxonomy."""
+    """Compute MFE/MAE, hold duration, regime transition, and 9-category mistake taxonomy."""
     sym = symbol.upper().strip()
     asset_norm = "CRYPTO" if str(asset_class).upper().strip() == "CRYPTO" else "US"
     side_norm: Literal["LONG", "SHORT"] = (
@@ -199,9 +202,15 @@ def analyze_closed_trade_forensics(
         elif side_norm == "SHORT" and funding_rate <= -0.0003:
             adverse_funding = True
 
-    # Deterministic 8-category classification
+    # Deterministic 9-category classification
     category: MistakeCategory
-    if reason_norm == "TP_HIT" and realized_r > 0.0:
+    is_breakeven_exit = reason_norm == "SL_HIT" and (
+        (breakeven_armed and -0.10 <= realized_r <= 0.20)
+        or (mfe_r >= 1.0 and -0.05 <= realized_r <= 0.15)
+    )
+    if is_breakeven_exit:
+        category = "BREAKEVEN_PROTECTED"
+    elif reason_norm == "TP_HIT" and realized_r > 0.0:
         if planned_rr is not None and planned_rr > 0.0 and realized_r < 0.5 * planned_rr:
             category = "BAD_RR_REALIZATION"
         else:
@@ -257,6 +266,7 @@ def analyze_closed_trade_forensics(
         "funding_rate": funding_rate,
         "planned_rr": planned_rr,
         "post_stop_recovered": post_stop_recovered,
+        "breakeven_armed": bool(breakeven_armed),
     }
 
     return PostMortemForensics(

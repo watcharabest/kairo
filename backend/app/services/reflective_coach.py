@@ -58,6 +58,7 @@ class TradeLessonOutput(BaseModel):
     mistake_category: Literal[
         "NONE",
         "GOOD_EXECUTION",
+        "BREAKEVEN_PROTECTED",
         "STOP_TOO_TIGHT",
         "GAVE_BACK_PROFIT",
         "FAKEOUT",
@@ -219,6 +220,9 @@ class ReflectiveMemoryService:
             candles=candles,
             entry_context=entry_context,
             current_regime=current_regime,
+            breakeven_armed=bool(
+                closed_trade.get("breakeven_armed") or open_ev.get("breakeven_armed")
+            ),
         )
 
         row: dict[str, Any] = {
@@ -233,7 +237,7 @@ class ReflectiveMemoryService:
             "mistake_category": pm.mistake_category,
             "lesson_summary": pm.lesson_summary,
             "tags": pm.tags[:4],
-            "model_used": "deterministic-v080",
+            "model_used": "deterministic-v081",
             "ledger_tier": ledger_tier,
             "sleeve_code": sleeve_code or strategy,
             "rule_source": "DETERMINISTIC",
@@ -252,7 +256,7 @@ class ReflectiveMemoryService:
             except Exception as db_exc:
                 logger.warning("Post-mortem DB insert skipped for %s (%s).", symbol, db_exc)
 
-        # Stage 2: Bounded Tier-1 LLM synthesis (fail-open, <=10/day, <=3/scan, <=8s timeout)
+        # Stage 2: Bounded Tier-1 LLM synthesis (fail-open, <=10/day, <=3/scan, >=10s Gemini deadline)
         llm_eligible = (
             self._settings.enable_reflective_memory
             and (
@@ -261,55 +265,75 @@ class ReflectiveMemoryService:
             )
             and (self._router is not None or bool(self._settings.resolved_llm_api_key))
         )
-        if llm_eligible and _consume_post_mortem_llm_slot(
-            daily_cap=self._settings.post_mortem_llm_daily_cap,
-            per_scan_cap=self._settings.post_mortem_llm_per_scan_cap,
-            scan_llm_counter=scan_llm_counter,
-        ):
-            try:
-                router = self._router
-                if router is None:
-                    capped_settings = self._settings.model_copy(
-                        update={
-                            "gemini_request_timeout_sec": min(
-                                float(self._settings.gemini_request_timeout_sec),
-                                float(self._settings.post_mortem_llm_timeout_sec),
-                            )
-                        }
+        if llm_eligible:
+            if not _consume_post_mortem_llm_slot(
+                daily_cap=self._settings.post_mortem_llm_daily_cap,
+                per_scan_cap=self._settings.post_mortem_llm_per_scan_cap,
+                scan_llm_counter=scan_llm_counter,
+            ):
+                logger.info(
+                    "Post-mortem Stage 2 LLM cap reached [symbol=%s tier=%s sleeve=%s daily_cap=%d per_scan_cap=%d]; keeping Stage 1 DETERMINISTIC.",
+                    symbol,
+                    ledger_tier,
+                    strategy,
+                    self._settings.post_mortem_llm_daily_cap,
+                    self._settings.post_mortem_llm_per_scan_cap,
+                )
+            else:
+                effective_timeout = max(
+                    10.0,
+                    min(
+                        float(self._settings.gemini_request_timeout_sec),
+                        float(self._settings.post_mortem_llm_timeout_sec),
+                    ),
+                )
+                try:
+                    router = self._router
+                    if router is None:
+                        capped_settings = self._settings.model_copy(
+                            update={"gemini_request_timeout_sec": effective_timeout}
+                        )
+                        router = GeminiModelRouter(settings=capped_settings)
+                    prompt = (
+                        f"You are Sub-Agent 08-B (Reflective Memory Coach) for Kairo.\n"
+                        f"Refine this deterministic trade post-mortem into a crisp 1-2 sentence actionable rule.\n"
+                        f"Deterministic Forensics:\n{json.dumps(pm.forensics, default=str, indent=2)}\n"
+                        f"Initial Classification: {pm.mistake_category}\n"
+                        f"Initial Summary: {pm.lesson_summary}"
                     )
-                    router = GeminiModelRouter(settings=capped_settings)
-                prompt = (
-                    f"You are Sub-Agent 08-B (Reflective Memory Coach) for Kairo.\n"
-                    f"Refine this deterministic trade post-mortem into a crisp 1-2 sentence actionable rule.\n"
-                    f"Deterministic Forensics:\n{json.dumps(pm.forensics, default=str, indent=2)}\n"
-                    f"Initial Classification: {pm.mistake_category}\n"
-                    f"Initial Summary: {pm.lesson_summary}"
-                )
-                res = router.generate_structured(
-                    Tier.WORKER,
-                    prompt,
-                    TradeLessonOutput,
-                    system_instruction="You are a quantitative trading post-mortem coach. Return valid JSON only.",
-                    temperature=0.2,
-                )
-                refined_summary = res.data.lesson_summary.strip()
-                if refined_summary:
-                    row["lesson_summary"] = refined_summary
-                    row["rule_source"] = "LLM_TIER1"
-                    row["model_used"] = res.telemetry.model_used
-                    if self._db is not None and persisted_id:
-                        try:
-                            self._db.table("kairo_agent_memory").update(
-                                {
-                                    "lesson_summary": refined_summary,
-                                    "rule_source": "LLM_TIER1",
-                                    "model_used": res.telemetry.model_used,
-                                }
-                            ).eq("id", persisted_id).execute()
-                        except Exception as upd_exc:
-                            logger.warning("Post-mortem Stage 2 DB update skipped (%s).", upd_exc)
-            except (GeminiRouterError, Exception) as exc:
-                logger.warning("Post-mortem Stage 2 LLM skipped for %s (%s); keeping Stage 1.", symbol, exc)
+                    res = router.generate_structured(
+                        Tier.WORKER,
+                        prompt,
+                        TradeLessonOutput,
+                        system_instruction="You are a quantitative trading post-mortem coach. Return valid JSON only.",
+                        temperature=0.2,
+                    )
+                    refined_summary = res.data.lesson_summary.strip()
+                    if refined_summary:
+                        row["lesson_summary"] = refined_summary
+                        row["rule_source"] = "LLM_TIER1"
+                        row["model_used"] = res.telemetry.model_used
+                        if self._db is not None and persisted_id:
+                            try:
+                                self._db.table("kairo_agent_memory").update(
+                                    {
+                                        "lesson_summary": refined_summary,
+                                        "rule_source": "LLM_TIER1",
+                                        "model_used": res.telemetry.model_used,
+                                    }
+                                ).eq("id", persisted_id).execute()
+                            except Exception as upd_exc:
+                                logger.warning("Post-mortem Stage 2 DB update skipped (%s).", upd_exc)
+                except (GeminiRouterError, Exception) as exc:
+                    logger.warning(
+                        "Post-mortem Stage 2 LLM failed [symbol=%s tier=%s sleeve=%s error_type=%s timeout_sec=%.1f]: %s; keeping Stage 1 DETERMINISTIC.",
+                        symbol,
+                        ledger_tier,
+                        strategy,
+                        type(exc).__name__,
+                        effective_timeout,
+                        exc,
+                    )
 
         return row
 
