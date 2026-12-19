@@ -169,14 +169,9 @@ def test_get_market_candles_endpoint_and_ttl_cache(
     assert len(d2["candles"]) == 60
     assert us_calls["count"] == 1
 
-    # Crypto request -> 4h timeframe
+    # Crypto candles endpoint is decommissioned (410 Gone) in v0.9.0
     r3 = client.get("/api/market/candles?symbol=BTCUSDT&market=CRYPTO&limit=50")
-    assert r3.status_code == 200
-    d3 = r3.json()
-    assert d3["timeframe"] == "4h"
-    assert d3["cached"] is False
-    assert len(d3["candles"]) == 50
-    assert crypto_calls["count"] == 1
+    assert r3.status_code == 410
 
 
 def test_get_market_candles_validation_errors() -> None:

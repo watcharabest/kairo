@@ -370,6 +370,8 @@ def collect_shadow_lab_candidates(
     crowded_short_threshold: float = -0.0005,
 ) -> list[dict[str, Any]]:
     """Collect and deduplicate all 3 SHADOW_LAB sleeves (priority: Breakdown > MR > Near-Miss)."""
+    if str(market).upper().strip() == "CRYPTO":
+        return []
     excluded = {s.upper().strip() for s in (exclude_symbols or set())}
     allowed_syms = (
         {s.upper().strip() for s in watchlist_symbols}

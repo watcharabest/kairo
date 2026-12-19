@@ -111,8 +111,15 @@ def test_cron_scan_succeeds_with_valid_secret(monkeypatch: Any) -> None:
         )
         assert resp_all.status_code == 200
         body_all = resp_all.json()
-        assert body_all["market"] == "ALL"
-        assert set(body_all["results"].keys()) == {"US", "CRYPTO"}
-        assert calls == [("US", True), ("US", False), ("CRYPTO", False)]
+        assert body_all["market"] == "US"
+        assert set(body_all["results"].keys()) == {"US"}
+
+        resp_crypto = client.post(
+            "/api/cron/scan",
+            headers={"X-CRON-SECRET": "top-secret-123"},
+            json={"market": "CRYPTO"},
+        )
+        assert resp_crypto.status_code == 410
+        assert calls == [("US", True), ("US", False)]
     finally:
         app.dependency_overrides.pop(get_settings, None)

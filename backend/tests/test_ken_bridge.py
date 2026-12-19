@@ -527,7 +527,7 @@ def test_breakeven_exits_do_not_skew_win_rate_or_pf():
 
 def test_resolve_release_version_reads_main_py(monkeypatch):
     monkeypatch.delenv("KAIRO_RELEASE_VERSION", raising=False)
-    assert bridge.resolve_release_version() == "v0.8.2"
+    assert bridge.resolve_release_version() == "v0.9.0"
 
 
 def test_fail_fast_rejects_empty_supabase_snapshot_and_anon_jwt():

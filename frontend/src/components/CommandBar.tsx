@@ -32,20 +32,14 @@ function formatClock(date: Date, timeZone: string): string {
 }
 
 function computeFallbackNextPatrolUtc(now: Date): number {
-  const utcHours = now.getUTCHours();
-  const nextSlot = (Math.floor(utcHours / 4) + 1) * 4;
+  // Next Mon-Fri 14:47 UTC US Daily Scan
   const target = new Date(
-    Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth(),
-      now.getUTCDate(),
-      nextSlot >= 24 ? 0 : nextSlot,
-      0,
-      0,
-      0
-    )
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 14, 47, 0, 0)
   );
-  if (nextSlot >= 24) {
+  if (target.getTime() <= now.getTime()) {
+    target.setUTCDate(target.getUTCDate() + 1);
+  }
+  while (target.getUTCDay() === 0 || target.getUTCDay() === 6) {
     target.setUTCDate(target.getUTCDate() + 1);
   }
   return target.getTime();
@@ -95,7 +89,6 @@ export function CommandBar({
   }
 
   const usRegime = macroRegime?.us ?? null;
-  const cryptoRegime = macroRegime?.crypto ?? null;
 
   const equity = paperLedger?.current_equity ?? 10000;
   const realizedPnl = paperLedger?.realized_pnl ?? 0;
@@ -133,7 +126,7 @@ export function CommandBar({
 
           <div className="shrink-0 text-right">
             <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
-              Next 4H Patrol
+              Next US Daily
             </span>
             <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold tabular-nums text-[#22D3EE] sm:text-sm">
               <span className="h-1.5 w-1.5 rounded-full bg-[#22D3EE]" />
@@ -155,16 +148,6 @@ export function CommandBar({
               detail={
                 usRegime?.ema30 != null && usRegime?.ema90 != null
                   ? `EMA30 ${usRegime.ema30.toFixed(1)} / EMA90 ${usRegime.ema90.toFixed(1)}`
-                  : undefined
-              }
-            />
-
-            <RegimePill
-              label="CRYPTO BTC"
-              regime={cryptoRegime?.regime ?? null}
-              detail={
-                cryptoRegime?.ema30 != null && cryptoRegime?.ema90 != null
-                  ? `EMA30 ${cryptoRegime.ema30.toFixed(0)} / EMA90 ${cryptoRegime.ema90.toFixed(0)}`
                   : undefined
               }
             />
@@ -349,10 +332,10 @@ export function CommandBar({
               {killSwitchActive ? "KILL HALT" : "RISK OK"}
             </span>
             <Link
-              href="/picks"
-              className="inline-flex min-h-[36px] items-center px-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[#A1A1AA] underline-offset-4 transition-colors hover:text-[#FAFAFA] hover:underline sm:min-h-0 sm:px-0"
+              href="/desk"
+              className="inline-flex min-h-[36px] items-center px-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[#22D3EE] underline-offset-4 transition-colors hover:text-[#FAFAFA] hover:underline sm:min-h-0 sm:px-0"
             >
-              Picks
+              Desk
             </Link>
           </div>
         </div>

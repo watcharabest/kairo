@@ -729,8 +729,8 @@ def test_watch_approved_emits_sniper_heartbeat_when_active(
         {
             "id": "pick-hb-1",
             "run_id": "run-hb-1",
-            "symbol": "SOLUSDT",
-            "market": "CRYPTO",
+            "symbol": "NVDA",
+            "market": "US",
             "entry_low": 140.0,
             "entry_high": 145.0,
             "stop_loss": 132.0,
@@ -747,7 +747,7 @@ def test_watch_approved_emits_sniper_heartbeat_when_active(
     monkeypatch.setattr(
         jobs_module,
         "fetch_latest_prices_batch",
-        lambda _keys, **_kw: {("SOLUSDT", "CRYPTO"): 150.0},
+        lambda _keys, **_kw: {("NVDA", "US"): 150.0},
     )
 
     app.dependency_overrides[get_settings] = lambda: Settings(

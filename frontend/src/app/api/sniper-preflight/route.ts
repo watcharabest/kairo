@@ -8,6 +8,7 @@ interface PreflightPayload {
   should_wake_backend: boolean;
   approved_picks: number;
   open_positions: number;
+  open_us_desk_positions: number;
   checked_at: string;
   reason?: string;
 }
@@ -37,6 +38,7 @@ export async function GET() {
       should_wake_backend: true,
       approved_picks: 0,
       open_positions: 0,
+      open_us_desk_positions: 0,
       checked_at: checkedAt,
       reason: "Supabase environment variables not configured; fail-safe wake enabled.",
     });
@@ -47,7 +49,7 @@ export async function GET() {
       auth: { persistSession: false },
     });
 
-    const [picksRes, ledgerRes] = await Promise.all([
+    const [picksRes, ledgerRes, deskRes] = await Promise.all([
       supabase
         .from("kairo_trade_picks")
         .select("id", { count: "exact", head: true })
@@ -57,6 +59,10 @@ export async function GET() {
         .from("kairo_paper_ledger")
         .select("trade_id, event_type")
         .order("created_at", { ascending: true }),
+      supabase
+        .from("kairo_us_desk_positions")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "OPEN"),
     ]);
 
     if (picksRes.error || ledgerRes.error) {
@@ -66,12 +72,16 @@ export async function GET() {
         should_wake_backend: true,
         approved_picks: 0,
         open_positions: 0,
+        open_us_desk_positions: 0,
         checked_at: checkedAt,
         reason: `Preflight query failed (${errMsg}); fail-safe wake enabled.`,
       });
     }
 
     const approvedPicks = typeof picksRes.count === "number" ? picksRes.count : 0;
+    // Gracefully treat pre-Migration 012 missing table as 0 (never trigger false wakeups).
+    const openUsDeskPositions =
+      !deskRes.error && typeof deskRes.count === "number" ? deskRes.count : 0;
 
     const openTradeIds = new Set<string>();
     const ledgerRows = (ledgerRes.data ?? []) as Array<{
@@ -95,13 +105,15 @@ export async function GET() {
     }
 
     const openPositions = openTradeIds.size;
-    const shouldWakeBackend = approvedPicks > 0 || openPositions > 0;
+    const shouldWakeBackend =
+      approvedPicks > 0 || openPositions > 0 || openUsDeskPositions > 0;
 
     return jsonNoStore({
       status: "ok",
       should_wake_backend: shouldWakeBackend,
       approved_picks: approvedPicks,
       open_positions: openPositions,
+      open_us_desk_positions: openUsDeskPositions,
       checked_at: checkedAt,
     });
   } catch (err) {
@@ -111,6 +123,7 @@ export async function GET() {
       should_wake_backend: true,
       approved_picks: 0,
       open_positions: 0,
+      open_us_desk_positions: 0,
       checked_at: checkedAt,
       reason: `Preflight exception (${msg}); fail-safe wake enabled.`,
     });

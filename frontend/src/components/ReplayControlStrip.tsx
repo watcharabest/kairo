@@ -120,40 +120,9 @@ export function ReplayControlStrip({
             {sourceLabel(source)}
           </span>
 
-          <div
-            role="group"
-            aria-label="Replay market selection"
-            className="inline-flex overflow-hidden rounded border border-[#27272A] bg-[#09090B] font-mono text-[11px]"
-          >
-            {(["US", "CRYPTO"] as const).map((mkt) => {
-              const active = selectedMarket === mkt;
-              return (
-                <button
-                  key={mkt}
-                  type="button"
-                  onClick={() => {
-                    playClick();
-                    onSwitchMarket(mkt);
-                  }}
-                  className={`relative px-2.5 py-1 font-semibold transition-colors ${
-                    active
-                      ? "text-[#06B6D4]"
-                      : "text-[#71717A] hover:text-[#FAFAFA]"
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="replay-market-pill"
-                      transition={SNAPPY_SPRING}
-                      className="absolute inset-0 bg-[#18181B]"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="relative z-10">{mkt}</span>
-                </button>
-              );
-            })}
-          </div>
+            <span className="rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#22D3EE]">
+              US EQUITIES
+            </span>
         </div>
 
         {/* Center: Playback Transport Controls */}

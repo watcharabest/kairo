@@ -14,7 +14,6 @@ import {
   type RealtimeStatus,
 } from "@/components/RawTerminalAccordion";
 import { ReplayControlStrip } from "@/components/ReplayControlStrip";
-import { useBinanceTicker } from "@/hooks/useBinanceTicker";
 import { useLiveTelemetry } from "@/hooks/useLiveTelemetry";
 import { usePatrolReplay } from "@/hooks/usePatrolReplay";
 import { computeMultiTierEdgeMetrics } from "@/lib/edgeAnalytics";
@@ -53,20 +52,8 @@ const STAGE_INDEX: Record<AgentId, number> = {
 };
 
 export default function MonitorPage() {
-  const [marketScope, setMarketScope] = useState<MarketScope>("ALL");
+  const [marketScope, setMarketScope] = useState<MarketScope>("US");
   const [dbRadarItems, setDbRadarItems] = useState<ProximityRadarItem[]>([]);
-  const extraCryptoSymbols = useMemo(
-    () =>
-      dbRadarItems
-        .filter((item) => item.market === "CRYPTO")
-        .map((item) => item.symbol),
-    [dbRadarItems]
-  );
-  const {
-    tickers: cryptoTickers,
-    pricesBySymbol: cryptoPricesBySymbol,
-    connectionState: wsState,
-  } = useBinanceTicker(extraCryptoSymbols);
   const {
     data: telemetry,
     agents: liveAgents,
@@ -115,7 +102,7 @@ export default function MonitorPage() {
   const edgeMetrics = metricsByTier.OPERATOR;
 
   const handleCopyMonitorBrief = useCallback(async () => {
-    const brief = formatMonitorBriefForKen(telemetry, cryptoTickers, edgeMetrics);
+    const brief = formatMonitorBriefForKen(telemetry, [], edgeMetrics);
     const ok = await copyTextToClipboard(brief);
     if (!ok) {
       setError("Clipboard access denied by browser.");
@@ -128,7 +115,7 @@ export default function MonitorPage() {
     briefCopyTimerRef.current = setTimeout(() => {
       setBriefCopied(false);
     }, 2000);
-  }, [telemetry, cryptoTickers, edgeMetrics]);
+  }, [telemetry, edgeMetrics]);
 
   const loadInitialState = useCallback(async () => {
     const supabase = getSupabaseClient();
@@ -379,9 +366,7 @@ export default function MonitorPage() {
     : telemetry?.latest_run;
 
   const radarItems = useMemo(() => {
-    const livePricesBySymbol: Record<string, number> = {
-      ...cryptoPricesBySymbol,
-    };
+    const livePricesBySymbol: Record<string, number> = {};
     for (const quote of telemetry?.quote_snapshot ?? []) {
       if (
         quote?.symbol &&
@@ -391,16 +376,17 @@ export default function MonitorPage() {
         livePricesBySymbol[quote.symbol.toUpperCase()] = quote.price;
       }
     }
-    if (dbRadarItems.length > 0) {
+    const usDbRadar = dbRadarItems.filter((item) => item.market !== "CRYPTO");
+    if (usDbRadar.length > 0) {
       return applyLivePricesToRadarItems(
-        dbRadarItems,
+        usDbRadar,
         livePricesBySymbol,
         5,
         telemetry?.macro_regime
       );
     }
     return deriveProximityFromSignals({
-      picks: activePicks,
+      picks: activePicks.filter((p) => p.market !== "CRYPTO"),
       livePricesBySymbol,
       macroRegime: telemetry?.macro_regime,
       limit: 5,
@@ -408,7 +394,6 @@ export default function MonitorPage() {
   }, [
     dbRadarItems,
     activePicks,
-    cryptoPricesBySymbol,
     telemetry?.quote_snapshot,
     telemetry?.macro_regime,
   ]);
@@ -451,12 +436,8 @@ export default function MonitorPage() {
         briefCopied={briefCopied}
       />
 
-      {/* 2. Live Market Tape (Binance WS Crypto + US Snapshot) */}
-      <LiveMarketTape
-        cryptoTickers={cryptoTickers}
-        wsState={wsState}
-        usQuotes={telemetry?.quote_snapshot ?? []}
-      />
+      {/* 2. US Equities Snapshot Tape (Zero Binance Calls) */}
+      <LiveMarketTape usQuotes={telemetry?.quote_snapshot ?? []} />
 
       {/* 3. Step-by-Step Replay Control Strip (Active Only in Replay Mode) */}
       {replay.isReplayActive && (
@@ -487,11 +468,11 @@ export default function MonitorPage() {
         marketScope={marketScope}
         onChangeMarketScope={setMarketScope}
         macroRegime={telemetry?.macro_regime}
-        cryptoTickers={cryptoTickers}
-        wsState={wsState}
+        cryptoTickers={[]}
+        wsState="offline"
         radarItems={radarItems}
-        activePicks={activePicks}
-        livePricesBySymbol={cryptoPricesBySymbol}
+        activePicks={activePicks.filter((p) => p.market !== "CRYPTO")}
+        livePricesBySymbol={{}}
         killSwitchActive={telemetry?.paper_ledger?.kill_switch_active ?? false}
         openPositionsCount={telemetry?.paper_ledger?.open_positions_count ?? 0}
         selectedAgentId={selectedAgentId}

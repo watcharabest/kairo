@@ -437,8 +437,8 @@ def test_shadow_ledger_caps_isolation_and_zombie_guard(
     # Open 9 distinct LAB positions -> must cap at 8, and never touch kairo_paper_ledger
     for i in range(9):
         plan = {
-            "symbol": f"COIN{i}USDT",
-            "market": "CRYPTO",
+            "symbol": f"STK{i}",
+            "market": "US",
             "side": "LONG",
             "trigger_price": 100.0,
             "stop_loss": 95.0,
@@ -465,8 +465,8 @@ def test_shadow_ledger_caps_isolation_and_zombie_guard(
         tier="SHADOW_LAB",
         sleeve_code="LAB_NEAR_MISS",
         plan={
-            "symbol": "COIN0USDT",
-            "market": "CRYPTO",
+            "symbol": "STK0",
+            "market": "US",
             "side": "LONG",
             "trigger_price": 100.0,
             "stop_loss": 95.0,
@@ -479,8 +479,8 @@ def test_shadow_ledger_caps_isolation_and_zombie_guard(
     assert dup is None
 
     # Zombie guard returns open shadow symbols
-    zombies = get_open_shadow_symbols(db, market="CRYPTO")
-    assert "COIN0USDT" in zombies
+    zombies = get_open_shadow_symbols(db, market="US")
+    assert "STK0" in zombies
 
     # Verify run_market_scan fetches zombie symbol candles even when absent from watchlist
     fetched_syms: list[str] = []
@@ -489,22 +489,21 @@ def test_shadow_ledger_caps_isolation_and_zombie_guard(
     monkeypatch.setattr(jobs_module, "fetch_benchmark_candles", lambda _m: bear_candles)
     monkeypatch.setattr(
         jobs_module,
-        "fetch_crypto_candles",
+        "fetch_us_candles",
         lambda sym: fetched_syms.append(sym) or bear_candles,
     )
-    monkeypatch.setattr(jobs_module, "fetch_binance_funding_rates", lambda: {})
 
     client = TestClient(app)
     cron_secret = get_settings().cron_secret
     headers = {"X-Cron-Secret": cron_secret} if cron_secret else {}
     resp = client.post(
         "/jobs/scan",
-        json={"market": "CRYPTO", "demo_mode": False, "symbols": ["BTCUSDT"]},
+        json={"market": "US", "demo_mode": False, "symbols": ["NVDA"]},
         headers=headers,
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert "COIN0USDT" in fetched_syms
+    assert "STK0" in fetched_syms
     assert body["shadow"]["zombie_symbols_added"] >= 1
     assert body["scanned"] == len(set(fetched_syms))
     assert "funnel" in body

@@ -391,7 +391,7 @@ export default function PicksPage() {
   const [macroRegime, setMacroRegime] = useState<MacroRegimeTelemetry | null>(
     null
   );
-  const [marketFilter, setMarketFilter] = useState<MarketFilter>("ALL");
+  const [marketFilter, setMarketFilter] = useState<MarketFilter>("US");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("pending");
   const [symbolFilter, setSymbolFilter] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -593,6 +593,7 @@ export default function PicksPage() {
       if (symbolFilter && pick.symbol.toUpperCase() !== symbolFilter) {
         return false;
       }
+      if (pick.market === "CRYPTO") return false;
       if (marketFilter !== "ALL" && pick.market !== marketFilter) return false;
       if (statusFilter !== "all" && pick.status !== statusFilter) return false;
       return true;
@@ -703,30 +704,10 @@ export default function PicksPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27272A] pb-3">
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <div className="grid w-full grid-cols-3 items-center gap-1 rounded-lg border border-[#27272A] bg-[#111113] p-1 sm:flex sm:w-auto">
-            {(["ALL", "US", "CRYPTO"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setMarketFilter(m)}
-                className={`relative min-h-[40px] rounded-md px-3 py-1 text-xs font-medium transition-colors sm:min-h-[30px] ${
-                  marketFilter === m
-                    ? "text-zinc-950"
-                    : "text-[#A1A1AA] hover:text-[#FAFAFA]"
-                }`}
-              >
-                {marketFilter === m && (
-                  <motion.span
-                    layoutId="picks-market-filter-pill"
-                    transition={SNAPPY_SPRING}
-                    className="absolute inset-0 rounded-md bg-zinc-100"
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="relative z-10">{m}</span>
-              </button>
-            ))}
-          </div>
+          <span className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#111113] px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#22D3EE]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" aria-hidden="true" />
+            US Equities Only
+          </span>
 
           {symbolFilter && (
             <button
@@ -794,7 +775,7 @@ export default function PicksPage() {
             No trade picks match this filter
           </p>
           <p className="mx-auto mt-1 max-w-md text-xs text-[#71717A]">
-            Run a US or Crypto patrol from Monitor, or reset active filters to
+            Run a US patrol from Monitor, or reset active filters to
             inspect archived and approved setups.
           </p>
           {(marketFilter !== "ALL" ||

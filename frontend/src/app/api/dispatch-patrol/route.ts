@@ -3,27 +3,32 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-type AllowedMarket = "US" | "CRYPTO";
+type AllowedMarket = "US";
 
 interface DispatchPayload {
   market: AllowedMarket;
   demo_mode: boolean;
 }
 
-function parseDispatchBody(raw: unknown): DispatchPayload | null {
+function parseDispatchBody(raw: unknown): { payload: DispatchPayload | null; decommissioned?: boolean } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return null;
+    return { payload: null };
   }
   const rec = raw as Record<string, unknown>;
   const marketRaw =
     typeof rec.market === "string" ? rec.market.toUpperCase().trim() : "";
-  if (marketRaw !== "US" && marketRaw !== "CRYPTO") {
-    return null;
+  if (marketRaw === "CRYPTO") {
+    return { payload: null, decommissioned: true };
+  }
+  if (marketRaw !== "US") {
+    return { payload: null };
   }
   const demoMode = Boolean(rec.demo_mode);
   return {
-    market: marketRaw,
-    demo_mode: demoMode,
+    payload: {
+      market: "US",
+      demo_mode: demoMode,
+    },
   };
 }
 
@@ -38,10 +43,17 @@ export async function POST(request: Request) {
     );
   }
 
-  const parsed = parseDispatchBody(rawBody);
+  const parsedResult = parseDispatchBody(rawBody);
+  if (parsedResult.decommissioned) {
+    return NextResponse.json(
+      { detail: "Crypto market is decommissioned in v0.9.0; Kairo is US-equities only." },
+      { status: 410, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+  const parsed = parsedResult.payload;
   if (!parsed) {
     return NextResponse.json(
-      { detail: "Invalid payload: market must be 'US' or 'CRYPTO'." },
+      { detail: "Invalid payload: market must be 'US'." },
       { status: 400, headers: { "Cache-Control": "no-store" } }
     );
   }

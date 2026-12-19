@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any
 
+from app.core.config import get_settings
 from app.engine.proximity_radar import rank_proximity_candidates
 
 logger = logging.getLogger(__name__)
@@ -18,7 +19,10 @@ def persist_proximity_radar(
     limit: int = 5,
 ) -> list[dict[str, Any]]:
     """Merge fresh market candidates with recent other-market rows, rank Top 5, and persist snapshot."""
+    crypto_enabled = get_settings().enable_crypto_market
     market_norm = "CRYPTO" if market.upper().strip() == "CRYPTO" else "US"
+    if market_norm == "CRYPTO" and not crypto_enabled:
+        return []
     other_market = "US" if market_norm == "CRYPTO" else "CRYPTO"
     now_dt = datetime.now(timezone.utc)
     now_iso = now_dt.isoformat()
@@ -26,12 +30,15 @@ def persist_proximity_radar(
 
     merged: list[dict[str, Any]] = []
     for item in candidates:
+        item_mkt = str(item.get("market") or market_norm).upper().strip()
+        if item_mkt == "CRYPTO" and not crypto_enabled:
+            continue
         row = dict(item)
         row["patrol_run_id"] = run_id
         row["updated_at"] = now_iso
         merged.append(row)
 
-    if db is not None:
+    if db is not None and crypto_enabled:
         try:
             resp = (
                 db.table("kairo_proximity_radar")
@@ -80,7 +87,7 @@ def persist_proximity_radar(
         except Exception as exc:
             logger.warning("Could not read existing %s proximity rows: %s", other_market, exc)
 
-    top_rows = rank_proximity_candidates(merged, limit=limit, balance_markets=True)
+    top_rows = rank_proximity_candidates(merged, limit=limit, balance_markets=crypto_enabled)
     if db is None:
         return top_rows
 

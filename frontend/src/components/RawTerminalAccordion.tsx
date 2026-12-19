@@ -187,29 +187,10 @@ export function RawTerminalAccordion({
 
               <button
                 type="button"
-                disabled={scanningKey !== null}
-                onClick={() => onTriggerScan("CRYPTO", false)}
-                className="inline-flex items-center gap-1.5 rounded border border-zinc-700 bg-[#18181B] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#FAFAFA] transition-colors hover:border-zinc-500 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {scanningKey === "live-CRYPTO"
-                  ? "Scanning Crypto..."
-                  : "Scan Live Crypto"}
-              </button>
-
-              <button
-                type="button"
                 onClick={() => onEnterReplay("US")}
-                className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1 font-mono text-[11px] font-medium text-[#06B6D4] transition-colors hover:bg-cyan-500/20 active:translate-y-px"
+                className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1 font-mono text-[11px] font-medium text-[#22D3EE] transition-colors hover:bg-cyan-500/20 active:translate-y-px"
               >
                 Replay US
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onEnterReplay("CRYPTO")}
-                className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1 font-mono text-[11px] font-medium text-[#06B6D4] transition-colors hover:bg-cyan-500/20 active:translate-y-px"
-              >
-                Replay Crypto
               </button>
 
               <button

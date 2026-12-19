@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
+from app.core.config import get_settings
 from app.engine.candles import format_chart_candles
 from app.services.market_data import fetch_market_candles_cached
 
@@ -20,6 +21,11 @@ def get_market_candles(
     clean_symbol = symbol.upper().strip()
     if not clean_symbol:
         raise HTTPException(status_code=422, detail="symbol must not be empty")
+    if market == "CRYPTO" and not get_settings().enable_crypto_market:
+        raise HTTPException(
+            status_code=410,
+            detail="Crypto market is decommissioned in v0.9.0; Kairo is US-equities only.",
+        )
 
     timeframe = "1d" if market == "US" else "4h"
     try:

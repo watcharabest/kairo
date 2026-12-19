@@ -21,9 +21,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Kairo — 24/7 Autonomous Quantitative Operations",
+  title: "Kairo — US Equities Conviction Desk",
   description:
-    "24/7 living top-down operations center for US Stocks & Crypto autonomous signal telemetry, glass-box formula tracing, and paper ledger risk governance.",
+    "US Equities Spot LONG Conviction Desk for Dime! USD/FCD swing trading, autonomous telemetry, and strict 1-slot risk governance.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

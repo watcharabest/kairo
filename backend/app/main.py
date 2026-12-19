@@ -2,11 +2,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
-from app.routers import backtest, cron, health, jobs, ledger, market, meta, picks, skills, telemetry
+from app.routers import backtest, cron, health, jobs, ledger, market, meta, picks, skills, telemetry, us_desk
 
 settings = get_settings()
 
-app = FastAPI(title="Kairo Trading Signal Monitor API", version="0.8.2")
+app = FastAPI(title="Kairo Trading Signal Monitor API", version="0.9.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -26,3 +26,4 @@ app.include_router(skills.router)
 app.include_router(meta.router)
 app.include_router(market.router)
 app.include_router(telemetry.router)
+app.include_router(us_desk.router)

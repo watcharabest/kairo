@@ -52,6 +52,7 @@ class ScreenerResult(BaseModel):
         "fallback_static",
         "static_disabled",
         "env_override",
+        "decommissioned",
     ]
     duration_ms: float
     cache_hit: bool = False
@@ -507,6 +508,18 @@ def screen_market_watchlist(
     """Return Stage-2 shortlisted watchlist for US or CRYPTO with TTL cache and static fallback."""
     started = time.monotonic()
     cfg = settings or get_settings()
+    if market == "CRYPTO" and not cfg.enable_crypto_market:
+        return ScreenerResult(
+            market="CRYPTO",
+            symbols=[],
+            assets=[],
+            universe_scanned_count=0,
+            shortlist_count=0,
+            screener_mode="decommissioned",
+            duration_ms=round((time.monotonic() - started) * 1000.0, 2),
+            cache_hit=False,
+            warning="Crypto market is decommissioned in v0.9.0; Kairo is US-equities only.",
+        )
     effective_regime: Literal["BULL", "BEAR"] = (
         "BEAR"
         if (str(regime).upper() == "BEAR" and cfg.enable_bear_short_playbook)
@@ -634,16 +647,17 @@ def get_dynamic_watchlist(
         if market in ("ALL", "US")
         else None
     )
+    cfg = settings or get_settings()
     crypto_res = (
         screen_market_watchlist(
             "CRYPTO",
             force_refresh=force_refresh,
-            settings=settings,
+            settings=cfg,
             top_n=crypto_top_n,
             min_threshold=min_threshold,
             crypto_transport=crypto_transport,
         )
-        if market in ("ALL", "CRYPTO")
+        if (market == "CRYPTO" or (market == "ALL" and cfg.enable_crypto_market))
         else None
     )
 

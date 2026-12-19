@@ -1248,52 +1248,13 @@ export function PixelWarRoom({
 
         {/* Boss Controls & Status Readout */}
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
-          {!isReplayMode && onChangeMarketScope && (
+          {!isReplayMode && (
             <div
-              role="tablist"
-              aria-label="War Room Market Scope"
               data-testid="warroom-market-scope"
-              className="inline-flex items-center rounded-md border border-[#27272A] bg-[#09090B] p-0.5 font-mono text-[10px]"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#27272A] bg-[#09090B] px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#22D3EE]"
             >
-              {(["ALL", "US", "CRYPTO"] as const).map((scope) => {
-                const active = marketScope === scope;
-                const hasRun =
-                  scope === "ALL"
-                    ? Boolean(latestRun)
-                    : scope === "US"
-                      ? Boolean(latestRunsByMarket?.US)
-                      : Boolean(latestRunsByMarket?.CRYPTO);
-                return (
-                  <button
-                    key={scope}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    data-testid={`warroom-scope-${scope.toLowerCase()}`}
-                    onClick={() => {
-                      playClick();
-                      onChangeMarketScope(scope);
-                    }}
-                    className={`inline-flex min-h-[36px] items-center gap-1.5 rounded px-2.5 py-1 font-semibold uppercase tracking-wider transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] sm:min-h-[28px] ${
-                      active
-                        ? "bg-[#18181B] text-[#FAFAFA]"
-                        : "text-[#71717A] hover:text-[#D4D4D8]"
-                    }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        hasRun
-                          ? active
-                            ? "bg-[#10B981]"
-                            : "bg-[#52525B]"
-                          : "bg-[#27272A]"
-                      }`}
-                      aria-hidden="true"
-                    />
-                    {scope}
-                  </button>
-                );
-              })}
+              <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" aria-hidden="true" />
+              US EQUITIES
             </div>
           )}
 
@@ -1334,60 +1295,31 @@ export function PixelWarRoom({
           </div>
 
           <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-            {/* DISPATCH PATROL Split Control */}
-            <div className="relative">
-              <motion.button
-                type="button"
-                disabled={scanningKey !== null}
-                onClick={() => setDispatchMenuOpen((prev) => !prev)}
-                whileTap={{ scale: 0.97 }}
-                transition={SNAPPY_SPRING}
-                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md bg-zinc-100 px-3 py-2 font-mono text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px] sm:w-auto sm:py-1.5"
+            <motion.button
+              type="button"
+              disabled={scanningKey !== null}
+              onClick={() => {
+                playAlert();
+                onDispatchPatrol("US");
+              }}
+              whileTap={{ scale: 0.97 }}
+              transition={SNAPPY_SPRING}
+              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md bg-zinc-100 px-3 py-2 font-mono text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px] sm:w-auto sm:py-1.5"
+            >
+              <svg
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                className="h-3.5 w-3.5 shrink-0"
+                aria-hidden="true"
               >
-                <svg
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  className="h-3.5 w-3.5 shrink-0"
-                  aria-hidden="true"
-                >
-                  <polygon points="4,3 13,8 4,13" fill="currentColor" stroke="none" />
-                </svg>
-                <span className="truncate">
-                  {scanningKey ? "PATROL RUNNING..." : "DISPATCH PATROL"}
-                </span>
-              </motion.button>
-
-              {dispatchMenuOpen && scanningKey === null && (
-                <div className="absolute left-0 z-30 mt-1.5 w-48 overflow-hidden rounded-md border border-[#27272A] bg-[#111114] shadow-xl sm:right-0 sm:left-auto">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDispatchMenuOpen(false);
-                      playAlert();
-                      onDispatchPatrol("US");
-                    }}
-                    className="flex min-h-[40px] w-full items-center justify-between px-3 py-2 text-left font-mono text-[11px] text-[#FAFAFA] transition-colors hover:bg-[#18181B]"
-                  >
-                    <span>Dispatch US Patrol</span>
-                    <span className="text-[10px] text-[#22D3EE]">SPY</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDispatchMenuOpen(false);
-                      playAlert();
-                      onDispatchPatrol("CRYPTO");
-                    }}
-                    className="flex min-h-[40px] w-full items-center justify-between border-t border-[#27272A] px-3 py-2 text-left font-mono text-[11px] text-[#FAFAFA] transition-colors hover:bg-[#18181B]"
-                  >
-                    <span>Dispatch Crypto Patrol</span>
-                    <span className="text-[10px] text-[#10B981]">BTC</span>
-                  </button>
-                </div>
-              )}
-            </div>
+                <polygon points="4,3 13,8 4,13" fill="currentColor" stroke="none" />
+              </svg>
+              <span className="truncate">
+                {scanningKey ? "PATROL RUNNING..." : "DISPATCH US PATROL"}
+              </span>
+            </motion.button>
 
             {!isReplayMode && (
               <motion.button

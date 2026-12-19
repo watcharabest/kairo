@@ -188,9 +188,10 @@ def test_compute_proximity_candidates_and_persist_merges_markets() -> None:
         candidates=candidates,
         limit=5,
     )
-    assert len(persisted) == 3
-    assert len(db.tables["kairo_proximity_radar"]) == 3
-    assert any(r["symbol"] == "BTCUSDT" for r in persisted)
+    # v0.9.0 US-only decommission: stale CRYPTO row must NOT be merged
+    assert len(persisted) == 2
+    assert len(db.tables["kairo_proximity_radar"]) == 2
+    assert all(r["market"] == "US" for r in persisted)
 
 
 def test_bear_regime_scan_persists_regime_hold_radar_when_db_present(
@@ -247,8 +248,8 @@ def test_bear_short_proximity_radar_and_db_sanitization() -> None:
     persisted = persist_proximity_radar(
         db,
         run_id="run-bear-1",
-        market="CRYPTO",
-        candidates=enabled,
+        market="US",
+        candidates=[{**enabled[0], "market": "US", "symbol": "NVDA"}],
         limit=5,
     )
     assert len(persisted) == 1
@@ -266,15 +267,14 @@ def test_bear_regime_scan_emits_honest_telemetry_logs(
     monkeypatch.setattr(jobs_module, "get_supabase_admin", lambda: fake_db)
     bear_candles = jobs_module._generate_downtrend_candles(500.0, total_bars=120)
     monkeypatch.setattr(jobs_module, "fetch_benchmark_candles", lambda _m: bear_candles)
-    monkeypatch.setattr(jobs_module, "fetch_crypto_candles", lambda _sym: bear_candles)
-    monkeypatch.setattr(jobs_module, "fetch_binance_funding_rates", lambda: {"BTCUSDT": 0.0001})
+    monkeypatch.setattr(jobs_module, "fetch_us_candles", lambda _sym: bear_candles)
 
     client = TestClient(app)
     cron_secret = get_settings().cron_secret
     headers = {"X-Cron-Secret": cron_secret} if cron_secret else {}
     resp = client.post(
         "/jobs/scan",
-        json={"market": "CRYPTO", "demo_mode": False, "symbols": ["BTCUSDT"]},
+        json={"market": "US", "demo_mode": False, "symbols": ["NVDA"]},
         headers=headers,
     )
     assert resp.status_code == 200

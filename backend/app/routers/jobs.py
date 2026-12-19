@@ -74,11 +74,16 @@ from app.services.model_cache import (
 )
 from app.services.proximity_store import persist_proximity_radar
 from app.services.settlement import SettlementSummary, settle_open_paper_trades
+from app.engine.us_conviction_desk import evaluate_us_desk_universe
 from app.services.shadow_ledger import (
     get_open_shadow_positions,
     get_open_shadow_symbols,
     open_shadow_position,
     settle_shadow_positions,
+)
+from app.services.us_desk_service import (
+    check_us_desk_exits,
+    persist_us_desk_scan,
 )
 
 _DEFAULT_FETCH_US_CANDLES = fetch_us_candles
@@ -414,6 +419,11 @@ def _finalize_run(
 def run_market_scan(body: ScanRequest) -> dict[str, object]:
     """Run deterministic rule scan (live market data + macro regime gate, or demo fixtures)."""
     settings = get_settings()
+    if body.market == "CRYPTO" and not settings.enable_crypto_market:
+        raise HTTPException(
+            status_code=410,
+            detail="Crypto market is decommissioned in v0.9.0; Kairo is US-equities only.",
+        )
     db = get_supabase_admin()
     run_id = str(uuid4())
     started_at = datetime.now(timezone.utc).isoformat()
@@ -1130,6 +1140,32 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     "regime": regime_info,
                     "funnel": bear_funnel,
                     "shadow": shadow_summary,
+                    "us_desk": (
+                        {
+                            **persist_us_desk_scan(
+                                db,
+                                run_id=run_id,
+                                scan_result=evaluate_us_desk_universe(
+                                    {},
+                                    benchmark_candles or [],
+                                    slot_usd=settings.us_desk_default_slot_usd,
+                                    risk_cap_pct=settings.us_desk_risk_cap_pct,
+                                    min_share_price=settings.us_desk_min_share_price,
+                                ),
+                            ),
+                            "exit_check": check_us_desk_exits(
+                                db,
+                                settings=settings,
+                                live_prices={
+                                    sym: float(bars[-1]["close"])
+                                    for sym, bars in bear_universe.items()
+                                    if bars
+                                },
+                            ),
+                        }
+                        if (body.market == "US" and settings.enable_us_conviction_desk)
+                        else None
+                    ),
                     "settlement": (
                         settlement_summary.model_dump()
                         if settlement_summary is not None
@@ -2263,6 +2299,33 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             near_misses=bull_near_misses,
         )
 
+        us_desk_summary: dict[str, Any] | None = None
+        if (
+            body.market == "US"
+            and not body.demo_mode
+            and settings.enable_us_conviction_desk
+            and benchmark_candles
+        ):
+            desk_scan = evaluate_us_desk_universe(
+                universe,
+                benchmark_candles,
+                slot_usd=settings.us_desk_default_slot_usd,
+                risk_cap_pct=settings.us_desk_risk_cap_pct,
+                min_share_price=settings.us_desk_min_share_price,
+            )
+            us_desk_summary = {
+                **persist_us_desk_scan(db, run_id=run_id, scan_result=desk_scan),
+                "exit_check": check_us_desk_exits(
+                    db,
+                    settings=settings,
+                    live_prices={
+                        sym: float(bars[-1]["close"])
+                        for sym, bars in universe.items()
+                        if bars
+                    },
+                ),
+            }
+
         summary = {
             "market": body.market,
             "demo_mode": body.demo_mode,
@@ -2280,6 +2343,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             "regime": regime_info,
             "funnel": bull_funnel,
             "shadow": bull_shadow_summary,
+            "us_desk": us_desk_summary,
             "settlement": (
                 settlement_summary.model_dump()
                 if settlement_summary is not None
@@ -2526,10 +2590,19 @@ def watch_approved_picks(
         dict(r)
         for r in (resp.data or [])
         if not r.get("invalidated_at")
+        and (
+            settings.enable_crypto_market
+            or str(r.get("market") or "US").upper().strip() != "CRYPTO"
+        )
     ]
 
     if not approved_picks:
-        settlement_summary = settle_open_paper_trades(db)
+        settlement_summary = settle_open_paper_trades(db, market="US" if not settings.enable_crypto_market else None)
+        us_desk_exits = (
+            check_us_desk_exits(db, settings=settings)
+            if settings.enable_us_conviction_desk
+            else None
+        )
         return {
             "status": "ok",
             "watched": 0,
@@ -2539,6 +2612,7 @@ def watch_approved_picks(
             "expired": 0,
             "checked_at": now_iso,
             "results": [],
+            "us_desk_exits": us_desk_exits,
             "settlement": (
                 settlement_summary.model_dump()
                 if settlement_summary.checked_open_trades > 0
@@ -2759,8 +2833,18 @@ def watch_approved_picks(
     }
     settlement_summary = settle_open_paper_trades(
         db,
+        market="US" if not settings.enable_crypto_market else None,
         candles_by_symbol={sym: [] for sym in live_prices_by_symbol},
         live_prices_by_symbol=live_prices_by_symbol,
+    )
+    us_desk_exits = (
+        check_us_desk_exits(
+            db,
+            settings=settings,
+            live_prices=live_prices_by_symbol,
+        )
+        if settings.enable_us_conviction_desk
+        else None
     )
 
     heartbeat_run_id = next(
@@ -2809,6 +2893,7 @@ def watch_approved_picks(
         "expired": expired_count,
         "checked_at": now_iso,
         "results": watch_results,
+        "us_desk_exits": us_desk_exits,
         "settlement": (
             settlement_summary.model_dump()
             if settlement_summary.checked_open_trades > 0

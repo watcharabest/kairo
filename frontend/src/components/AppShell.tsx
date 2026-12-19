@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Layers, SlidersHorizontal } from "lucide-react";
+import { Activity, Crosshair, Layers, SlidersHorizontal } from "lucide-react";
 import { motion } from "motion/react";
 import { SNAPPY_SPRING, TactileButton } from "@/components/motion";
 import { useTerminalAudio } from "@/components/audio";
@@ -14,6 +14,7 @@ import { APP_VERSION } from "@/lib/version";
 type RealtimeBadgeState = "connected" | "connecting" | "unconfigured";
 
 const NAV_ITEMS = [
+  { href: "/desk", label: "Desk", icon: Crosshair },
   { href: "/monitor", label: "Monitor", icon: Activity },
   { href: "/picks", label: "Picks", icon: Layers },
   { href: "/settings", label: "Settings", icon: SlidersHorizontal },
@@ -58,7 +59,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <header className="sticky top-0 z-30 border-b border-[#27272A] bg-[#111114]/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1560px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-7">
-            <Link href="/monitor" className="flex min-w-0 items-center gap-2.5">
+            <Link href="/desk" className="flex min-w-0 items-center gap-2.5">
               <motion.span
                 whileTap={{ scale: 0.96 }}
                 transition={SNAPPY_SPRING}
@@ -83,7 +84,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </span>
                 </div>
                 <span className="hidden text-[10px] text-[#71717A] sm:block">
-                  24/7 Autonomous Quantitative Operations
+                  US Equities Quantitative Operations
                 </span>
               </div>
             </Link>
@@ -186,7 +187,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-[#27272A] bg-[#111114]/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[#27272A] bg-[#111114]/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
       >
         {NAV_ITEMS.map((item) => {
           const active = pathname === item.href;

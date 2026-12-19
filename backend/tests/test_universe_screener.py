@@ -275,7 +275,7 @@ def test_crypto_screener_prevents_low_vol_and_extreme_pump_from_outranking_major
 
 def test_graceful_fallback_on_failure_and_below_threshold() -> None:
     clear_universe_cache()
-    cfg = Settings(_env_file=None, enable_dynamic_universe=True, dynamic_min_shortlist_threshold=5)  # type: ignore[call-arg]
+    cfg = Settings(_env_file=None, enable_dynamic_universe=True, enable_crypto_market=True, dynamic_min_shortlist_threshold=5)  # type: ignore[call-arg]
 
     def _failing_dl(**_kwargs: Any) -> pd.DataFrame:
         raise RuntimeError("yfinance down")
@@ -304,6 +304,7 @@ def test_ttl_cache_hit_and_feature_flags() -> None:
     cfg = Settings(
         _env_file=None,  # type: ignore[call-arg]
         enable_dynamic_universe=True,
+        enable_crypto_market=True,
         dynamic_universe_cache_ttl_minutes=60.0,
         dynamic_min_shortlist_threshold=2,
     )
@@ -342,7 +343,7 @@ def test_ttl_cache_hit_and_feature_flags() -> None:
     assert refreshed.cache_hit is False
     assert calls["count"] == 2
 
-    cfg_disabled = Settings(_env_file=None, enable_dynamic_universe=False)  # type: ignore[call-arg]
+    cfg_disabled = Settings(_env_file=None, enable_dynamic_universe=False, enable_crypto_market=True)  # type: ignore[call-arg]
     disabled_res = get_dynamic_watchlist("CRYPTO", settings=cfg_disabled)
     assert disabled_res["crypto"] == DEFAULT_CRYPTO_WATCHLIST
     assert disabled_res["crypto_result"]["screener_mode"] == "static_disabled"

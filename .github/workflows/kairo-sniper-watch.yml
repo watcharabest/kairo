@@ -2,8 +2,8 @@ name: Kairo Sniper Watch (Approved Picks)
 
 on:
   schedule:
-    # Run every 15 minutes to monitor operator-approved picks for entry zone / SL hits
-    - cron: "*/15 * * * *"
+    # Run every 15 minutes during US market hours Mon-Fri (13:00-21:45 UTC; Crypto decommissioned in v0.9.0)
+    - cron: "*/15 13-21 * * 1-5"
   workflow_dispatch:
     inputs:
       force_wake:

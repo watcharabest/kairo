@@ -4,19 +4,16 @@ on:
   schedule:
     # US equities scan: 14:47 UTC Mon-Fri (off-peak minute after US EST open for Gap Guardrail)
     - cron: "47 14 * * 1-5"
-    # Crypto scan: every 4h candle close off-peak (00:23, 04:23, 08:23, 12:23, 16:23, 20:23 UTC)
-    - cron: "23 0,4,8,12,16,20 * * *"
+    # Crypto 4H scan decommissioned in v0.9.0 (Kairo is US-equities only)
   workflow_dispatch:
     inputs:
       market:
-        description: "Target market to scan"
+        description: "Target market to scan (US-only in v0.9.0)"
         required: true
         default: "US"
         type: choice
         options:
           - US
-          - CRYPTO
-          - ALL
       dry_run:
         description: "Run in dry-run/demo mode (no live LLM or LINE push)"
         required: false
@@ -41,13 +38,10 @@ jobs:
           INPUT_DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: |
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            MARKET="${INPUT_MARKET:-US}"
-            DRY_RUN="${INPUT_DRY_RUN:-false}"
-          elif [ "$SCHEDULE_EXPR" = "47 14 * * 1-5" ]; then
             MARKET="US"
-            DRY_RUN="false"
+            DRY_RUN="${INPUT_DRY_RUN:-false}"
           else
-            MARKET="CRYPTO"
+            MARKET="US"
             DRY_RUN="false"
           fi
           echo "market=${MARKET}" >> "$GITHUB_OUTPUT"
