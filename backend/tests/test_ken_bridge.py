@@ -416,6 +416,7 @@ def test_cli_dry_run_and_skip_if_unconfigured(monkeypatch, capsys):
     assert len(out2["payloads"]["Failure_Taxonomy"]["rows"]) == 9
 
     # 3. telemetry --skip-if-unconfigured returns 0 when secrets absent
+    monkeypatch.setattr(bridge, "_load_dotenv_if_present", lambda: None)
     monkeypatch.delenv("KEN_BRIDGE_SHEET_ID", raising=False)
     monkeypatch.delenv("KEN_BRIDGE_SA_JSON_B64", raising=False)
     monkeypatch.delenv("KEN_BRIDGE_SA_JSON_PATH", raising=False)
@@ -522,3 +523,211 @@ def test_breakeven_exits_do_not_skew_win_rate_or_pf():
     assert ov["shadow_core_closed"] == 2
     assert ov["shadow_core_win_rate"] == 0.0
     assert ov["shadow_core_pf"] == 0.0
+
+
+def test_resolve_release_version_reads_main_py(monkeypatch):
+    monkeypatch.delenv("KAIRO_RELEASE_VERSION", raising=False)
+    assert bridge.resolve_release_version() == "v0.8.2"
+
+
+def test_fail_fast_rejects_empty_supabase_snapshot_and_anon_jwt():
+    import base64
+
+    with pytest.raises(RuntimeError, match="FAIL-FAST"):
+        bridge.validate_telemetry_snapshot(
+            {"paper_events": [], "shadow_events": [], "memory_rows": [], "bot_runs": []}
+        )
+
+    # Explicit override allowed for bootstrap
+    bridge.validate_telemetry_snapshot(
+        {"paper_events": [], "shadow_events": [], "memory_rows": [], "bot_runs": []},
+        allow_empty=True,
+    )
+
+    def _make_jwt(role: str) -> str:
+        hdr = base64.urlsafe_b64encode(b'{"alg":"HS256"}').decode().rstrip("=")
+        pay = base64.urlsafe_b64encode(json.dumps({"role": role}).encode()).decode().rstrip("=")
+        return f"{hdr}.{pay}.sig"
+
+    with pytest.raises(RuntimeError, match="role='anon'"):
+        bridge._assert_not_anon_supabase_key(_make_jwt("anon"))
+
+    bridge._assert_not_anon_supabase_key(_make_jwt("service_role"))
+    bridge._assert_not_anon_supabase_key("sb_secret_opaque_key")
+
+
+def test_sync_sheets_refuses_zero_overwrite_when_prior_history_nonzero():
+    write_calls: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method != "GET":
+            write_calls.append((request.method, str(request.url)))
+        if request.method == "GET" and "Overview_Daily" in str(request.url):
+            prior_row = [
+                "2026-12-18", "v0.8.1",
+                0, 0, 0, 0, 0,
+                26, 15, 0, 0, -12.34,
+                6, 11, 1.48, 0.54, 2.24,
+                26, 3, 0, "2026-12-18T12:00:00+00:00",
+            ]
+            return httpx.Response(
+                200,
+                json={"values": [bridge.OVERVIEW_DAILY_HEADERS, prior_row]},
+            )
+        return httpx.Response(200, json={})
+
+    zero_payloads = bridge.build_telemetry_payloads(
+        paper_events=[],
+        shadow_events=[],
+        memory_rows=[],
+        bot_runs=[],
+        now=FIXED_NOW,
+    )
+    with pytest.raises(RuntimeError, match="FAIL-FAST"):
+        bridge.sync_sheets_telemetry(
+            sheet_id="sheet-123",
+            access_token="tok-abc",
+            payloads=zero_payloads,
+            transport=httpx.MockTransport(handler),
+        )
+    assert write_calls == []
+
+
+def test_append_doc_sync_log_targets_section6_table_and_never_touches_section3():
+    batch_updates: list[dict] = []
+    get_calls = {"n": 0}
+
+    def _build_doc(*, with_new_row: bool) -> dict:
+        sec6_rows = [
+            {"tableCells": [{"content": [{"startIndex": 9200}]}, {"content": [{"startIndex": 9210}]}, {"content": [{"startIndex": 9220}]}, {"content": [{"startIndex": 9230}]}]},
+        ]
+        if with_new_row:
+            sec6_rows.append(
+                {"tableCells": [{"content": [{"startIndex": 9300}]}, {"content": [{"startIndex": 9310}]}, {"content": [{"startIndex": 9320}]}, {"content": [{"startIndex": 9330}]}]}
+            )
+        return {
+            "body": {
+                "content": [
+                    {
+                        "startIndex": 1,
+                        "endIndex": 50,
+                        "paragraph": {
+                            "paragraphStyle": {"namedStyleType": "NORMAL_TEXT"},
+                            "elements": [{"textRun": {"content": "See the Sync Log in Section 6 below.\n"}}],
+                        },
+                    },
+                    {
+                        "startIndex": 2949,
+                        "endIndex": 2996,
+                        "paragraph": {
+                            "paragraphStyle": {"namedStyleType": "HEADING_1"},
+                            "elements": [{"textRun": {"content": "Section 3: Production Stack & Resource Budgets\n"}}],
+                        },
+                    },
+                    {
+                        "startIndex": 2998,
+                        "endIndex": 4790,
+                        "table": {
+                            "tableRows": [
+                                {"tableCells": [{"content": [{"startIndex": 3000}]}, {"content": [{"startIndex": 3010}]}]}
+                            ]
+                        },
+                    },
+                    {
+                        "startIndex": 8155,
+                        "endIndex": 8220,
+                        "paragraph": {
+                            "paragraphStyle": {"namedStyleType": "HEADING_1"},
+                            "elements": [{"textRun": {"content": "Section 6: Ken <-> Antigravity Shared Bridge Protocol (Sync Log)\n"}}],
+                        },
+                    },
+                    {
+                        "startIndex": 9168,
+                        "endIndex": 9177,
+                        "paragraph": {
+                            "paragraphStyle": {"namedStyleType": "HEADING_2"},
+                            "elements": [{"textRun": {"content": "Sync Log\n"}}],
+                        },
+                    },
+                    {
+                        "startIndex": 9182,
+                        "endIndex": 11240,
+                        "table": {"tableRows": sec6_rows},
+                    },
+                ]
+            }
+        }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            get_calls["n"] += 1
+            return httpx.Response(200, json=_build_doc(with_new_row=get_calls["n"] >= 2))
+        body = json.loads(request.content.decode("utf-8"))
+        batch_updates.append(body)
+        return httpx.Response(200, json={"replies": []})
+
+    res = bridge.append_doc_sync_log(
+        doc_id="doc-999",
+        access_token="tok-abc",
+        milestone="v0.8.2 Bridge Hardening",
+        summary="Added fail-fast guards and Section 6 table targeting.",
+        author="Antigravity (Local)",
+        now=FIXED_NOW,
+        transport=httpx.MockTransport(handler),
+    )
+    assert res["status"] == "ok"
+    assert res["mode"] == "table_row"
+    assert res["table_start_index"] == 9182  # Strictly Section 6 table, NOT Section 3 (2998)
+    assert len(batch_updates) == 2
+
+    # First batchUpdate inserts a row below the last row of Section 6 table
+    ins_row = batch_updates[0]["requests"][0]["insertTableRow"]
+    assert ins_row["tableCellLocation"]["tableStartLocation"]["index"] == 9182
+    assert ins_row["insertBelow"] is True
+
+    # Second batchUpdate fills the 4 columns in descending index order (9330 -> 9320 -> 9310 -> 9300)
+    text_reqs = batch_updates[1]["requests"]
+    assert [r["insertText"]["location"]["index"] for r in text_reqs] == [9330, 9320, 9310, 9300]
+    assert [r["insertText"]["text"] for r in text_reqs] == [
+        "Added fail-fast guards and Section 6 table targeting.",
+        "v0.8.2 Bridge Hardening",
+        "Antigravity (Local)",
+        "2026-04-20",
+    ]
+
+
+def test_append_doc_sync_log_aborts_cleanly_when_anchor_missing():
+    batch_calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "body": {
+                        "content": [
+                            {
+                                "startIndex": 1,
+                                "endIndex": 40,
+                                "paragraph": {
+                                    "paragraphStyle": {"namedStyleType": "HEADING_1"},
+                                    "elements": [{"textRun": {"content": "Section 3: Production Stack\n"}}],
+                                },
+                            }
+                        ]
+                    }
+                },
+            )
+        batch_calls["n"] += 1
+        return httpx.Response(200, json={})
+
+    with pytest.raises(ValueError, match="Sync Log heading anchor not found"):
+        bridge.append_doc_sync_log(
+            doc_id="doc-999",
+            access_token="tok-abc",
+            milestone="v0.8.2",
+            summary="Should abort.",
+            now=FIXED_NOW,
+            transport=httpx.MockTransport(handler),
+        )
+    assert batch_calls["n"] == 0

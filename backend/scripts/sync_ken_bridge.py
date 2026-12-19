@@ -7,6 +7,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import sys
 from typing import Any
 from urllib.parse import quote
@@ -289,16 +290,114 @@ def _summarize_tier_events(
     return tier_summary, sleeves
 
 
+def resolve_release_version() -> str:
+    """Resolve canonical release version from env, backend/app/main.py, or frontend version.ts."""
+    env_ver = (os.getenv("KAIRO_RELEASE_VERSION") or "").strip()
+    if env_ver:
+        return env_ver
+    repo_root = Path(__file__).resolve().parents[2]
+    main_py = repo_root / "backend" / "app" / "main.py"
+    if main_py.is_file():
+        m = re.search(r'version\s*=\s*["\']([0-9]+\.[0-9]+\.[0-9]+[^"\']*)["\']', main_py.read_text(encoding="utf-8"))
+        if m:
+            ver = m.group(1).strip()
+            return ver if ver.startswith("v") else f"v{ver}"
+    ver_ts = repo_root / "frontend" / "src" / "lib" / "version.ts"
+    if ver_ts.is_file():
+        m2 = re.search(r'APP_VERSION\s*=\s*["\'](v?[0-9]+\.[0-9]+\.[0-9]+[^"\']*)["\']', ver_ts.read_text(encoding="utf-8"))
+        if m2:
+            ver = m2.group(1).strip()
+            return ver if ver.startswith("v") else f"v{ver}"
+    return "v0.0.0-unknown"
+
+
+def _assert_not_anon_supabase_key(key: str) -> None:
+    """Fail fast if SUPABASE_SERVICE_ROLE_KEY is accidentally an 'anon' JWT blocked by RLS."""
+    parts = key.strip().split(".")
+    if len(parts) != 3:
+        return
+    try:
+        payload_b64 = parts[1]
+        pad = (-len(payload_b64)) % 4
+        if pad:
+            payload_b64 += "=" * pad
+        decoded = base64.urlsafe_b64decode(payload_b64.encode("ascii")).decode("utf-8")
+        claims = json.loads(decoded)
+    except Exception:
+        return
+    if isinstance(claims, dict) and str(claims.get("role") or "").lower().strip() == "anon":
+        raise RuntimeError(
+            "FAIL-FAST: SUPABASE_SERVICE_ROLE_KEY has JWT role='anon' (RLS will silently return empty arrays). "
+            "Configure the service_role key."
+        )
+
+
+def validate_telemetry_snapshot(
+    snapshot: dict[str, list[dict[str, Any]]],
+    *,
+    allow_empty: bool = False,
+) -> None:
+    """Refuse to overwrite live telemetry sheets if all 4 Supabase tables returned 0 rows."""
+    if allow_empty:
+        return
+    total = (
+        len(snapshot.get("paper_events") or [])
+        + len(snapshot.get("shadow_events") or [])
+        + len(snapshot.get("memory_rows") or [])
+        + len(snapshot.get("bot_runs") or [])
+    )
+    if total == 0:
+        raise RuntimeError(
+            "FAIL-FAST: Supabase snapshot returned 0 rows across all 4 tables "
+            "(paper_events, shadow_events, memory_rows, bot_runs); "
+            "refusing to overwrite Google Sheets with zeros. Pass --allow-empty to override."
+        )
+
+
+_OVERVIEW_COUNT_INDICES: tuple[int, ...] = (2, 3, 7, 8, 12, 13, 17)
+
+
+def validate_against_existing_sheet(
+    existing_values: list[list[Any]],
+    payloads: dict[str, Any],
+    *,
+    allow_zero_overwrite: bool = False,
+) -> None:
+    """Abort before any PUT/CLEAR if incoming telemetry is all zeros while prior Sheet rows have non-zero history."""
+    if allow_zero_overwrite:
+        return
+    incoming_row = (payloads.get("Overview_Daily") or {}).get("row") or []
+    incoming_sum = sum(
+        _finite_float(incoming_row[i], 0.0)
+        for i in _OVERVIEW_COUNT_INDICES
+        if i < len(incoming_row)
+    )
+    if incoming_sum > 0.0:
+        return
+    for prior_row in existing_values[1:]:
+        prior_sum = sum(
+            _finite_float(prior_row[i], 0.0)
+            for i in _OVERVIEW_COUNT_INDICES
+            if i < len(prior_row)
+        )
+        if prior_sum > 0.0:
+            raise RuntimeError(
+                "FAIL-FAST: Incoming telemetry is all zeros while Overview_Daily contains prior non-zero history; "
+                "aborting before clearing or overwriting Sheet tabs."
+            )
+
+
 def build_telemetry_payloads(
     *,
     paper_events: list[dict[str, Any]],
     shadow_events: list[dict[str, Any]],
     memory_rows: list[dict[str, Any]],
     bot_runs: list[dict[str, Any]],
-    release_version: str = "v0.8.1",
+    release_version: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Deterministically build all 4 Google Sheets tab payloads from Supabase rows."""
+    resolved_version = (release_version or "").strip() or resolve_release_version()
     ref_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     date_utc = ref_now.strftime("%Y-%m-%d")
     synced_iso = ref_now.isoformat()
@@ -336,7 +435,7 @@ def build_telemetry_payloads(
 
     overview_row: list[Any] = [
         date_utc,
-        release_version,
+        resolved_version,
         op_sum["open"],
         op_sum["closed"],
         op_sum["pf"],
@@ -530,6 +629,7 @@ def fetch_supabase_snapshot() -> dict[str, list[dict[str, Any]]]:
         raise RuntimeError(
             "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for telemetry sync."
         )
+    _assert_not_anon_supabase_key(key)
     db = create_client(url, key)
     paper = (
         db.table("kairo_paper_ledger")
@@ -593,19 +693,25 @@ def sync_sheets_telemetry(
     sheet_id: str,
     access_token: str,
     payloads: dict[str, Any],
+    allow_zero_overwrite: bool = False,
     transport: httpx.BaseTransport | None = None,
     timeout: float = 20.0,
 ) -> dict[str, Any]:
     """Push all 4 Quant Lab tabs to Google Sheets via Sheets API v4."""
     headers = {"Authorization": f"Bearer {access_token}"}
     with httpx.Client(headers=headers, timeout=timeout, transport=transport) as client:
-        # 1. Overview_Daily: upsert today's UTC row
+        # 1. Overview_Daily: read existing rows and run fail-fast guard BEFORE any write/clear
         ov = payloads["Overview_Daily"]
         date_utc = str(payloads["date_utc"])
         enc_ov = quote("Overview_Daily!A1:U", safe="!:")
         get_resp = client.get(f"{SHEETS_API_BASE}/{sheet_id}/values/{enc_ov}")
         get_resp.raise_for_status()
         existing_values = get_resp.json().get("values") or []
+        validate_against_existing_sheet(
+            existing_values,
+            payloads,
+            allow_zero_overwrite=allow_zero_overwrite,
+        )
 
         if not existing_values:
             _sheets_put(client, sheet_id, "Overview_Daily!A1:U1", [ov["headers"]])
@@ -670,26 +776,89 @@ def sync_sheets_telemetry(
     }
 
 
-def _find_sync_log_insert_index(doc_json: dict[str, Any]) -> int:
-    """Locate paragraph endIndex right after 'Sync Log' heading, or fallback to doc end."""
+def _extract_paragraph_text(para: dict[str, Any]) -> str:
+    parts: list[str] = []
+    for elem in para.get("elements") or []:
+        tr = elem.get("textRun")
+        if isinstance(tr, dict) and isinstance(tr.get("content"), str):
+            parts.append(tr["content"])
+    return "".join(parts).strip()
+
+
+def _is_heading_paragraph(para: dict[str, Any]) -> bool:
+    style = para.get("paragraphStyle")
+    if not isinstance(style, dict):
+        return False
+    named = str(style.get("namedStyleType") or "").upper().strip()
+    return named.startswith("HEADING_")
+
+
+def _normalize_heading_label(text: str) -> str:
+    cleaned = re.sub(r"^\s*(?:section\s*\d+\s*[:.\-]\s*|\d+\s*[.)\-:]\s*|#+\s*)", "", text.strip(), flags=re.IGNORECASE)
+    return " ".join(cleaned.lower().split())
+
+
+def _find_sync_log_target(doc_json: dict[str, Any]) -> dict[str, Any]:
+    """Deterministically locate the Section 6 / Sync Log table or heading anchor.
+
+    - Strictly prefers an exact 'Sync Log' heading (e.g. HEADING_2 'Sync Log') or a
+      Section 6 heading containing 'Sync Log'. Never matches arbitrary body prose and
+      never touches tables in earlier sections (such as Section 3).
+    - Aborts with ValueError if no valid Sync Log heading anchor exists.
+    """
     content = (doc_json.get("body") or {}).get("content") or []
-    last_end_index = 1
-    for block in content:
-        end_idx = int(block.get("endIndex") or 1)
-        if end_idx > last_end_index:
-            last_end_index = end_idx
+    exact_anchor_idx: int | None = None
+    section6_anchor_idx: int | None = None
+
+    for idx, block in enumerate(content):
         para = block.get("paragraph")
         if not isinstance(para, dict):
             continue
-        text_parts: list[str] = []
-        for elem in para.get("elements") or []:
-            tr = elem.get("textRun")
-            if isinstance(tr, dict) and isinstance(tr.get("content"), str):
-                text_parts.append(tr["content"])
-        joined = "".join(text_parts).strip().lower()
-        if "sync log" in joined:
-            return end_idx
-    return max(1, last_end_index - 1)
+        raw_text = _extract_paragraph_text(para)
+        if not raw_text:
+            continue
+        is_heading = _is_heading_paragraph(para)
+        norm_label = _normalize_heading_label(raw_text)
+        lower_full = " ".join(raw_text.lower().split())
+
+        if norm_label == "sync log" and (is_heading or len(raw_text) <= 24):
+            exact_anchor_idx = idx
+        elif is_heading and lower_full.startswith("section 6") and "sync log" in lower_full:
+            section6_anchor_idx = idx
+
+    anchor_idx = exact_anchor_idx if exact_anchor_idx is not None else section6_anchor_idx
+    if anchor_idx is None:
+        raise ValueError(
+            "Sync Log heading anchor not found under Section 6; aborting cleanly without modifying Doc."
+        )
+
+    anchor_block = content[anchor_idx]
+    anchor_end_index = int(anchor_block.get("endIndex") or 1)
+
+    for next_idx in range(anchor_idx + 1, len(content)):
+        blk = content[next_idx]
+        if "table" in blk and isinstance(blk.get("table"), dict):
+            tbl = blk["table"]
+            rows = tbl.get("tableRows") or []
+            if rows:
+                first_cells = rows[0].get("tableCells") or []
+                return {
+                    "kind": "table",
+                    "table_start_index": int(blk.get("startIndex") or 1),
+                    "row_count": len(rows),
+                    "col_count": len(first_cells),
+                    "table_block": blk,
+                }
+        para = blk.get("paragraph")
+        if isinstance(para, dict) and _is_heading_paragraph(para):
+            next_text = _extract_paragraph_text(para)
+            if _normalize_heading_label(next_text) != "sync log":
+                break
+
+    return {
+        "kind": "paragraph",
+        "insert_index": anchor_end_index,
+    }
 
 
 def format_doc_log_entry(
@@ -709,18 +878,100 @@ def append_doc_sync_log(
     access_token: str,
     milestone: str,
     summary: str,
+    author: str = "Antigravity (Local)",
     now: datetime | None = None,
     transport: httpx.BaseTransport | None = None,
     timeout: float = 20.0,
 ) -> dict[str, Any]:
-    """Append a dated milestone entry under Sync Log in the Kairo Master Baseline Google Doc."""
-    entry_text = format_doc_log_entry(milestone=milestone, summary=summary, now=now)
+    """Append a dated milestone entry strictly under Section 6 / Sync Log in the Master Baseline Doc."""
+    ref_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    date_str = ref_now.strftime("%Y-%m-%d")
+    entry_text = format_doc_log_entry(milestone=milestone, summary=summary, now=ref_now)
     headers = {"Authorization": f"Bearer {access_token}"}
+
     with httpx.Client(headers=headers, timeout=timeout, transport=transport) as client:
         get_resp = client.get(f"{DOCS_API_BASE}/{doc_id}")
         get_resp.raise_for_status()
-        insert_index = _find_sync_log_insert_index(get_resp.json())
+        target = _find_sync_log_target(get_resp.json())
 
+        if target["kind"] == "table":
+            table_start = int(target["table_start_index"])
+            last_row_idx = int(target["row_count"]) - 1
+            ins_row_resp = client.post(
+                f"{DOCS_API_BASE}/{doc_id}:batchUpdate",
+                json={
+                    "requests": [
+                        {
+                            "insertTableRow": {
+                                "tableCellLocation": {
+                                    "tableStartLocation": {"index": table_start},
+                                    "rowIndex": last_row_idx,
+                                    "columnIndex": 0,
+                                },
+                                "insertBelow": True,
+                            }
+                        }
+                    ]
+                },
+            )
+            ins_row_resp.raise_for_status()
+
+            get_resp2 = client.get(f"{DOCS_API_BASE}/{doc_id}")
+            get_resp2.raise_for_status()
+            target2 = _find_sync_log_target(get_resp2.json())
+            if target2["kind"] != "table":
+                raise RuntimeError("Sync Log table disappeared after insertTableRow.")
+            new_rows = target2["table_block"]["table"].get("tableRows") or []
+            new_cells = new_rows[-1].get("tableCells") or []
+            col_count = len(new_cells)
+
+            if col_count >= 4:
+                values = [date_str, author.strip(), milestone.strip(), summary.strip()]
+            elif col_count == 3:
+                values = [date_str, milestone.strip(), summary.strip()]
+            elif col_count == 2:
+                values = [f"{date_str} | {milestone.strip()}", summary.strip()]
+            else:
+                values = [entry_text.strip()]
+
+            cell_inserts: list[tuple[int, str]] = []
+            for cell, val in zip(new_cells, values):
+                cell_content = cell.get("content") or []
+                if not cell_content:
+                    continue
+                cell_start = int(cell_content[0].get("startIndex") or 0)
+                if cell_start > 0 and val:
+                    cell_inserts.append((cell_start, val))
+
+            # Insert in descending index order so earlier indices never shift
+            cell_inserts.sort(key=lambda item: item[0], reverse=True)
+            if cell_inserts:
+                fill_resp = client.post(
+                    f"{DOCS_API_BASE}/{doc_id}:batchUpdate",
+                    json={
+                        "requests": [
+                            {
+                                "insertText": {
+                                    "location": {"index": idx},
+                                    "text": txt,
+                                }
+                            }
+                            for idx, txt in cell_inserts
+                        ]
+                    },
+                )
+                fill_resp.raise_for_status()
+
+            return {
+                "status": "ok",
+                "mode": "table_row",
+                "doc_id": doc_id,
+                "table_start_index": table_start,
+                "row_index": len(new_rows) - 1,
+                "entry": entry_text.strip(),
+            }
+
+        insert_index = int(target["insert_index"])
         upd_resp = client.post(
             f"{DOCS_API_BASE}/{doc_id}:batchUpdate",
             json={
@@ -738,6 +989,7 @@ def append_doc_sync_log(
 
     return {
         "status": "ok",
+        "mode": "paragraph",
         "doc_id": doc_id,
         "insert_index": insert_index,
         "entry": entry_text.strip(),
@@ -768,8 +1020,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--milestone", default="", help="Milestone title for --mode doc-log.")
     parser.add_argument("--summary", default="", help="Milestone summary for --mode doc-log.")
     parser.add_argument(
+        "--author",
+        default="Antigravity (Local)",
+        help="Author column value when appending to a 4-column Sync Log table.",
+    )
+    parser.add_argument(
+        "--allow-empty",
+        action="store_true",
+        help="Allow syncing an all-empty Supabase snapshot (bootstrap/testing only).",
+    )
+    parser.add_argument(
         "--release-version",
-        default=os.getenv("KAIRO_RELEASE_VERSION", "v0.8.1"),
+        default=resolve_release_version(),
         help="Release version tag recorded in Overview_Daily.",
     )
     args = parser.parse_args(argv)
@@ -796,6 +1058,7 @@ def main(argv: list[str] | None = None) -> int:
             access_token=token,
             milestone=args.milestone,
             summary=args.summary,
+            author=args.author,
         )
         print(json.dumps(res, indent=2))
         return 0
@@ -811,6 +1074,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     snapshot = fetch_supabase_snapshot()
+    validate_telemetry_snapshot(snapshot, allow_empty=args.allow_empty or args.dry_run)
     payloads = build_telemetry_payloads(
         paper_events=snapshot["paper_events"],
         shadow_events=snapshot["shadow_events"],
@@ -828,6 +1092,7 @@ def main(argv: list[str] | None = None) -> int:
         sheet_id=sheet_id,
         access_token=token,
         payloads=payloads,
+        allow_zero_overwrite=args.allow_empty,
     )
     print(json.dumps(res, indent=2))
     return 0
