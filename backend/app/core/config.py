@@ -114,6 +114,7 @@ class Settings(BaseSettings):
     enable_shadow_ledger: bool = True
     enable_shadow_lab: bool = True
     shadow_virtual_equity: float = 10000.0
+    shadow_core_max_open: int = 6
     shadow_lab_risk_pct: float = 0.005
     shadow_lab_max_open: int = 8
     shadow_lab_max_new_per_scan: int = 2

@@ -10,6 +10,6 @@ def health_check() -> dict[str, object]:
     return {
         "status": "ok",
         "service": "kairo-api",
-        "version": "0.8.1",
+        "version": "0.8.2",
         "supabase_configured": is_supabase_admin_configured(),
     }

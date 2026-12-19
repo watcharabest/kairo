@@ -12,7 +12,7 @@ from app.engine.position_sizer import (
     apply_execution_costs,
     get_round_trip_fee_buffer,
 )
-from app.engine.post_mortem import analyze_closed_trade_forensics
+from app.engine.post_mortem import analyze_closed_trade_forensics, filter_trade_candles
 from app.services.reflective_coach import ReflectiveMemoryService
 from app.engine.risk_ledger import (
     CLOSE_EVENT_TYPES,
@@ -257,17 +257,7 @@ def evaluate_position_settlement(
     new_stop_loss: float | None = None
 
     opened_dt = _parse_iso_ts(opened_at)
-    candidate_candles: list[dict[str, Any]] = []
-    if candles:
-        if opened_dt is not None:
-            for bar in candles:
-                bar_dt = _parse_iso_ts(str(bar.get("timestamp") or ""))
-                if bar_dt is None or bar_dt >= opened_dt:
-                    candidate_candles.append(bar)
-            if not candidate_candles:
-                candidate_candles = [candles[-1]]
-        else:
-            candidate_candles = list(candles)
+    candidate_candles, _ = filter_trade_candles(candles, opened_at=opened_at)
 
     last_candle_close: float | None = None
     for bar in candidate_candles:

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import logging
+import math
 from typing import Any, Literal
 from uuid import uuid4
 
 from app.core.config import Settings, get_settings
+from app.engine.portfolio_guard import OpenPositionRisk, evaluate_portfolio_guard
 from app.engine.position_sizer import (
     apply_execution_costs,
     calculate_position_size,
@@ -95,6 +97,28 @@ def compute_shadow_tier_equity(
     return float(metrics.current_equity)
 
 
+def _build_open_position_risks(
+    open_positions: list[dict[str, Any]],
+    *,
+    default_equity: float = 10000.0,
+) -> list[OpenPositionRisk]:
+    """Convert open shadow ledger rows into OpenPositionRisk records for CRO guard."""
+    equity = max(1.0, float(default_equity))
+    out: list[OpenPositionRisk] = []
+    for pos in open_positions:
+        sym = str(pos.get("symbol") or "").upper().strip()
+        if not sym:
+            continue
+        asset_cls = normalize_asset_class(str(pos.get("asset_class") or "US"))
+        entry_p = float(pos.get("price") or 0.0)
+        init_sl = float(pos.get("initial_stop_loss") or pos.get("stop_loss") or 0.0)
+        qty = float(pos.get("quantity") or 0.0)
+        risk_usd = abs(entry_p - init_sl) * qty if (entry_p > 0.0 and init_sl > 0.0 and qty > 0.0) else 0.0
+        risk_pct = round((risk_usd / equity) * 100.0, 4) if risk_usd > 0.0 else 0.5
+        out.append(OpenPositionRisk(symbol=sym, asset_class=asset_cls, risk_pct=risk_pct))
+    return out
+
+
 def open_shadow_position(
     db: Any,
     *,
@@ -106,6 +130,9 @@ def open_shadow_position(
     settings: Settings | None = None,
     pick_id: str | None = None,
     open_positions_cache: list[dict[str, Any]] | None = None,
+    live_price: float | None = None,
+    return_series_map: dict[str, list[float]] | None = None,
+    enforce_portfolio_guard: bool = True,
 ) -> dict[str, Any] | None:
     """Open an isolated autonomous shadow paper position in kairo_shadow_ledger."""
     if db is None:
@@ -121,14 +148,21 @@ def open_shadow_position(
     raw_side = str(plan.get("side") or "LONG").upper().strip()
     side: Literal["LONG", "SHORT"] = "SHORT" if raw_side in ("SHORT", "SELL") else "LONG"
 
-    entry_ref = float(
-        plan.get("trigger_price")
-        or (plan.get("entry_low") if side == "SHORT" else plan.get("entry_high"))
-        or 0.0
-    )
+    if live_price is not None and math.isfinite(float(live_price)) and float(live_price) > 0.0:
+        entry_ref = float(live_price)
+    else:
+        entry_ref = float(
+            plan.get("trigger_price")
+            or (plan.get("entry_low") if side == "SHORT" else plan.get("entry_high"))
+            or 0.0
+        )
     stop_loss = float(plan.get("stop_loss") or 0.0)
     target_price = float(plan.get("target_price") or 0.0)
     if not symbol or entry_ref <= 0.0 or stop_loss <= 0.0 or target_price <= 0.0:
+        return None
+    if side == "SHORT" and (entry_ref >= stop_loss or entry_ref <= target_price):
+        return None
+    if side == "LONG" and (entry_ref <= stop_loss or entry_ref >= target_price):
         return None
 
     open_tier_positions = (
@@ -141,8 +175,10 @@ def open_shadow_position(
     if any(str(p.get("symbol") or "").upper().strip() == symbol for p in open_tier_positions):
         return None
 
-    # Guard 2: SHADOW_LAB concurrency cap (max 8 open)
+    # Guard 2: Tier concurrency cap
     if tier == "SHADOW_LAB" and len(open_tier_positions) >= int(cfg.shadow_lab_max_open):
+        return None
+    if tier == "SHADOW_CORE" and len(open_tier_positions) >= int(cfg.shadow_core_max_open):
         return None
 
     equity = float(cfg.shadow_virtual_equity)
@@ -160,6 +196,25 @@ def open_shadow_position(
             if side == "SHORT"
             else float(cfg.max_position_pct)
         )
+
+    # Guard 3: Portfolio heat & correlation protection (prevents simultaneous multi-asset wipeouts)
+    if enforce_portfolio_guard and cfg.enable_cro_guard:
+        tier_risks = _build_open_position_risks(open_tier_positions, default_equity=equity)
+        cro_dec = evaluate_portfolio_guard(
+            candidate_symbol=symbol,
+            candidate_asset_class=asset_class,
+            proposed_risk_pct=round(risk_pct * 100.0, 4),
+            open_positions=tier_risks,
+            return_series_map=return_series_map,
+            max_portfolio_heat_pct=cfg.cro_max_portfolio_heat_pct,
+            min_viable_risk_pct=cfg.cro_min_viable_risk_pct,
+            correlation_threshold=cfg.cro_correlation_threshold,
+            max_correlated_positions=cfg.cro_max_correlated_positions,
+        )
+        if cro_dec.action in ("REJECT_HEAT", "REJECT_CORRELATION"):
+            return None
+        if cro_dec.action == "SCALE_HEAT":
+            risk_pct = max(0.0, cro_dec.adjusted_risk_pct / 100.0)
 
     sizing = calculate_position_size(
         equity=equity,
@@ -234,6 +289,7 @@ def settle_shadow_positions(
     *,
     market: Literal["US", "CRYPTO"],
     candles_by_symbol: dict[str, list[dict[str, Any]]],
+    live_prices_by_symbol: dict[str, float | None] | None = None,
     current_regime: str | None = None,
     run_id: str | None = None,
     now: datetime | None = None,
@@ -311,6 +367,7 @@ def settle_shadow_positions(
             target_price=target_price,
             quantity=quantity,
             candles=candles,
+            live_price=(live_prices_by_symbol or {}).get(symbol),
             opened_at=str(trade.get("created_at") or "") or None,
             asset_class=asset_class,
             initial_stop_loss=initial_sl,

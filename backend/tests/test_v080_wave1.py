@@ -348,11 +348,12 @@ def test_shadow_lab_rules_mr_breakdown_and_near_miss() -> None:
                 "volume": 1_000_000.0,
             }
         )
-    mr_plan = evaluate_lab_crypto_mr_4h("SOLUSDT", "CRYPTO", mr_candles)
+    mr_plan = evaluate_lab_crypto_mr_4h("SOLUSDT", "CRYPTO", mr_candles, regime="BULL")
     assert mr_plan is not None
     assert mr_plan["sleeve_code"] == "LAB_CRYPTO_MR_4H"
     assert mr_plan["side"] == "LONG"
     assert mr_plan["max_hold_hours"] == 24.0
+    assert evaluate_lab_crypto_mr_4h("SOLUSDT", "CRYPTO", mr_candles, regime="BEAR") is None
 
     # 2. LAB_BEAR_BREAKDOWN: tight compression then high-volume breakdown below Donchian20
     bd_candles: list[dict[str, Any]] = []
@@ -386,20 +387,39 @@ def test_shadow_lab_rules_mr_breakdown_and_near_miss() -> None:
     assert bd_plan["side"] == "SHORT"
     assert evaluate_lab_bear_breakdown("AVAXUSDT", "CRYPTO", bd_candles, regime="BULL") is None
 
-    # 3. LAB_NEAR_MISS: REGIME_HOLD within 1.5%
+    # 3. LAB_NEAR_MISS: US-only (Crypto pruned in v0.8.2)
+    assert (
+        evaluate_lab_near_miss(
+            [
+                {
+                    "symbol": "SOLUSDT",
+                    "market": "CRYPTO",
+                    "strategy": "EMA_PULLBACK",
+                    "side": "LONG",
+                    "distance_pct": 0.8,
+                    "regime_aligned": False,
+                }
+            ],
+            {"SOLUSDT": mr_candles},
+            market="CRYPTO",
+            regime="BEAR",
+            limit=2,
+        )
+        == []
+    )
     nm_list = evaluate_lab_near_miss(
         [
             {
-                "symbol": "SOLUSDT",
-                "market": "CRYPTO",
+                "symbol": "AAPL",
+                "market": "US",
                 "strategy": "EMA_PULLBACK",
                 "side": "LONG",
                 "distance_pct": 0.8,
                 "regime_aligned": False,
             }
         ],
-        {"SOLUSDT": mr_candles},
-        market="CRYPTO",
+        {"AAPL": mr_candles},
+        market="US",
         regime="BEAR",
         limit=2,
     )
@@ -434,6 +454,7 @@ def test_shadow_ledger_caps_isolation_and_zombie_guard(
             run_id="run-1",
             entry_context={"regime": "BEAR"},
             settings=cfg,
+            enforce_portfolio_guard=False,
         )
     assert len(get_open_shadow_positions(db, tier="SHADOW_LAB")) == 8
     assert len(db.tables["kairo_paper_ledger"]) == 0
@@ -639,7 +660,7 @@ def test_post_mortem_all_8_categories_and_bounded_llm_caps() -> None:
     llm_rows = [r for r in db.tables["kairo_agent_memory"] if r.get("rule_source") == "LLM_TIER1"]
     assert len(llm_rows) == 2
 
-    # Severe SHADOW_LAB loss (<= -0.95R) also upgrades to LLM_TIER1 when under caps
+    # SHADOW_LAB must NEVER call Tier-1 LLM (strictly DETERMINISTIC, 0 LLM calls)
     lab_counter = {"used": 0}
     lab_row = svc.record_post_mortem_lesson(
         {"trade_id": "t-lab-severe", "symbol": "ETHUSDT", "asset_class": "CRYPTO", "exit_reason": "SL_HIT", "realized_r": -1.05, "realized_pnl": -52.5, "price": 95.0, "initial_stop_loss": 95.0},
@@ -648,7 +669,8 @@ def test_post_mortem_all_8_categories_and_bounded_llm_caps() -> None:
         sleeve_code="LAB_CRYPTO_MR_4H",
         scan_llm_counter=lab_counter,
     )
-    assert lab_row["rule_source"] == "LLM_TIER1"
+    assert lab_row["rule_source"] == "DETERMINISTIC"
+    assert lab_counter["used"] == 0
 
     # GeminiModelRouter clamps <10s timeout to >=10s (Google Gemini API minimum deadline)
     from app.services.gemini_router import GeminiModelRouter, MIN_GEMINI_TIMEOUT_SEC

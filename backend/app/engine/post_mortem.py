@@ -72,6 +72,35 @@ def _finite_float(val: Any) -> float | None:
     return num if math.isfinite(num) else None
 
 
+def filter_trade_candles(
+    candles: list[dict[str, Any]] | None,
+    *,
+    opened_at: str | None = None,
+    closed_at: str | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return strictly causal (active_bars, post_bars) for a trade lifecycle.
+
+    Shared by both settlement and post-mortem forensics so both modules evaluate
+    the exact same candle window. When `opened_at` is provided, bars strictly
+    before `opened_at` are always excluded (zero fallback to pre-entry candles).
+    """
+    if not candles:
+        return [], []
+    opened_dt = _parse_iso(opened_at)
+    closed_dt = _parse_iso(closed_at)
+    active_bars: list[dict[str, Any]] = []
+    post_bars: list[dict[str, Any]] = []
+    for bar in candles:
+        bar_dt = _parse_iso(str(bar.get("timestamp") or ""))
+        if opened_dt is not None and bar_dt is not None and bar_dt < opened_dt:
+            continue
+        if closed_dt is not None and bar_dt is not None and bar_dt > closed_dt:
+            post_bars.append(bar)
+            continue
+        active_bars.append(bar)
+    return active_bars, post_bars
+
+
 def analyze_closed_trade_forensics(
     *,
     symbol: str,
@@ -115,20 +144,12 @@ def analyze_closed_trade_forensics(
     if opened_dt is not None and closed_dt is not None and closed_dt >= opened_dt:
         hold_hours = round((closed_dt - opened_dt).total_seconds() / 3600.0, 2)
 
-    # Walk candles in [opened_at .. closed_at] for MFE/MAE and post-stop recovery
-    active_bars: list[dict[str, Any]] = []
-    post_bars: list[dict[str, Any]] = []
-    if candles:
-        for bar in candles:
-            bar_dt = _parse_iso(str(bar.get("timestamp") or ""))
-            if opened_dt is not None and bar_dt is not None and bar_dt < opened_dt:
-                continue
-            if closed_dt is not None and bar_dt is not None and bar_dt > closed_dt:
-                post_bars.append(bar)
-                continue
-            active_bars.append(bar)
-        if not active_bars and candles:
-            active_bars = [candles[-1]]
+    # Walk candles in [opened_at .. closed_at] using the shared causal filter
+    active_bars, post_bars = filter_trade_candles(
+        candles,
+        opened_at=opened_at,
+        closed_at=closed_at,
+    )
 
     bars_held = len(active_bars)
     mfe_r = 0.0
@@ -289,4 +310,5 @@ __all__ = [
     "MistakeCategory",
     "PostMortemForensics",
     "analyze_closed_trade_forensics",
+    "filter_trade_candles",
 ]

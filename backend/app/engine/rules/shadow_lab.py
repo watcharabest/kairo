@@ -12,16 +12,20 @@ def evaluate_lab_crypto_mr_4h(
     market: str,
     candles: list[dict[str, Any]],
     *,
+    regime: str = "BULL",
     funding_rates: dict[str, float] | None = None,
     crowded_long_threshold: float = 0.0005,
     crowded_short_threshold: float = -0.0005,
 ) -> dict[str, Any] | None:
-    """SHADOW_LAB Sleeve 1: Crypto 4H Bollinger/RSI Mean-Reversion (strictly causal).
+    """SHADOW_LAB Sleeve 1: Crypto 4H Bollinger/RSI Mean-Reversion (BULL-only, strictly causal).
 
+    - Restricted to BULL regime (12M replay: BULL PF 1.181 / +0.099R vs BEAR -0.190R, SIDEWAY -0.425R).
     - LONG if RSI(14) <= 32.0 AND close <= BB_lower(20, 2.0) (unless crowded long funding)
     - SHORT if RSI(14) >= 68.0 AND close >= BB_upper(20, 2.0) (unless crowded short funding)
     - SL = 1.2 * ATR14, TP = 1.5R, TIME_STOP = 24h
     """
+    if str(regime).upper().strip() != "BULL":
+        return None
     market_norm = market.upper().strip()
     if market_norm != "CRYPTO" or len(candles) < 55:
         return None
@@ -252,6 +256,9 @@ def evaluate_lab_near_miss(
     SL = 1.3 * ATR14, TP = 1.5R, TIME_STOP = 24h (CRYPTO) / 72h (US).
     """
     market_norm = "CRYPTO" if market.upper().strip() == "CRYPTO" else "US"
+    if market_norm == "CRYPTO":
+        # Pruned in v0.8.2: 12M replay showed Crypto 4H near-miss PF 0.652 (-279.61R, n=1283)
+        return []
     excluded = {s.upper().strip() for s in (exclude_symbols or set())}
     plans: list[dict[str, Any]] = []
 
@@ -395,6 +402,7 @@ def collect_shadow_lab_candidates(
             s_up,
             market,
             candles,
+            regime=regime,
             funding_rates=funding_rates,
             crowded_long_threshold=crowded_long_threshold,
             crowded_short_threshold=crowded_short_threshold,

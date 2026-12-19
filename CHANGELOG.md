@@ -2,6 +2,19 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [0.8.2] - 2026-12-19
+
+Root-cause execution parity hardening, shared causal candle filtering, CRO correlation/heat enforcement on Shadow Ledger, and SHADOW_LAB pruning.
+
+### Parity, Risk & Data Integrity
+- Unified trade candle-window filtering via shared `filter_trade_candles()` in `post_mortem.py` (used by both `settlement.py` and `post_mortem.py`) and removed the pre-entry `candles[-1]` fallback so settlement and post-mortem forensics evaluate the exact same causal bars (eliminating US daily BE-vs-MFE contradictions such as CNC `+0.611R`).
+- Restricted `SHADOW_CORE` autonomous opens in both BEAR and BULL scans (`jobs.py`) to strictly `gap_status == "ACTIONABLE"` and filled at `live_price` instead of phantom `trigger_price` (`WAIT_PULLBACK` no longer opens phantom positions).
+- Populated `return_series_map` from loaded candles and hydrated `open_position_risks` from open `kairo_paper_ledger` rows in `jobs.py`; enforced `evaluate_portfolio_guard` (heat + correlation cap) and `shadow_core_max_open=6` inside `open_shadow_position()` to prevent simultaneous multi-asset SL clusters.
+- Fixed stale `open_shadow_cache` ordering in BULL scans (`jobs.py`) so `settle_shadow_positions()` runs before loading open shadow positions.
+- Enforced strict zero-LLM calls for `SHADOW_LAB` in `ReflectiveMemoryService` (`reflective_coach.py`) so Stage-2 Tier-1 Gemini quota is reserved exclusively for `OPERATOR` and `SHADOW_CORE`.
+- Pruned negative-expectancy `SHADOW_LAB` sleeves based on 12-month historical replay: restricted `LAB_CRYPTO_MR_4H` to `BULL` regime only and disabled `LAB_NEAR_MISS` on `CRYPTO` (retaining US-only near-miss and `LAB_BEAR_BREAKDOWN`).
+- Added permanent cross-stage regression/invariant suite in `backend/tests/test_v082_invariants.py`.
+
 ## [0.8.1] - 2026-12-18
 
 Targeted operational reliability fixes, post-mortem taxonomy upgrade, Crypto screener hygiene, Bridge hardening, and `/monitor` radar polish.

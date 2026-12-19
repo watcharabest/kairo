@@ -23,6 +23,7 @@ from app.engine.position_sizer import calculate_position_size
 from app.engine.proximity_radar import compute_proximity_candidates
 from app.engine.regime_gate import evaluate_macro_regime
 from app.engine.risk_gate import validate_trade_plan
+from app.engine.risk_ledger import extract_open_trades
 from app.engine.rules.ema_pullback import (
     compute_atr,
     compute_ema,
@@ -84,6 +85,67 @@ _DEFAULT_FETCH_US_CANDLES = fetch_us_candles
 _DEFAULT_FETCH_CRYPTO_CANDLES = fetch_crypto_candles
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
+
+
+def _build_return_series_map(
+    universe: dict[str, list[dict[str, Any]]],
+    *,
+    lookback: int = 30,
+) -> dict[str, list[float]]:
+    """Compute trailing simple close-to-close return series per symbol for CRO correlation guard."""
+    out: dict[str, list[float]] = {}
+    for raw_sym, candles in universe.items():
+        if not candles or len(candles) < 11:
+            continue
+        sym = str(raw_sym).upper().strip()
+        if not sym:
+            continue
+        tail = candles[-(max(11, int(lookback)) + 1) :]
+        returns: list[float] = []
+        for i in range(1, len(tail)):
+            try:
+                prev_c = float(tail[i - 1]["close"])
+                curr_c = float(tail[i]["close"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if prev_c > 0.0 and curr_c > 0.0:
+                returns.append((curr_c - prev_c) / prev_c)
+        if len(returns) >= 10:
+            out[sym] = returns
+    return out
+
+
+def _hydrate_open_paper_position_risks(
+    db: Any,
+    starting_equity: float,
+) -> list[OpenPositionRisk]:
+    """Hydrate currently OPEN kairo_paper_ledger positions into OpenPositionRisk records."""
+    if db is None:
+        return []
+    equity = max(1.0, float(starting_equity))
+    try:
+        resp = (
+            db.table("kairo_paper_ledger")
+            .select("*")
+            .order("created_at", desc=False)
+            .execute()
+        )
+        open_trades = extract_open_trades([dict(r) for r in (resp.data or [])])
+    except Exception:
+        return []
+    risks: list[OpenPositionRisk] = []
+    for trade in open_trades:
+        sym = str(trade.get("symbol") or "").upper().strip()
+        if not sym:
+            continue
+        asset_cls = str(trade.get("asset_class") or "US").upper().strip() or "US"
+        entry_p = float(trade.get("price") or 0.0)
+        init_sl = float(trade.get("initial_stop_loss") or trade.get("stop_loss") or 0.0)
+        qty = float(trade.get("quantity") or 0.0)
+        risk_usd = abs(entry_p - init_sl) * qty if (entry_p > 0.0 and init_sl > 0.0 and qty > 0.0) else 0.0
+        risk_pct = round((risk_usd / equity) * 100.0, 4) if risk_usd > 0.0 else 1.0
+        risks.append(OpenPositionRisk(symbol=sym, asset_class=asset_cls, risk_pct=risk_pct))
+    return risks
 
 
 def _resolve_scan_watchlist(
@@ -449,6 +511,12 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 "picks": [],
             }
 
+        if db is not None and not body.demo_mode:
+            open_position_risks = _hydrate_open_paper_position_risks(
+                db,
+                float(risk_state.get("starting_equity") or 10000.0),
+            )
+
         mode_label = "DEMO" if body.demo_mode else "LIVE"
         _write_telemetry_log(
             db,
@@ -613,6 +681,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                             single_fetcher=single_crypto,
                         )
                     bear_fetch_errors = len(_bear_errs)
+                    return_series_map.update(_build_return_series_map(bear_universe))
                     stage_counts["scout_loaded"] = len(bear_universe)
                     stage_counts["gatekeeper_short_allowed"] = (
                         len(bear_watchlist) if settings.enable_bear_short_playbook else 0
@@ -768,8 +837,8 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                             stage_counts["gap_actionable"] += 1
                             qualified_short_syms.add(b_sym)
 
-                            # 3. SHADOW_CORE autonomous open (post-deterministic gates, 0 LLM calls)
-                            if settings.enable_shadow_ledger:
+                            # 3. SHADOW_CORE autonomous open (strictly ACTIONABLE, live_price fill, CRO guarded, 0 LLM calls)
+                            if settings.enable_shadow_ledger and gap_res.status == "ACTIONABLE":
                                 opened_core = open_shadow_position(
                                     db,
                                     tier="SHADOW_CORE",
@@ -786,6 +855,8 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                                     },
                                     settings=settings,
                                     open_positions_cache=open_shadow_cache,
+                                    live_price=gap_res.live_price,
+                                    return_series_map=return_series_map,
                                 )
                                 if opened_core is not None:
                                     shadow_summary["core_opened"] += 1
@@ -993,6 +1064,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                                 },
                                 settings=settings,
                                 open_positions_cache=open_shadow_cache,
+                                return_series_map=return_series_map,
                             )
                             if opened_lab is not None:
                                 shadow_summary["lab_opened"] += 1
@@ -1252,11 +1324,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
         bull_near_misses: list[dict[str, Any]] = []
         qualified_bull_syms: set[str] = set()
         active_watchlist_set: set[str] | None = locals().get("watchlist_set")
-        open_shadow_cache = (
-            get_open_shadow_positions(db)
-            if (db is not None and not body.demo_mode and settings.enable_shadow_ledger)
-            else []
-        )
+        return_series_map.update(_build_return_series_map(universe))
         if db is not None and not body.demo_mode and settings.enable_shadow_ledger:
             bull_shadow_summary["settlement"] = settle_shadow_positions(
                 db,
@@ -1268,6 +1336,11 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 reflective_service=reflective_service,
                 scan_llm_counter=scan_llm_counter,
             )
+        open_shadow_cache = (
+            get_open_shadow_positions(db)
+            if (db is not None and not body.demo_mode and settings.enable_shadow_ledger)
+            else []
+        )
 
         for symbol, candles in universe.items():
             if active_watchlist_set is not None and symbol not in active_watchlist_set:
@@ -1966,12 +2039,12 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             if not cro_blocked:
                 bull_stage_counts["cro_approved"] += 1
 
-            # SHADOW_CORE autonomous open (strictly post-deterministic gates, 0 extra LLM calls)
+            # SHADOW_CORE autonomous open (strictly ACTIONABLE, live_price fill, CRO guarded, 0 extra LLM calls)
             if (
                 db is not None
                 and not body.demo_mode
                 and settings.enable_shadow_ledger
-                and gap_result.status != "INVALIDATED_GAP"
+                and gap_result.status == "ACTIONABLE"
             ):
                 opened_core = open_shadow_position(
                     db,
@@ -1989,6 +2062,8 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     },
                     settings=settings,
                     open_positions_cache=open_shadow_cache,
+                    live_price=gap_result.live_price,
+                    return_series_map=return_series_map,
                 )
                 if opened_core is not None:
                     bull_shadow_summary["core_opened"] += 1
@@ -2159,6 +2234,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     },
                     settings=settings,
                     open_positions_cache=open_shadow_cache,
+                    return_series_map=return_series_map,
                 )
                 if opened_lab is not None:
                     bull_shadow_summary["lab_opened"] += 1

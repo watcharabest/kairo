@@ -237,7 +237,7 @@ class ReflectiveMemoryService:
             "mistake_category": pm.mistake_category,
             "lesson_summary": pm.lesson_summary,
             "tags": pm.tags[:4],
-            "model_used": "deterministic-v081",
+            "model_used": "deterministic-v082",
             "ledger_tier": ledger_tier,
             "sleeve_code": sleeve_code or strategy,
             "rule_source": "DETERMINISTIC",
@@ -256,13 +256,10 @@ class ReflectiveMemoryService:
             except Exception as db_exc:
                 logger.warning("Post-mortem DB insert skipped for %s (%s).", symbol, db_exc)
 
-        # Stage 2: Bounded Tier-1 LLM synthesis (fail-open, <=10/day, <=3/scan, >=10s Gemini deadline)
+        # Stage 2: Bounded Tier-1 LLM synthesis (OPERATOR & SHADOW_CORE only; 0 LLM calls in SHADOW_LAB)
         llm_eligible = (
             self._settings.enable_reflective_memory
-            and (
-                ledger_tier in ("OPERATOR", "SHADOW_CORE")
-                or (ledger_tier == "SHADOW_LAB" and realized_r <= -0.95)
-            )
+            and ledger_tier in ("OPERATOR", "SHADOW_CORE")
             and (self._router is not None or bool(self._settings.resolved_llm_api_key))
         )
         if llm_eligible:
