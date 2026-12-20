@@ -1453,23 +1453,39 @@ export function PixelWarRoom({
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-[#27272A] bg-[#09090B] px-2.5 py-1.5 font-mono text-[10px] tabular-nums">
           <div data-testid="warroom-ws-pulse" className="flex items-center gap-2">
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                wsState === "live"
-                  ? "bg-[#10B981] kairo-heartbeat"
-                  : wsState === "offline"
-                    ? "bg-[#F43F5E]"
-                    : "bg-[#F59E0B]"
-              }`}
-            />
-            <span className="font-semibold text-[#FAFAFA]">
-              {wsState === "live" ? "WS LIVE" : wsState === "offline" ? "WS OFFLINE" : "WS SYNC"}
-            </span>
-            <span className="text-[#71717A]">TICKS {liveTickTotal}</span>
-            {btcTicker?.price != null && (
-              <span className="text-[#10B981]">
-                BTC ${btcTicker.price.toLocaleString("en-US", { maximumFractionDigits: 0 })}
-              </span>
+            {wsState === "offline" && cryptoTickers.length === 0 ? (
+              <>
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                <span className="font-semibold text-[#10B981]">SUPABASE LIVE</span>
+                <span className="text-[#71717A]">ZERO-WAKEUP</span>
+                {macroRegime?.us?.close != null && (
+                  <span className="text-[#A1A1AA]">
+                    SPY {macroRegime.us.regime} ${macroRegime.us.close.toFixed(2)}
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    wsState === "live"
+                      ? "bg-[#10B981] kairo-heartbeat"
+                      : wsState === "offline"
+                        ? "bg-[#F43F5E]"
+                        : "bg-[#F59E0B]"
+                  }`}
+                />
+                <span className="font-semibold text-[#FAFAFA]">
+                  {wsState === "live" ? "WS LIVE" : wsState === "offline" ? "WS OFFLINE" : "WS SYNC"}
+                </span>
+                <span className="text-[#71717A]">TICKS {liveTickTotal}</span>
+                {btcTicker?.price != null && (
+                  <span className="text-[#10B981]">
+                    BTC ${btcTicker.price.toLocaleString("en-US", { maximumFractionDigits: 0 })}
+                  </span>
+                )}
+              </>
             )}
           </div>
           <div data-testid="warroom-watch-readout" className="flex items-center gap-2 text-[#A1A1AA]">

@@ -36,7 +36,7 @@ export function FunnelTelemetryStrip({
             </span>
           </div>
           <span className="font-mono text-[11px] text-[#71717A]">
-            FUNNEL STANDBY - AWAITING v0.8.1 SCAN TELEMETRY
+            Funnel standby — awaiting latest US scan telemetry
           </span>
         </div>
       </section>

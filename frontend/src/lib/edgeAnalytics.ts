@@ -297,7 +297,7 @@ export function computeMultiTierEdgeMetrics(params: {
       labEvents,
       shEq,
       "SHADOW LAB",
-      ["LAB_CRYPTO_MR_4H", "LAB_NEAR_MISS", "LAB_BEAR_BREAKDOWN"]
+      ["LAB_NEAR_MISS", "LAB_BEAR_BREAKDOWN"]
     ),
   };
 }

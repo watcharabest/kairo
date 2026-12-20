@@ -394,7 +394,7 @@ function AgentStationCard({
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className={`group flex w-full flex-col justify-between rounded-lg border bg-[#09090B]/90 p-4 text-left transition-all duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06B6D4] active:translate-y-0 ${
+      className={`group flex w-full flex-col justify-between rounded-lg border bg-[#09090B]/90 p-4 text-left transition-[border-color,background-color,transform] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06B6D4] active:translate-y-0 ${
         firing
           ? "border-[#F59E0B] bg-[#18181B]/90 ring-1 ring-amber-500/40"
           : selected

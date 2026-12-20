@@ -408,7 +408,6 @@ export default function PicksPage() {
   const [error, setError] = useState<string | null>(null);
 
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const didAutoRefreshRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -525,11 +524,13 @@ export default function PicksPage() {
       supabase
         .from("kairo_trade_picks")
         .select("*")
+        .eq("market", "US")
         .order("created_at", { ascending: false })
         .limit(100),
       supabase
         .from("kairo_bot_runs")
         .select("market, summary")
+        .eq("market", "US")
         .order("started_at", { ascending: false })
         .limit(10),
     ]);
@@ -550,7 +551,6 @@ export default function PicksPage() {
         const mkt = String(r.market ?? "").toUpperCase();
         const reg = r.summary?.regime as MacroRegimeTelemetry["us"] | undefined;
         if (mkt === "US" && !nextRegime.us && reg) nextRegime.us = reg;
-        if (mkt === "CRYPTO" && !nextRegime.crypto && reg) nextRegime.crypto = reg;
       }
       setMacroRegime(nextRegime);
     }
@@ -558,16 +558,9 @@ export default function PicksPage() {
   }, []);
 
   useEffect(() => {
-    void loadSupabaseBaseline().then((rows) => {
-      if (
-        !didAutoRefreshRef.current &&
-        rows.some((p) => p.status === "pending" || p.status === "approved")
-      ) {
-        didAutoRefreshRef.current = true;
-        void loadPicks({ silent: true });
-        void loadMacroRegime();
-      }
-    });
+    // Zero-wakeup passive load: hydrate strictly from Supabase + Realtime.
+    // Railway live quote refresh runs only on explicit button click.
+    void loadSupabaseBaseline();
 
     const supabase = getSupabaseClient();
     if (!supabase) return;
@@ -586,7 +579,7 @@ export default function PicksPage() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [loadSupabaseBaseline, loadPicks, loadMacroRegime]);
+  }, [loadSupabaseBaseline]);
 
   const filteredPicks = useMemo(() => {
     return picks.filter((pick) => {
@@ -694,10 +687,10 @@ export default function PicksPage() {
             }}
             whileTap={{ scale: 0.97 }}
             transition={SNAPPY_SPRING}
-            className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A]/70 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[34px] sm:w-fit sm:py-1.5"
+            className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[34px] sm:w-fit sm:py-1.5"
           >
             <RefreshSvgIcon spinning={isRefreshingPrices} />
-            {isRefreshingPrices ? "REFRESHING..." : "REFRESH LIVE PRICES"}
+            {isRefreshingPrices ? "Refreshing…" : "Refresh Live Prices"}
           </motion.button>
         </div>
       </div>
@@ -819,10 +812,30 @@ export default function PicksPage() {
               pick.status === "invalidated" ||
               slBreached;
 
+            const report = pick.catalyst_report ?? null;
+            const trace =
+              pick.calculation_trace ?? report?.calculation_trace ?? null;
+            const regime = trace?.regime ?? null;
+            const indicators = trace?.technical?.indicators ?? null;
+            const referencePrice = resolveReferencePrice(
+              pick,
+              indicators,
+              trace?.gap?.planned_entry
+            );
+
             const effectiveLiveStatus: LivePickStatus = isSlBroken
               ? "INVALIDATED"
               : pick.live_status ?? "UNKNOWN";
-            const liveBadge = liveStatusBadgeMeta(effectiveLiveStatus);
+            const isSnapshotOnly =
+              livePrice === null && referencePrice !== null && !isSlBroken;
+            const liveBadge = isSnapshotOnly
+              ? {
+                  label: "SCAN SNAPSHOT",
+                  className: "border-[#27272A] bg-[#18181B] text-[#A1A1AA]",
+                  dotClass: "bg-[#71717A]",
+                  priceClass: "text-[#FAFAFA]",
+                }
+              : liveStatusBadgeMeta(effectiveLiveStatus);
             const hasDistancePct =
               (effectiveLiveStatus === "ABOVE_ZONE" ||
                 effectiveLiveStatus === "BELOW_ZONE") &&
@@ -840,17 +853,6 @@ export default function PicksPage() {
                 pick.gap_status === "ACTIONABLE" &&
                 (isSlBroken || pick.is_actionable === false)
               );
-
-            const report = pick.catalyst_report ?? null;
-            const trace =
-              pick.calculation_trace ?? report?.calculation_trace ?? null;
-            const regime = trace?.regime ?? null;
-            const indicators = trace?.technical?.indicators ?? null;
-            const referencePrice = resolveReferencePrice(
-              pick,
-              indicators,
-              trace?.gap?.planned_entry
-            );
             const metaThreshold = trace?.meta?.threshold ?? 0.55;
             const netRR =
               pick.effective_rr != null
@@ -903,7 +905,10 @@ export default function PicksPage() {
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <h2 className="font-mono text-base font-bold tracking-tight text-[#FAFAFA]">
+                        <h2
+                          translate="no"
+                          className="font-mono text-base font-bold tracking-tight text-[#FAFAFA]"
+                        >
                           {pick.symbol}
                         </h2>
                         <span
@@ -1032,12 +1037,19 @@ export default function PicksPage() {
                 <div className="grid grid-cols-2 gap-3 py-3.5 font-mono tabular-nums sm:grid-cols-4">
                   <div className="min-w-0 rounded-lg border border-[#27272A] bg-[#09090B] px-2.5 py-2">
                     <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-[#71717A]">
-                      Live Price
+                      {livePrice !== null ? "Live Price" : "Scan Close"}
                     </p>
                     <AnimatedNumber
-                      value={livePrice !== null ? Number(livePrice) : null}
-                      format={priceFormat(livePrice)}
-                      flashOnChange
+                      value={
+                        livePrice !== null
+                          ? Number(livePrice)
+                          : referencePrice !== null
+                            ? Number(referencePrice)
+                            : null
+                      }
+                      prefix="$"
+                      format={priceFormat(livePrice ?? referencePrice)}
+                      flashOnChange={livePrice !== null}
                       className={`mt-1 text-sm font-bold ${liveBadge.priceClass}`}
                     />
                   </div>
@@ -1593,7 +1605,7 @@ export default function PicksPage() {
                       ) : (
                         <>
                           <Send className="h-3.5 w-3.5 shrink-0" />
-                          {isBusy ? "Arming..." : "Approve & Sniper Watch"}
+                          {isBusy ? "Arming…" : "Approve & Sniper Watch"}
                         </>
                       )}
                     </motion.button>
@@ -1682,7 +1694,7 @@ export default function PicksPage() {
                           className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-rose-500/35 bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-rose-300 transition-colors hover:border-rose-500/60 hover:bg-rose-950/35 hover:text-[#F43F5E] disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <X className="h-3.5 w-3.5 shrink-0" />
-                          {isBusy ? "STOPPING..." : "STOP WATCH"}
+                          {isBusy ? "Stopping…" : "STOP WATCH"}
                         </motion.button>
                       )}
                     </div>

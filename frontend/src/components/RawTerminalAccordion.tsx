@@ -52,7 +52,7 @@ export function RawTerminalAccordion({
   return (
     <section
       aria-label="Raw System Stream"
-      className="overflow-hidden rounded-lg border border-slate-400/15 bg-[#0B1221]/72 backdrop-blur-md"
+      className="overflow-hidden rounded-lg border border-[#27272A] bg-[#111114]"
     >
       {/* Sleek Collapsed/Expandable Header Bar */}
       <button
@@ -180,15 +180,15 @@ export function RawTerminalAccordion({
                 type="button"
                 disabled={scanningKey !== null}
                 onClick={() => onTriggerScan("US", false)}
-                className="inline-flex items-center gap-1.5 rounded border border-zinc-200 bg-zinc-100 px-2.5 py-1 font-mono text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-white active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded border border-zinc-200 bg-zinc-100 px-2.5 py-1 font-mono text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-white active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[30px]"
               >
-                {scanningKey === "live-US" ? "Scanning US..." : "Scan Live US"}
+                {scanningKey === "live-US" ? "Scanning US…" : "Scan Live US"}
               </button>
 
               <button
                 type="button"
                 onClick={() => onEnterReplay("US")}
-                className="inline-flex items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1 font-mono text-[11px] font-medium text-[#22D3EE] transition-colors hover:bg-cyan-500/20 active:translate-y-px"
+                className="inline-flex min-h-[40px] items-center gap-1 rounded border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1 font-mono text-[11px] font-medium text-[#22D3EE] transition-colors hover:bg-cyan-500/20 active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] sm:min-h-[30px]"
               >
                 Replay US
               </button>
@@ -196,7 +196,7 @@ export function RawTerminalAccordion({
               <button
                 type="button"
                 onClick={onRefresh}
-                className="inline-flex items-center gap-1 rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1 font-mono text-[11px] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA]"
+                className="inline-flex min-h-[40px] items-center gap-1 rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1 font-mono text-[11px] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] sm:min-h-[30px]"
               >
                 <svg
                   viewBox="0 0 16 16"

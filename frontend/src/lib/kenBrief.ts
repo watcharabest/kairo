@@ -250,15 +250,6 @@ export function formatPickBriefForKen(
           }`
         );
       }
-      if (macroRegime.crypto) {
-        macroLines.push(
-          `- CRYPTO (${macroRegime.crypto.benchmark}): ${macroRegime.crypto.regime}${
-            macroRegime.crypto.ema30 != null && macroRegime.crypto.ema90 != null
-              ? ` (EMA30 ${fmtPrice(macroRegime.crypto.ema30)} / EMA90 ${fmtPrice(macroRegime.crypto.ema90)})`
-              : ""
-          }`
-        );
-      }
     } else {
       macroLines.push(
         `- ${macroRegime.benchmark}: ${macroRegime.regime}${
@@ -307,7 +298,6 @@ export function formatMonitorBriefForKen(
   }).format(now);
 
   const usRegime = telemetry?.macro_regime?.us ?? null;
-  const cryptoRegime = telemetry?.macro_regime?.crypto ?? null;
   const ledger = telemetry?.paper_ledger ?? null;
   const agents = telemetry?.agents ?? [];
 
@@ -321,11 +311,6 @@ export function formatMonitorBriefForKen(
     `- US (${usRegime?.benchmark ?? "SPY"}): ${usRegime?.regime ?? "UNKNOWN"}${
       usRegime?.ema30 != null && usRegime?.ema90 != null
         ? ` (EMA30 ${fmtPrice(usRegime.ema30)} / EMA90 ${fmtPrice(usRegime.ema90)})`
-        : ""
-    }`,
-    `- CRYPTO (${cryptoRegime?.benchmark ?? "BTCUSDT"}): ${cryptoRegime?.regime ?? "UNKNOWN"}${
-      cryptoRegime?.ema30 != null && cryptoRegime?.ema90 != null
-        ? ` (EMA30 ${fmtPrice(cryptoRegime.ema30)} / EMA90 ${fmtPrice(cryptoRegime.ema90)})`
         : ""
     }`,
   ];

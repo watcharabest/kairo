@@ -56,10 +56,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="relative z-10 flex min-h-screen flex-col bg-transparent">
-      <header className="sticky top-0 z-30 border-b border-[#27272A] bg-[#111114]/85 backdrop-blur-md">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:border focus:border-[#22D3EE] focus:bg-[#111114] focus:px-3 focus:py-2 focus:font-mono focus:text-xs focus:text-[#FAFAFA] focus:outline-none"
+      >
+        Skip to main content
+      </a>
+
+      <header className="sticky top-0 z-30 border-b border-[#27272A] bg-[#111114]/95">
         <div className="mx-auto flex max-w-[1560px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-7">
-            <Link href="/desk" className="flex min-w-0 items-center gap-2.5">
+            <Link
+              href="/desk"
+              className="flex min-w-0 items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE]"
+            >
               <motion.span
                 whileTap={{ scale: 0.96 }}
                 transition={SNAPPY_SPRING}
@@ -76,10 +86,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </motion.span>
               <div className="min-w-0 leading-tight">
                 <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-sm font-semibold tracking-[0.16em] text-[#FAFAFA]">
+                  <span
+                    translate="no"
+                    className="font-mono text-sm font-semibold tracking-[0.16em] text-[#FAFAFA]"
+                  >
                     KAIRO
                   </span>
-                  <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[9px] font-medium text-[#71717A]">
+                  <span
+                    translate="no"
+                    className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[9px] font-medium text-[#A1A1AA]"
+                  >
                     {APP_VERSION}
                   </span>
                 </div>
@@ -100,10 +116,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     key={item.href}
                     href={item.href}
                     aria-current={active ? "page" : undefined}
-                    className={`relative inline-flex items-center rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
+                    className={`relative inline-flex items-center rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] ${
                       active
                         ? "text-[#FAFAFA]"
-                        : "text-[#A1A1AA] hover:bg-[#111114] hover:text-[#FAFAFA]"
+                        : "text-[#A1A1AA] hover:bg-[#18181B]/60 hover:text-[#FAFAFA]"
                     }`}
                   >
                     {active && (
@@ -133,10 +149,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               aria-pressed={audioEnabled}
               onClick={toggleAudio}
               title={audioEnabled ? "Mute terminal audio" : "Enable terminal audio"}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-2.5 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors sm:h-7 sm:min-h-0 ${
+              className={`inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-full border px-2.5 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] sm:h-7 sm:min-h-0 sm:min-w-0 ${
                 audioEnabled
                   ? "border-emerald-500/40 bg-emerald-500/10 text-[#10B981]"
-                  : "border-[#27272A] bg-[#111114] text-[#71717A] hover:border-zinc-600 hover:text-[#FAFAFA]"
+                  : "border-[#27272A] bg-[#111114] text-[#A1A1AA] hover:border-zinc-600 hover:text-[#FAFAFA]"
               }`}
             >
               {audioEnabled ? (
@@ -174,20 +190,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </TactileButton>
 
             <div className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#27272A] bg-[#111114] px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-[#A1A1AA]">
-              <span className={`h-1.5 w-1.5 rounded-full ${badgeMeta.dot}`} />
+              <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${badgeMeta.dot}`} />
               <span>{badgeMeta.text}</span>
             </div>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1560px] flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pb-10">
+      <main
+        id="main-content"
+        className="mx-auto w-full max-w-[1560px] flex-1 px-4 pt-5 pb-24 sm:px-6 sm:pb-10"
+      >
         {children}
       </main>
 
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[#27272A] bg-[#111114]/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[#27272A] bg-[#111114]/95 pb-[env(safe-area-inset-bottom)] sm:hidden"
       >
         {NAV_ITEMS.map((item) => {
           const active = pathname === item.href;
@@ -197,10 +216,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={`relative flex min-h-[52px] flex-col items-center justify-center gap-1 py-2 text-[10px] font-medium transition-colors duration-150 ${
+              className={`relative flex min-h-[56px] flex-col items-center justify-center gap-1 py-2 text-[10px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#22D3EE] ${
                 active
                   ? "text-[#FAFAFA]"
-                  : "text-[#71717A] hover:text-[#A1A1AA]"
+                  : "text-[#A1A1AA] hover:text-[#FAFAFA]"
               }`}
             >
               {active && (
@@ -216,7 +235,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 transition={SNAPPY_SPRING}
                 className="relative z-10 flex flex-col items-center justify-center gap-1"
               >
-                <Icon className="h-4 w-4" strokeWidth={1.75} />
+                <Icon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 <span>{item.label}</span>
               </motion.span>
             </Link>

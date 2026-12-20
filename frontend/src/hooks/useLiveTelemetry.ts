@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getApiBaseUrl, getSupabaseClient } from "@/lib/supabase";
+import { getSupabaseClient } from "@/lib/supabase";
 import type {
   AgentId,
   AgentLiveStatus,
@@ -13,6 +13,7 @@ import type {
   MacroRegimeTelemetryEntry,
   MarketScope,
   PaperLedgerTelemetry,
+  QuoteSnapshotItem,
   ScanFunnelNearMiss,
   ScanFunnelTelemetry,
   TelemetryMarket,
@@ -198,24 +199,27 @@ const VALID_STATES = new Set<AgentState>([
 
 function computeClientNextPatrol() {
   const now = new Date();
-  const nextSlot = (Math.floor(now.getUTCHours() / 4) + 1) * 4;
+  // Next Mon-Fri 14:47 UTC US Daily Scan
   const target = new Date(
     Date.UTC(
       now.getUTCFullYear(),
       now.getUTCMonth(),
       now.getUTCDate(),
-      nextSlot >= 24 ? 0 : nextSlot,
-      0,
+      14,
+      47,
       0,
       0
     )
   );
-  if (nextSlot >= 24) {
+  if (target.getTime() <= now.getTime()) {
+    target.setUTCDate(target.getUTCDate() + 1);
+  }
+  while (target.getUTCDay() === 0 || target.getUTCDay() === 6) {
     target.setUTCDate(target.getUTCDate() + 1);
   }
   return {
-    schedule_cron: "0 */4 * * *",
-    description: "Automated US & Crypto 4-hour patrol via GitHub Actions cron",
+    schedule_cron: "47 14 * * 1-5",
+    description: "Automated US Equities Daily Scan (Mon-Fri 14:47 UTC)",
     next_run_utc: target.toISOString(),
     seconds_until_next: Math.max(
       0,
@@ -477,33 +481,52 @@ async function hydrateFromSupabase(): Promise<HydratedTelemetryBundle | null> {
   if (!supabase) return null;
 
   try {
-    const [runsRes, logsRes, ledgerRes, riskRes, pendingPicksRes] = await Promise.all([
-      supabase
-        .from("kairo_bot_runs")
-        .select("*")
-        .order("started_at", { ascending: false })
-        .limit(20),
-      supabase
-        .from("kairo_bot_logs")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(250),
-      supabase
-        .from("kairo_paper_ledger")
-        .select("*")
-        .order("created_at", { ascending: true })
-        .limit(1000),
-      supabase.from("kairo_risk_state").select("*").limit(1),
-      supabase
-        .from("kairo_trade_picks")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "pending"),
-    ]);
+    const [runsRes, logsRes, ledgerRes, riskRes, pendingPicksRes, deskScanRes, radarQuotesRes] =
+      await Promise.all([
+        supabase
+          .from("kairo_bot_runs")
+          .select("*")
+          .eq("market", "US")
+          .order("started_at", { ascending: false })
+          .limit(20),
+        supabase
+          .from("kairo_bot_logs")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(250),
+        supabase
+          .from("kairo_paper_ledger")
+          .select("*")
+          .order("created_at", { ascending: true })
+          .limit(1000),
+        supabase.from("kairo_risk_state").select("*").limit(1),
+        supabase
+          .from("kairo_trade_picks")
+          .select("id", { count: "exact", head: true })
+          .eq("market", "US")
+          .eq("status", "pending"),
+        supabase
+          .from("kairo_us_desk_scans")
+          .select("spy_close, created_at")
+          .order("created_at", { ascending: false })
+          .limit(1),
+        supabase
+          .from("kairo_proximity_radar")
+          .select("symbol, market, current_price, updated_at")
+          .eq("market", "US")
+          .order("proximity_score", { ascending: false })
+          .limit(5),
+      ]);
 
     const runs = (runsRes.data ?? []) as Array<Record<string, unknown>>;
     const rawLogs = (logsRes.data ?? []) as Array<Record<string, unknown>>;
     const ledgerRows = (ledgerRes.data ?? []) as Array<Record<string, unknown>>;
     const pendingCount = Number(pendingPicksRes.count ?? 0) || 0;
+    const deskScanRow =
+      deskScanRes.data && deskScanRes.data.length > 0
+        ? asRecord(deskScanRes.data[0])
+        : null;
+    const radarRows = (radarQuotesRes.data ?? []) as Array<Record<string, unknown>>;
     const riskRow =
       riskRes.data && riskRes.data.length > 0
         ? asRecord(riskRes.data[0])
@@ -513,18 +536,12 @@ async function hydrateFromSupabase(): Promise<HydratedTelemetryBundle | null> {
       return null;
     }
 
-    // 1. Latest Run overall + per-market (US & CRYPTO)
-    const latestRun = buildLatestRunTelemetry(runs[0] ?? null, pendingCount);
+    // 1. Latest Run (US-only)
     const latestUsRow =
       runs.find((r) => String(r.market ?? "").toUpperCase() === "US") ?? null;
-    const latestCryptoRow =
-      runs.find((r) => String(r.market ?? "").toUpperCase() === "CRYPTO") ??
-      null;
     const latestUsRun = buildLatestRunTelemetry(latestUsRow, pendingCount);
-    const latestCryptoRun = buildLatestRunTelemetry(
-      latestCryptoRow,
-      pendingCount
-    );
+    const latestRun = latestUsRun;
+    const latestCryptoRun: LatestRunTelemetry | null = null;
 
     const macroRegime: MacroRegimeTelemetry = { us: null, crypto: null };
     let autoSettlement: AutoSettlementSnapshot = {
@@ -609,13 +626,46 @@ async function hydrateFromSupabase(): Promise<HydratedTelemetryBundle | null> {
       auto_settlement: autoSettlement,
     };
 
+    const quoteSnapshot: QuoteSnapshotItem[] = [];
+    const seenSymbols = new Set<string>();
+    const spyPriceCandidate =
+      typeof deskScanRow?.spy_close === "number"
+        ? deskScanRow.spy_close
+        : macroRegime.us?.close ?? null;
+    if (typeof spyPriceCandidate === "number" && Number.isFinite(spyPriceCandidate) && spyPriceCandidate > 0) {
+      seenSymbols.add("SPY");
+      quoteSnapshot.push({
+        symbol: "SPY",
+        market: "US",
+        price: spyPriceCandidate,
+        timestamp:
+          typeof deskScanRow?.created_at === "string"
+            ? deskScanRow.created_at
+            : new Date().toISOString(),
+      });
+    }
+    for (const r of radarRows) {
+      const sym = String(r.symbol ?? "").toUpperCase().trim();
+      const price = Number(r.current_price);
+      if (!sym || seenSymbols.has(sym) || !Number.isFinite(price) || price <= 0) {
+        continue;
+      }
+      seenSymbols.add(sym);
+      quoteSnapshot.push({
+        symbol: sym,
+        market: "US",
+        price,
+        timestamp: typeof r.updated_at === "string" ? r.updated_at : new Date().toISOString(),
+      });
+    }
+
     const base: LiveTelemetryResponse = {
       status: "ok",
       generated_at: new Date().toISOString(),
       latest_run: latestRun,
       agents: agentsAll,
       macro_regime: macroRegime,
-      quote_snapshot: [],
+      quote_snapshot: quoteSnapshot,
       paper_ledger: paperLedger,
       next_patrol: computeClientNextPatrol(),
     };

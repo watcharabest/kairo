@@ -199,9 +199,10 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
+    // Zero-wakeup passive load: hydrate strictly from Supabase.
+    // Backend /health runs only when operator clicks Ping Backend.
     void loadLedgerFromSupabase();
-    void checkHealth();
-  }, [loadLedgerFromSupabase, checkHealth]);
+  }, [loadLedgerFromSupabase]);
 
   async function handleKillSwitchConfirm() {
     if (!ledger) return;
@@ -270,11 +271,11 @@ export default function SettingsPage() {
         ? health.supabase_configured
           ? "Connected"
           : "Unset (demo scan runs without DB persistence)"
-        : "Pending health check",
+        : "On-demand (click Ping Backend)",
     },
     {
       label: "LINE Flex Alert Delivery",
-      ready: Boolean(health),
+      ready: true,
       detail: "Graceful dry-run when LINE_CHANNEL_ACCESS_TOKEN is unset",
     },
   ];
@@ -403,7 +404,7 @@ export default function SettingsPage() {
                   }`}
                 >
                   {togglingKillSwitch
-                    ? "Saving..."
+                    ? "Saving…"
                     : killSwitchActive
                       ? "Confirm Unlock"
                       : "Confirm Lock"}
@@ -648,12 +649,12 @@ export default function SettingsPage() {
             onClick={() => void checkHealth()}
             whileTap={{ scale: 0.97 }}
             transition={SNAPPY_SPRING}
-            className="inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 disabled:opacity-50 sm:min-h-[34px] sm:w-fit sm:py-1.5"
+            className="inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] disabled:opacity-50 sm:min-h-[34px] sm:w-fit sm:py-1.5"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`}
             />
-            RE-CHECK
+            {checking ? "Checking…" : "Ping Backend"}
           </motion.button>
         </div>
 
@@ -666,7 +667,7 @@ export default function SettingsPage() {
                   ? "text-[#10B981]"
                   : healthError
                     ? "text-[#F43F5E]"
-                    : "text-[#F59E0B]"
+                    : "text-[#A1A1AA]"
               }`}
             >
               {health?.status === "ok"
@@ -674,8 +675,8 @@ export default function SettingsPage() {
                 : healthError
                   ? "OFFLINE"
                   : checking
-                    ? "CHECKING"
-                    : "STANDBY"}
+                    ? "Checking…"
+                    : "STANDBY (ZERO-WAKEUP)"}
             </p>
           </div>
           <div className="min-w-0">
@@ -712,13 +713,13 @@ export default function SettingsPage() {
         <div className="grid grid-cols-1 gap-3 py-4 text-xs sm:grid-cols-3">
           <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3.5">
             <p className="text-[11px] text-[#71717A]">
-              Rule Strategies ({APP_VERSION})
+              US Spot LONG Conviction Desk ({APP_VERSION})
             </p>
             <p className="mt-1 font-mono font-semibold text-[#FAFAFA]">
-              ema_pullback (LONG/SHORT) + volatility_squeeze
+              1-Slot · 2.5R Target · 25-Day Time-Stop · 6% Risk Cap
             </p>
             <p className="mt-1 text-[#A1A1AA]">
-              Symmetric LONG/SHORT EMA20/50 Pullback &amp; BBW/Donchian Squeeze Breakout | Deterministic Pure Python.
+              Deterministic SPY trend-gated Spot LONG engine paired with EMA Pullback &amp; Squeeze rule strategies.
             </p>
           </div>
 

@@ -73,7 +73,7 @@ export function ChiefRiskCoachPanel({
         </div>
         <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#18181B]">
           <div
-            className={`h-full transition-all duration-300 ${barColor}`}
+            className={`h-full transition-[width] duration-300 ${barColor}`}
             style={{ width: `${heatPctRatio}%` }}
           />
         </div>

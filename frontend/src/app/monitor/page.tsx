@@ -40,6 +40,21 @@ import type {
   TradePick,
 } from "@/lib/types";
 
+const CRYPTO_RESIDUE_RE = /\b(CRYPTO|BTCUSDT|ETHUSDT|SOLUSDT|XRPUSDT|BNBUSDT|TRXUSDT)\b/i;
+
+function isUsOnlyLog(log: BotLog): boolean {
+  const meta = (log.meta ?? {}) as Record<string, unknown>;
+  const metaMarket = String(meta.market ?? "").toUpperCase();
+  if (metaMarket === "CRYPTO") return false;
+  const tel =
+    meta.telemetry && typeof meta.telemetry === "object"
+      ? (meta.telemetry as Record<string, unknown>)
+      : null;
+  if (tel && String(tel.market ?? "").toUpperCase() === "CRYPTO") return false;
+  if (CRYPTO_RESIDUE_RE.test(String(log.message ?? ""))) return false;
+  return true;
+}
+
 const STAGE_INDEX: Record<AgentId, number> = {
   scout: 1,
   gatekeeper: 2,
@@ -137,6 +152,7 @@ export default function MonitorPage() {
       supabase
         .from("kairo_bot_runs")
         .select("*")
+        .eq("market", "US")
         .order("started_at", { ascending: false })
         .limit(1),
       supabase
@@ -150,12 +166,14 @@ export default function MonitorPage() {
           "id, symbol, market, strategy, strategy_name, entry_low, entry_high, stop_loss, target_price, last_watched_price, live_price_at_check, status, created_at, last_watched_at",
           { count: "exact" }
         )
+        .eq("market", "US")
         .in("status", ["pending", "approved"])
         .order("created_at", { ascending: false })
         .limit(20),
       supabase
         .from("kairo_proximity_radar")
         .select("*")
+        .eq("market", "US")
         .order("regime_aligned", { ascending: false })
         .order("proximity_score", { ascending: false })
         .limit(5),
@@ -167,11 +185,13 @@ export default function MonitorPage() {
       supabase
         .from("kairo_shadow_ledger")
         .select("*")
+        .neq("asset_class", "CRYPTO")
         .order("created_at", { ascending: false })
         .limit(1000),
       supabase
         .from("kairo_agent_memory")
         .select("*")
+        .neq("asset_class", "CRYPTO")
         .order("created_at", { ascending: false })
         .limit(200),
       supabase.from("kairo_risk_state").select("starting_equity").limit(1),
@@ -181,7 +201,7 @@ export default function MonitorPage() {
       setLatestRun(runsRes.data[0] as BotRun);
     }
     if (logsRes.data) {
-      setLogs((logsRes.data as BotLog[]).slice().reverse());
+      setLogs((logsRes.data as BotLog[]).filter(isUsOnlyLog).slice().reverse());
     }
     if (picksRes.data) {
       setActivePicks(picksRes.data as Partial<TradePick>[]);
@@ -229,6 +249,7 @@ export default function MonitorPage() {
         { event: "INSERT", schema: "public", table: "kairo_bot_logs" },
         (payload) => {
           const incoming = payload.new as BotLog;
+          if (!isUsOnlyLog(incoming)) return;
           setLogs((prev) => {
             if (prev.some((row) => row.id === incoming.id)) return prev;
             return [...prev.slice(-99), incoming];

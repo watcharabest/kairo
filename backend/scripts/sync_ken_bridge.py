@@ -291,11 +291,19 @@ def _summarize_tier_events(
 
 
 def resolve_release_version() -> str:
-    """Resolve canonical release version from env, backend/app/main.py, or frontend version.ts."""
+    """Resolve canonical release version from env, backend/app/core/version.py, main.py, or frontend version.ts."""
     env_ver = (os.getenv("KAIRO_RELEASE_VERSION") or "").strip()
     if env_ver:
         return env_ver
     repo_root = Path(__file__).resolve().parents[2]
+    version_py = repo_root / "backend" / "app" / "core" / "version.py"
+    if version_py.is_file():
+        m0 = re.search(
+            r'APP_VERSION\s*=\s*["\']v?([0-9]+\.[0-9]+\.[0-9]+[^"\']*)["\']',
+            version_py.read_text(encoding="utf-8"),
+        )
+        if m0:
+            return f"v{m0.group(1).strip()}"
     main_py = repo_root / "backend" / "app" / "main.py"
     if main_py.is_file():
         m = re.search(r'version\s*=\s*["\']([0-9]+\.[0-9]+\.[0-9]+[^"\']*)["\']', main_py.read_text(encoding="utf-8"))

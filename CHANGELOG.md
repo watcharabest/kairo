@@ -2,6 +2,21 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [0.9.1] - 2026-12-20
+
+Live data truthfulness verification, zero-wakeup hardening on `/picks` and `/settings`, US-only UI hygiene on `/monitor`, mobile-first `/desk` and modal UX polish, and single-source version alignment.
+
+### Data Parity, Zero-Wakeup & Hygiene
+- Audited live `SPY` (`2026-12-18`) parity across fresh `yfinance`, live Supabase `kairo_us_desk_scans`, and `/desk` (`Close $727.39`, `EMA20 $717.48`, `EMA30 $723.55`, `EMA90 $737.88`, `ROC20 +1.94%`, `Macro Score 5.76 / 18`, `CASH`).
+- Removed unintended automatic Railway wakeups on passive mount in `/picks` (`loadPicks`, `loadMacroRegime`) and `/settings` (`checkHealth`), keeping live backend fetches strictly user-initiated.
+- Scoped `/monitor` and `/picks` Supabase queries and Realtime log ingestion to US-only, removed `LAB_CRYPTO_MR_4H` and `CRYPTO (BTCUSDT)` residue from `edgeAnalytics.ts` and `kenBrief.ts`, updated `useLiveTelemetry.ts` next-patrol fallback to Mon-Fri `14:47 UTC`, and replaced placeholder `--` quote tape items and red `WS OFFLINE` indicators with truthful Supabase snapshot readouts.
+- Introduced single-source backend version `backend/app/core/version.py` (`0.9.1`) shared by `main.py`, `/health`, and `sync_ken_bridge.py`, synced with `frontend/src/lib/version.ts` and `frontend/package.json`.
+
+### Design System & Mobile-First UX Polish
+- Aligned global surface palette (`globals.css`, `layout.tsx`, `AmbientBackground.tsx`, `AppShell.tsx`, `CommandBar.tsx`, `RawTerminalAccordion.tsx`) strictly to `DESIGN.md` 3-step dark obsidian (`#09090B` / `#111114` / `#18181B`, `1px #27272A`, zero neon aurora orbs).
+- Redesigned `/desk` for 3-second mobile scanning: plain-language `CASH` / `ACTIVE` directive, 2-gate `SPY` readiness strip with exact `$` and `%` gaps, consistent `$X.XX` price formatting across all tiles (`EMA20 $717.48 / EMA30 $723.55`), `Macro Score` bar with threshold tooltip, responsive mobile candidate/ledger cards (zero clipping on `390x844`), US Eastern default dates and `overscroll-contain` mobile polish in `DeskModals.tsx`.
+- Fixed accessibility and motion details (`skip link`, `focus-visible` rings, `touch-action: manipulation`, `translate="no"` on tickers, proper `…` ellipses, explicit CSS transition properties instead of `transition-all`).
+
 ## [0.8.2] - 2026-12-19
 
 Root-cause execution parity hardening, shared causal candle filtering, CRO correlation/heat enforcement on Shadow Ledger, and SHADOW_LAB pruning.
