@@ -10,6 +10,7 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import { getApiBaseUrl } from "@/lib/supabase";
+import { useTheme } from "@/components/theme";
 import type { Market, MarketCandle, MarketCandlesResponse } from "@/lib/types";
 
 interface PickCandleChartProps {
@@ -32,6 +33,8 @@ export function PickCandleChart({
   limit = 90,
 }: PickCandleChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const { theme } = useTheme();
+  const isLight = theme === "light";
   const [candles, setCandles] = useState<MarketCandle[]>([]);
   const [timeframe, setTimeframe] = useState<"1d" | "4h">(
     market === "CRYPTO" ? "4h" : "1d"
@@ -81,46 +84,57 @@ export function PickCandleChart({
     const getChartHeight = () =>
       typeof window !== "undefined" && window.innerWidth < 640 ? 220 : 260;
 
+    const chartBg = isLight ? "#FFFFFF" : "#09090B";
+    const chartInk = isLight ? "#57534E" : "#A1A1AA";
+    const chartGrid = isLight ? "#EFEBE2" : "#18181B";
+    const chartCross = isLight ? "#B58D3D" : "#3F3F46";
+    const chartLabelBg = isLight ? "#F2EFE9" : "#18181B";
+    const chartBorder = isLight ? "#E6E0D4" : "#27272A";
+    const upCol = isLight ? "#0F766E" : "#10B981";
+    const downCol = isLight ? "#B91C1C" : "#F43F5E";
+    const ema20Col = isLight ? "#0E7490" : "#22D3EE";
+    const ema50Col = isLight ? "#B45309" : "#F59E0B";
+
     const chart = createChart(el, {
       width: el.clientWidth || 340,
       height: getChartHeight(),
       layout: {
-        background: { type: ColorType.Solid, color: "#09090B" },
-        textColor: "#A1A1AA",
+        background: { type: ColorType.Solid, color: chartBg },
+        textColor: chartInk,
         fontFamily:
           "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
         fontSize: 10,
       },
       grid: {
-        vertLines: { color: "#18181B" },
-        horzLines: { color: "#18181B" },
+        vertLines: { color: chartGrid },
+        horzLines: { color: chartGrid },
       },
       crosshair: {
         vertLine: {
-          color: "#3F3F46",
-          labelBackgroundColor: "#18181B",
+          color: chartCross,
+          labelBackgroundColor: chartLabelBg,
         },
         horzLine: {
-          color: "#3F3F46",
-          labelBackgroundColor: "#18181B",
+          color: chartCross,
+          labelBackgroundColor: chartLabelBg,
         },
       },
       rightPriceScale: {
-        borderColor: "#27272A",
+        borderColor: chartBorder,
       },
       timeScale: {
-        borderColor: "#27272A",
+        borderColor: chartBorder,
         timeVisible: timeframe === "4h",
         secondsVisible: false,
       },
     });
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: "#10B981",
-      downColor: "#F43F5E",
+      upColor: upCol,
+      downColor: downCol,
       borderVisible: false,
-      wickUpColor: "#10B981",
-      wickDownColor: "#F43F5E",
+      wickUpColor: upCol,
+      wickDownColor: downCol,
     });
 
     candleSeries.setData(
@@ -139,7 +153,7 @@ export function PickCandleChart({
 
     if (ema20Points.length > 0) {
       const ema20Series = chart.addSeries(LineSeries, {
-        color: "#22D3EE",
+        color: ema20Col,
         lineWidth: 1,
         priceLineVisible: false,
         lastValueVisible: false,
@@ -154,7 +168,7 @@ export function PickCandleChart({
 
     if (ema50Points.length > 0) {
       const ema50Series = chart.addSeries(LineSeries, {
-        color: "#F59E0B",
+        color: ema50Col,
         lineWidth: 1,
         priceLineVisible: false,
         lastValueVisible: false,
@@ -166,7 +180,7 @@ export function PickCandleChart({
     if (Number.isFinite(targetPrice) && targetPrice > 0) {
       candleSeries.createPriceLine({
         price: targetPrice,
-        color: "#10B981",
+        color: upCol,
         lineWidth: 1,
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
@@ -177,7 +191,7 @@ export function PickCandleChart({
     if (Number.isFinite(entryHigh) && entryHigh > 0) {
       candleSeries.createPriceLine({
         price: entryHigh,
-        color: "#22D3EE",
+        color: ema20Col,
         lineWidth: 1,
         lineStyle: LineStyle.Dotted,
         axisLabelVisible: true,
@@ -188,7 +202,7 @@ export function PickCandleChart({
     if (Number.isFinite(entryLow) && entryLow > 0) {
       candleSeries.createPriceLine({
         price: entryLow,
-        color: "#F59E0B",
+        color: ema50Col,
         lineWidth: 1,
         lineStyle: LineStyle.Dotted,
         axisLabelVisible: true,
@@ -199,7 +213,7 @@ export function PickCandleChart({
     if (Number.isFinite(stopLoss) && stopLoss > 0) {
       candleSeries.createPriceLine({
         price: stopLoss,
-        color: "#F43F5E",
+        color: downCol,
         lineWidth: 1,
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
@@ -223,35 +237,35 @@ export function PickCandleChart({
       observer.disconnect();
       chart.remove();
     };
-  }, [candles, timeframe, entryLow, entryHigh, stopLoss, targetPrice, loading, error]);
+  }, [candles, timeframe, entryLow, entryHigh, stopLoss, targetPrice, loading, error, isLight]);
 
   return (
-    <div className="overflow-hidden rounded-lg border border-[#27272A] bg-[#09090B]">
+    <div className="overflow-hidden rounded-lg border border-kairo-border bg-kairo-canvas">
       {/* Compact Header Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272A] bg-[#111114] px-3 py-2 font-mono text-[10px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kairo-border bg-kairo-card px-3 py-2 font-mono text-[10px]">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-semibold uppercase text-[#FAFAFA]">
+          <span className="rounded border border-kairo-border bg-kairo-elevated px-1.5 py-0.5 font-semibold uppercase text-kairo-ink">
             {timeframe.toUpperCase()}
           </span>
-          <span className="inline-flex items-center gap-1 text-[#22D3EE]">
-            <span className="h-0.5 w-2.5 bg-[#22D3EE]" />
+          <span className="inline-flex items-center gap-1 text-kairo-info">
+            <span className="h-0.5 w-2.5 bg-kairo-info" />
             EMA20
           </span>
-          <span className="inline-flex items-center gap-1 text-[#F59E0B]">
-            <span className="h-0.5 w-2.5 bg-[#F59E0B]" />
+          <span className="inline-flex items-center gap-1 text-kairo-caution">
+            <span className="h-0.5 w-2.5 bg-kairo-caution" />
             EMA50
           </span>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-[#71717A] tabular-nums">
+          <span className="text-kairo-ink-muted tabular-nums">
             {candles.length > 0 ? `${candles.length} BARS` : "---"}
           </span>
           <span
             className={`rounded border px-1.5 py-0.5 font-semibold uppercase tracking-wider ${
               cached
-                ? "border-cyan-500/30 bg-cyan-950/30 text-[#22D3EE]"
-                : "border-emerald-500/30 bg-emerald-950/30 text-[#10B981]"
+                ? "border-kairo-info/35 bg-kairo-info/10 text-kairo-info"
+                : "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive"
             }`}
           >
             {cached ? "CACHED" : "LIVE"}
@@ -261,17 +275,17 @@ export function PickCandleChart({
 
       {/* Chart Canvas / States */}
       {loading ? (
-        <div className="flex h-[220px] flex-col items-center justify-center gap-2 px-4 font-mono text-[11px] text-[#71717A] sm:h-[260px]">
-          <div className="h-24 w-full animate-pulse rounded bg-[#18181B]" />
+        <div className="flex h-[220px] flex-col items-center justify-center gap-2 px-4 font-mono text-[11px] text-kairo-ink-muted sm:h-[260px]">
+          <div className="h-24 w-full animate-pulse rounded bg-kairo-elevated" />
           <span>LOADING {symbol} {timeframe.toUpperCase()} CANDLES...</span>
         </div>
       ) : error ? (
         <div className="flex h-[220px] flex-col items-center justify-center gap-2.5 px-4 text-center font-mono text-xs sm:h-[260px]">
-          <p className="text-[#F43F5E]">{error}</p>
+          <p className="text-kairo-negative">{error}</p>
           <button
             type="button"
             onClick={() => void loadCandles()}
-            className="inline-flex min-h-[40px] items-center justify-center rounded-md border border-[#27272A] bg-[#18181B] px-3.5 py-2 text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A] active:translate-y-px"
+            className="inline-flex min-h-[40px] items-center justify-center rounded-md border border-kairo-border bg-kairo-elevated px-3.5 py-2 text-[11px] font-medium uppercase tracking-wider text-kairo-ink transition-colors hover:border-kairo-border-strong hover:bg-kairo-border active:translate-y-px"
           >
             RETRY CHART
           </button>

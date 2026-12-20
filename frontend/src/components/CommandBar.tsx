@@ -99,37 +99,37 @@ export function CommandBar({
   return (
     <section
       aria-label="Operations Command Bar"
-      className="overflow-hidden rounded-lg border border-[#27272A] bg-[#111114]"
+      className="overflow-hidden rounded-lg border border-kairo-border bg-kairo-card"
     >
-      <div className="grid grid-cols-1 divide-y divide-[#27272A] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+      <div className="grid grid-cols-1 divide-y divide-kairo-border lg:grid-cols-12 lg:divide-x lg:divide-y-0">
         {/* Shift Clock & Next Patrol Countdown */}
         <div className="flex items-center justify-between gap-3 px-3.5 py-3 sm:px-4 lg:col-span-3">
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <div className="min-w-0">
-              <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+              <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-kairo-ink-muted">
                 UTC Shift
               </span>
-              <span className="font-mono text-xs font-semibold tabular-nums text-[#FAFAFA] sm:text-sm">
+              <span className="font-mono text-xs font-semibold tabular-nums text-kairo-ink sm:text-sm">
                 {utcClock}
               </span>
             </div>
-            <div className="h-6 w-px shrink-0 bg-[#27272A]" aria-hidden="true" />
+            <div className="h-6 w-px shrink-0 bg-kairo-border" aria-hidden="true" />
             <div className="min-w-0">
-              <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+              <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-kairo-ink-muted">
                 BKK +07
               </span>
-              <span className="font-mono text-xs font-semibold tabular-nums text-[#A1A1AA] sm:text-sm">
+              <span className="font-mono text-xs font-semibold tabular-nums text-kairo-ink-secondary sm:text-sm">
                 {bkkClock}
               </span>
             </div>
           </div>
 
           <div className="shrink-0 text-right">
-            <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+            <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-kairo-ink-muted">
               Next US Daily
             </span>
-            <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold tabular-nums text-[#22D3EE] sm:text-sm">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#22D3EE]" />
+            <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold tabular-nums text-kairo-info sm:text-sm">
+              <span className="h-1.5 w-1.5 rounded-full bg-kairo-info" />
               T-{countdownText}
             </span>
           </div>
@@ -138,7 +138,7 @@ export function CommandBar({
         {/* Macro Regime Status Pills */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-3 sm:px-4 lg:col-span-5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-kairo-ink-muted">
               Regime
             </span>
 
@@ -160,10 +160,10 @@ export function CommandBar({
                 onClick={onCopyBrief}
                 whileTap={{ scale: 0.97 }}
                 transition={SNAPPY_SPRING}
-                className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded border px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] sm:min-h-[28px] sm:px-2 sm:py-1 ${
+                className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded border px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold sm:min-h-[28px] sm:px-2 sm:py-1 ${
                   briefCopied
-                    ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
-                    : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-zinc-600 hover:text-[#FAFAFA]"
+                    ? "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive"
+                    : "border-kairo-border bg-kairo-elevated text-kairo-ink-secondary hover:border-kairo-border-strong hover:text-kairo-ink"
                 }`}
                 title="Copy War Room snapshot brief for Ken"
               >
@@ -206,9 +206,9 @@ export function CommandBar({
             {isSyncingEngine ? (
               <span
                 role="status"
-                className="inline-flex items-center gap-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[#F59E0B]"
+                className="inline-flex items-center gap-1.5 rounded border border-kairo-caution/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-kairo-caution"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B] kairo-heartbeat" />
+                <span className="h-1.5 w-1.5 rounded-full bg-kairo-caution kairo-heartbeat" />
                 SYNCING ENGINE
               </span>
             ) : (
@@ -218,7 +218,7 @@ export function CommandBar({
                 disabled={isRefreshing}
                 whileTap={{ scale: 0.97 }}
                 transition={SNAPPY_SPRING}
-                className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 font-mono text-[10px] font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] disabled:opacity-50 sm:min-h-[28px] sm:px-2 sm:py-1"
+                className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded border border-kairo-border bg-kairo-elevated px-2.5 py-1.5 font-mono text-[10px] font-medium text-kairo-ink-secondary transition-colors hover:border-kairo-border-strong hover:text-kairo-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold disabled:opacity-50 sm:min-h-[28px] sm:px-2 sm:py-1"
                 title="Sync live telemetry from Supabase"
               >
                 <svg
@@ -242,10 +242,10 @@ export function CommandBar({
         <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-3 sm:px-4 lg:col-span-4">
           <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-4">
             <div>
-              <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+              <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-kairo-ink-muted">
                 Paper Equity
               </span>
-              <div className="flex items-baseline gap-1.5 font-mono text-sm font-semibold tabular-nums text-[#FAFAFA]">
+              <div className="flex items-baseline gap-1.5 font-mono text-sm font-semibold tabular-nums text-kairo-ink">
                 <AnimatedNumber
                   value={equity}
                   prefix="$"
@@ -258,10 +258,10 @@ export function CommandBar({
                 <span
                   className={`text-[11px] font-medium ${
                     realizedPnl > 0
-                      ? "text-[#10B981]"
+                      ? "text-kairo-positive"
                       : realizedPnl < 0
-                        ? "text-[#F43F5E]"
-                        : "text-[#71717A]"
+                        ? "text-kairo-negative"
+                        : "text-kairo-ink-muted"
                   }`}
                 >
                   <AnimatedNumber
@@ -279,14 +279,14 @@ export function CommandBar({
               </div>
             </div>
 
-            <div className="h-6 w-px bg-[#27272A]" aria-hidden="true" />
+            <div className="h-6 w-px bg-kairo-border" aria-hidden="true" />
 
             <div>
-              <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+              <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-kairo-ink-muted">
                 Open / Settle
               </span>
-              <span className="font-mono text-xs font-medium tabular-nums text-[#A1A1AA]">
-                <strong className="text-[#FAFAFA]">
+              <span className="font-mono text-xs font-medium tabular-nums text-kairo-ink-secondary">
+                <strong className="text-kairo-ink">
                   <AnimatedNumber
                     value={openCount}
                     format={{ maximumFractionDigits: 0 }}
@@ -295,7 +295,7 @@ export function CommandBar({
                 </strong>{" "}
                 open
                 {" / "}
-                <span className="text-[#10B981]">
+                <span className="text-kairo-positive">
                   <AnimatedNumber
                     value={autoSettlement?.tp_hits ?? 0}
                     format={{ maximumFractionDigits: 0 }}
@@ -304,7 +304,7 @@ export function CommandBar({
                   TP
                 </span>
                 {" · "}
-                <span className="text-[#F43F5E]">
+                <span className="text-kairo-negative">
                   <AnimatedNumber
                     value={autoSettlement?.sl_hits ?? 0}
                     format={{ maximumFractionDigits: 0 }}
@@ -320,20 +320,20 @@ export function CommandBar({
             <span
               className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
                 killSwitchActive
-                  ? "border-rose-500/40 bg-rose-500/10 text-[#F43F5E]"
-                  : "border-emerald-500/25 bg-emerald-500/5 text-[#10B981]"
+                  ? "border-kairo-negative/35 bg-rose-500/10 text-kairo-negative"
+                  : "border-kairo-positive/35 bg-emerald-500/5 text-kairo-positive"
               }`}
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  killSwitchActive ? "bg-[#F43F5E]" : "bg-[#10B981]"
+                  killSwitchActive ? "bg-kairo-negative" : "bg-kairo-positive"
                 }`}
               />
               {killSwitchActive ? "KILL HALT" : "RISK OK"}
             </span>
             <Link
               href="/desk"
-              className="inline-flex min-h-[36px] items-center px-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[#22D3EE] underline-offset-4 transition-colors hover:text-[#FAFAFA] hover:underline sm:min-h-0 sm:px-0"
+              className="inline-flex min-h-[36px] items-center px-1.5 font-mono text-[10px] font-medium uppercase tracking-wider text-kairo-info underline-offset-4 transition-colors hover:text-kairo-ink hover:underline sm:min-h-0 sm:px-0"
             >
               Desk
             </Link>
@@ -355,17 +355,17 @@ function RegimePill({
 }) {
   const tone =
     regime === "BULL"
-      ? "border-emerald-500/30 bg-emerald-500/10 text-[#10B981]"
+      ? "border-kairo-positive/35 bg-emerald-500/10 text-kairo-positive"
       : regime === "BEAR"
-        ? "border-rose-500/30 bg-rose-500/10 text-[#F43F5E]"
-        : "border-[#27272A] bg-[#18181B] text-[#71717A]";
+        ? "border-kairo-negative/35 bg-rose-500/10 text-kairo-negative"
+        : "border-kairo-border bg-kairo-elevated text-kairo-ink-muted";
 
   const dotTone =
     regime === "BULL"
-      ? "bg-[#10B981]"
+      ? "bg-kairo-positive"
       : regime === "BEAR"
-        ? "bg-[#F43F5E]"
-        : "bg-zinc-600";
+        ? "bg-kairo-negative"
+        : "bg-kairo-ink-muted";
 
   return (
     <span

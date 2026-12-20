@@ -433,12 +433,12 @@ export default function MonitorPage() {
         : "STANDBY";
 
   const engineStatusColor = scanningKey
-    ? "text-[#F59E0B]"
+    ? "text-kairo-caution"
     : engineStatusLabel === "FAILED"
-      ? "text-[#F43F5E]"
+      ? "text-kairo-negative"
       : engineStatusLabel === "COMPLETED"
-        ? "text-[#10B981]"
-        : "text-[#FAFAFA]";
+        ? "text-kairo-positive"
+        : "text-kairo-ink";
 
   return (
     <div className="space-y-4 overflow-x-hidden">
@@ -513,7 +513,7 @@ export default function MonitorPage() {
         <div
           role="alert"
           aria-live="polite"
-          className="rounded-md border border-rose-500/30 bg-rose-950/30 px-3.5 py-2.5 font-mono text-xs text-[#F43F5E]"
+          className="rounded-md border border-kairo-negative/35 bg-kairo-negative/10 px-3.5 py-2.5 font-mono text-xs text-kairo-negative"
         >
           {error}
         </div>

@@ -14,9 +14,9 @@ export interface SparklineProps {
 }
 
 const TREND_COLORS: Record<SparklineTrend, string> = {
-  up: "#10B981",
-  down: "#F43F5E",
-  flat: "#71717A",
+  up: "var(--kairo-positive)",
+  down: "var(--kairo-negative)",
+  flat: "var(--kairo-text-muted)",
 };
 
 export function Sparkline({

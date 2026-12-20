@@ -1,67 +1,98 @@
 # Kairo Design System (`DESIGN.md`)
 
-Single source of truth for Kairo's Dark Terminal UI across `/monitor`, `/picks`, and `/settings`.
-Designed for 24/7 autonomous quantitative operations on both iPhone mobile (`390px`) and desktop (`1440px`).
+Single source of truth for Kairo's Luxury Dual-Theme Bento UI across `/desk`, `/monitor`, `/picks`, and `/settings`.
+Designed for private-wealth clarity on both iPhone mobile (`390px`) and desktop (`1440px`), guided strictly by `web-design-guidelines` and `emil-design-eng`.
 
 ---
 
-## 1. Surface Ladder
+## 1. Dual-Theme Surface & Token Architecture
 
-Strict 3-step dark obsidian hierarchy separated by crisp `1px` hairlines (`#27272A`). Never use heavy drop shadows or glossy glassmorphism to create depth.
+Two calibrated palettes share one semantic CSS custom-property contract (`data-theme="dark"` default Obsidian, `data-theme="light"` Ivory & Champagne Gold). Pre-hydration script in `layout.tsx` reads `localStorage.getItem("kairo_theme_v1")` before first paint to guarantee zero flash.
 
-| Layer | Token | Hex | Usage |
+### Theme 1 — Obsidian (Dark, Default)
+
+| Role | Token | Hex / Value | Usage |
 | :--- | :--- | :--- | :--- |
-| Canvas Base | `--kairo-canvas` | `#09090B` | Page background, recessed chart canvas, terminal code blocks, live price inset wells |
-| Elevated Panel | `--kairo-card` | `#111114` | Primary cards, CommandBar, PixelWarRoom frame, AgentInspectorDrawer, Settings sections |
-| Recessed Well | `--kairo-elevated` | `#18181B` | Secondary buttons, filter tracks, stat tiles, inactive pill backgrounds, hover fills |
-| Hairline Border | `--kairo-border` | `#27272A` | Structural dividers, 1px card frames, grid separators (`#3F3F46` on active hover) |
+| Canvas Base | `--kairo-canvas` | `#09090B` | Page background, recessed input wells, chart canvas |
+| Bento Card | `--kairo-card` | `#111114` | Primary Bento tiles, header bar, modals, ledger frames |
+| Secondary Well | `--kairo-elevated` | `#18181B` | Gate cards, metric tiles, pill tracks, table headers |
+| Hairline Border | `--kairo-border` | `#27272A` | Structural `1px` dividers (`#3F3F46` on desktop hover) |
+| Primary Ink | `--kairo-text-primary` | `#FAFAFA` | Prices, headings, active labels |
+| Secondary Ink | `--kairo-text-secondary` | `#A1A1AA` | Descriptions, table headers, secondary controls |
+| Muted Ink | `--kairo-text-muted` | `#71717A` | Eyebrows, subtle timestamps, metadata |
+| Champagne Gold | `--kairo-gold` | `#C8A45D` | Active nav indicator, Rank #1 accent rail, featured borders, focus rings |
+| Positive / Live | `--kairo-positive` | `#10B981` | ACTIVE regime, TP, live market open, profit, PASS |
+| Caution / Cash | `--kairo-caution` | `#F59E0B` | CASH regime, Wait gates, time-stop warning, EMA90 line |
+| Critical / SL | `--kairo-negative` | `#F43F5E` | Stop-Loss, loss PnL, Kill Switch, REJECT |
+| Info / Technical | `--kairo-info` | `#22D3EE` | EMA20 curve, active telemetry highlights |
 
----
+### Theme 2 — Ivory & Champagne Gold (Light — Private Wealth Editorial)
 
-## 2. Semantic Signal Palette
+Avoid harsh `#FFFFFF` canvas and garish `#FFD700` yellow. Built on warm alabaster paper, crisp ivory cards, stone hairlines, deep charcoal ink, and brushed antique gold accents with WCAG AA/AAA contrast.
 
-Color is reserved strictly for operational meaning. Neutral chrome stays zinc (`#FAFAFA`, `#A1A1AA`, `#71717A`).
-
-| Signal | Token | Hex | Meaning |
+| Role | Token | Hex / Value | Usage |
 | :--- | :--- | :--- | :--- |
-| Positive / Live | `--kairo-positive` | `#10B981` | PASS, BULL regime, Take-Profit (TP), IN_ZONE, WS LIVE, positive SHAP contribution, Risk OK |
-| Info / Technical | `--kairo-info` | `#22D3EE` | EMA20 overlay, Next Patrol countdown, active selection, cached indicator, Entry High |
-| Caution / Patrol | `--kairo-caution` | `#F59E0B` | EMA50 overlay, WAIT_PULLBACK, upcoming earnings (>5d), Entry Low, Replay mode, Syncing |
-| Critical / Block | `--kairo-negative` | `#F43F5E` | REJECT, BEAR regime, Stop-Loss (SL), INVALIDATED, EARNINGS BLACKOUT (<=5d), Kill Switch, negative SHAP |
+| Canvas Base | `--kairo-canvas` | `#F8F6F1` | Warm Alabaster page background |
+| Bento Card | `--kairo-card` | `#FFFFFF` | Crisp Ivory elevated Bento cards with soft stone shadow |
+| Secondary Well | `--kairo-elevated` | `#F2EFE9` | Soft Parchment inset wells, gate cards, table headers |
+| Hairline Border | `--kairo-border` | `#E6E0D4` | Warm stone `1px` dividers (`#CFC6B4` on desktop hover) |
+| Primary Ink | `--kairo-text-primary` | `#141311` | Deep Obsidian Charcoal primary ink |
+| Secondary Ink | `--kairo-text-secondary` | `#57534E` | Warm Slate labels and descriptions |
+| Muted Ink | `--kairo-text-muted` | `#6F6A61` | Accessible quiet metadata |
+| Antique Gold | `--kairo-gold` | `#9E762A` | Borders, active nav, Rank #1 bar, focus rings, gold pills (`rgba(181,141,61,0.09)` wash) |
+| Institutional Emerald | `--kairo-positive` | `#0F766E` | ACTIVE, profit, TP, PASS |
+| Amber-Bronze | `--kairo-caution` | `#B45309` | CASH, Wait gates, caution |
+| Muted Crimson | `--kairo-negative` | `#B91C1C` | Stop-Loss, loss PnL, Kill Switch |
+| Deep Slate-Cyan | `--kairo-info` | `#0E7490` | EMA20 curve, technical telemetry |
 
 ---
 
-## 3. Typography & Numeric Discipline
+## 2. Asymmetric Bento Grid (`/desk` Flagship)
 
-- **Sans-serif (`--font-sans`)**: Page titles, card section labels, descriptions, and readable prose.
-- **Monospace (`--font-mono`)**: ALL tickers, prices, percentages, R:R ratios, countdown timers, UTC/BKK clocks, formulas, SHAP scores, timestamps, and status badges.
-- **Tabular Numerals (`tabular-nums` / `font-variant-numeric: tabular-nums`)**: Mandatory on every dynamic or aligned numeric readout so live WebSocket ticks and countdowns never jitter horizontally.
-- **Hierarchy**:
-  - Page H1: `18px` (`text-lg`), `font-semibold`, `tracking-tight`, `#FAFAFA`
-  - Section Label: `10px`, `font-mono`, `font-semibold`, `uppercase`, `tracking-[0.12em]`, `#71717A` or `#A1A1AA`
-  - Primary Metric: `14px` (`text-sm`), `font-mono`, `font-bold`, `tabular-nums`
+12-column responsive CSS Grid (`lg:grid-cols-12`, stacking cleanly on `390px` mobile):
 
----
-
-## 4. Zero-Emoji Policy
-
-- **Strictly forbidden**: Zero Unicode emojis anywhere in UI components, charts, badges, buttons, tooltips, logs, LINE alerts, or Ken Brief clipboard packets.
-- **Icons**: Use crisp custom inline SVG icons (`1.4-1.75` stroke width, `currentColor`) or `lucide-react` outline icons only.
+1. **Row 1 — Regime Hero (`7 cols`) | 2-Gate Matrix (`5 cols`)**:
+   - Hero shows `CASH — HOLD USD` or `ACTIVE — BUY MODE` directive, rolling `@number-flow/react` `SPY` price + daily change, and lightweight pure-SVG `SpyTrendSparkline` (60 trading-day Close vs SMA-seeded EMA20 / EMA30 / EMA90 with pointer hover readout).
+   - 2-Gate Matrix visualizes centered gauges for Gate 1 (`Close > EMA20`) and Gate 2 (`EMA30 > EMA90`), exact `$ / %` gap to flip `ACTIVE`, Macro Score (`0–18`), `ROC20`, Universe ratio, and Setups count.
+2. **Row 2 — Active 1-Slot (`8 cols`) | Budget & Controls (`4 cols`)**:
+   - When `OPEN`: live price, Unrealized Net PnL (`$ / % / R`), `PositionTrackBar` (`SL <--- Entry --- Live ---> TP`), 25-day progress rail, and 1-tap `Mark Sold / Close`.
+   - When `FLAT`: strategy guardrails (`1 Slot Max`, `-2.0 ATR SL`, `+5.0 ATR TP`, `25 td`), slot budget input (`$184` default), quick preset pills, and 6% max risk cap preview.
+3. **Row 3 — Ranked Conviction Board**:
+   - Champagne gold left rail highlights Rank `#1`; desktop table + `390px` mobile cards (`min-h-[44px]` primary CTAs).
+4. **Row 4 — Closed Desk Ledger**:
+   - Aggregate Win Rate and Net PnL pills plus responsive card/table history.
 
 ---
 
-## 5. Motion Restraint
+## 3. Live Market Stream Policy (Zero Railway Wakeups)
 
-- Fast, mechanical state transitions (`150ms` color/border transitions, `active:translate-y-px` tactile button press).
-- Live WebSocket tick flashes (`kairo-tick-up` / `kairo-tick-down`, `650ms`) and status heartbeat (`kairo-heartbeat`) only on live operational indicators.
-- Respect `@media (prefers-reduced-motion: reduce)` globally by disabling non-essential animations.
+- Server-side Next.js route `/api/market/live-quotes` fetches US quotes directly from Finnhub `/api/v1/quote` using server-only `FINNHUB_API_KEY` (never exposed via `NEXT_PUBLIC_`, sliding-window limited to 45 req/min, 9s quote cache) with graceful fallback to Supabase scan snapshots.
+- 60D `SPY` trend series is fetched server-side from Yahoo Finance chart v8 (`1y` daily closes cached 20 min) with SMA-seeded EMA20/EMA30/EMA90 matching `backend/app/engine/rules/ema_pullback.py::compute_ema`.
+- Client polling (`10s`) runs strictly when US Eastern session is `PRE_MARKET`, `REGULAR`, or `AFTER_HOURS` (NYSE holiday-aware) AND `document.visibilityState === "visible"`. When `CLOSED`, polling pauses and displays `MARKET CLOSED — LAST SESSION` with truthful last close values.
 
 ---
 
-## 6. Mobile (`390px`) & Desktop (`1440px`) Layout Rules
+## 4. Typography & Numeric Discipline
 
-- **Zero Horizontal Overflow**: `overflow-x: hidden` on document root; every flex/grid child uses `min-w-0` and `truncate` / `break-words` where needed.
-- **Touch Targets**: All primary action buttons (Approve, Reject, Copy Brief, Chart Toggle, Dispatch Patrol, Patrol Replay, Kill Switch, Bottom Nav tabs) must have a minimum `40px` (`min-h-[40px]`) tap height on mobile.
-- **Safe Area**: Mobile bottom navigation bar respects `env(safe-area-inset-bottom)` and `<main>` reserves `pb-24` clearance on mobile.
-- **2-Second Scan Rule (`/picks`)**: Ticker, Live Price, Live Status badge, and Distance to Entry are anchored at the top of every card before secondary metadata.
-- **Lazy Charts**: TradingView Lightweight Charts v5 (`PickCandleChart`) expands on demand via the `CHART` toggle (`220px` height on mobile, `260px` on desktop) to avoid spamming candle requests on initial load.
+- **Sans-serif (`--font-sans`)**: `IBM_Plex_Sans_Thai` for page headings, directives, and copy (`text-balance` on H1).
+- **Monospace (`--font-mono`)**: `JetBrains_Mono` for tickers, prices, `%`, `R`, dates, and status badges.
+- **`tabular-nums`**: Mandatory on all dynamic or column-aligned numbers.
+- **`translate="no"`**: Required on ticker symbols, brand marks, version tags, and engine codes.
+- **Ellipses**: Use typographic `…` in loading states and placeholders.
+
+---
+
+## 5. Tactile Motion & Accessibility
+
+- GPU-composited properties only (`transform`, `opacity`); never `transition: all`.
+- Explicit transition durations (`150–180ms` controls, `160–180ms` modal enter/exit with `scale(0.95) -> 1`, `500ms` directional quote tick flash).
+- Tactile press feedback (`active:scale-[0.97]`) on interactive buttons and desktop hover effects gated behind `@media (hover: hover) and (pointer: fine)`.
+- Full `@media (prefers-reduced-motion: reduce)` and `MotionConfig reducedMotion="user"` compliance.
+- `focus-visible:ring-2 focus-visible:ring-kairo-gold` on interactive controls; `overscroll-behavior: contain` inside modals; `min-h-[44px]` tap targets on mobile primary actions.
+
+---
+
+## 6. Zero-Emoji Policy
+
+- Strictly zero Unicode emojis anywhere in UI copy, code, charts, logs, LINE alerts, documentation, or commits.
+- Use `lucide-react` outline icons or crisp custom inline SVGs (`currentColor`) only.

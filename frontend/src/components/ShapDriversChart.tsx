@@ -53,7 +53,7 @@ export function ShapDriversChart({
 
   if (topItems.length === 0) {
     return (
-      <div className="rounded-md border border-[#27272A] bg-[#09090B] px-3 py-2.5 font-mono text-[11px] text-[#71717A]">
+      <div className="rounded-md border border-kairo-border bg-kairo-canvas px-3 py-2.5 font-mono text-[11px] text-kairo-ink-muted">
         ML SHAP drivers in standby (insufficient pooled training samples).
       </div>
     );
@@ -65,13 +65,13 @@ export function ShapDriversChart({
   );
 
   return (
-    <div className="rounded-md border border-[#27272A] bg-[#09090B] p-3">
+    <div className="rounded-md border border-kairo-border bg-kairo-canvas p-3">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#A1A1AA]">
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-kairo-ink-secondary">
           LightGBM SHAP Drivers (Log-Odds)
         </span>
         {baseValue !== null && Number.isFinite(baseValue) && (
-          <span className="font-mono text-[10px] tabular-nums text-[#71717A]">
+          <span className="font-mono text-[10px] tabular-nums text-kairo-ink-muted">
             BASE {formatSignedContribution(baseValue)}
           </span>
         )}
@@ -89,16 +89,16 @@ export function ShapDriversChart({
             <div key={item.feature} className="space-y-1">
               <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
                 <div className="min-w-0 truncate">
-                  <span className="text-[#FAFAFA]">
+                  <span className="text-kairo-ink">
                     {formatFeatureLabel(item.feature)}
                   </span>
-                  <span className="ml-1.5 text-[10px] text-[#71717A]">
+                  <span className="ml-1.5 text-[10px] text-kairo-ink-muted">
                     ({formatFeatureValue(item.value)})
                   </span>
                 </div>
                 <span
                   className={`shrink-0 font-semibold ${
-                    isPositive ? "text-[#10B981]" : "text-[#F43F5E]"
+                    isPositive ? "text-kairo-positive" : "text-kairo-negative"
                   }`}
                 >
                   {formatSignedContribution(item.contribution)}
@@ -108,20 +108,20 @@ export function ShapDriversChart({
               {/* Diverging bar from center hairline */}
               <div className="grid grid-cols-2 items-center gap-0">
                 {/* Left half (Negative / Crimson) */}
-                <div className="flex h-1.5 justify-end border-r border-[#3F3F46] bg-[#18181B]">
+                <div className="flex h-1.5 justify-end border-r border-kairo-border-strong bg-kairo-elevated">
                   {!isPositive && (
                     <div
-                      className="h-full rounded-l-sm bg-[#F43F5E]"
+                      className="h-full rounded-l-sm bg-kairo-negative"
                       style={{ width: `${widthPct}%` }}
                     />
                   )}
                 </div>
 
                 {/* Right half (Positive / Emerald) */}
-                <div className="flex h-1.5 justify-start bg-[#18181B]">
+                <div className="flex h-1.5 justify-start bg-kairo-elevated">
                   {isPositive && (
                     <div
-                      className="h-full rounded-r-sm bg-[#10B981]"
+                      className="h-full rounded-r-sm bg-kairo-positive"
                       style={{ width: `${widthPct}%` }}
                     />
                   )}

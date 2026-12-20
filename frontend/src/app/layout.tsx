@@ -4,6 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { AmbientBackground } from "@/components/AmbientBackground";
 import { TerminalAudioProvider } from "@/components/audio";
 import { MotionProvider } from "@/components/motion";
+import { THEME_STORAGE_KEY, ThemeProvider } from "@/components/theme";
 import "./globals.css";
 
 const sansThai = IBM_Plex_Sans_Thai({
@@ -35,8 +36,13 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#09090B",
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#09090B" },
+    { media: "(prefers-color-scheme: light)", color: "#F8F6F1" },
+  ],
 };
+
+const THEME_INIT_SCRIPT = `(function(){try{var t=window.localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});var mode=(t==="light"||t==="dark")?t:"dark";var r=document.documentElement;r.setAttribute("data-theme",mode);r.classList.remove("dark","light");r.classList.add(mode);r.style.colorScheme=mode;var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute("content",mode==="light"?"#F8F6F1":"#09090B");}}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -46,19 +52,25 @@ export default function RootLayout({
   return (
     <html
       lang="th"
+      data-theme="dark"
       suppressHydrationWarning
       className={`${sansThai.variable} ${jetbrainsMono.variable} dark`}
       style={{ colorScheme: "dark" }}
     >
-      <body className="bg-terminal-canvas min-h-screen text-[#FAFAFA] antialiased selection:bg-zinc-700 selection:text-white">
-        <AmbientBackground />
-        <div className="relative z-10 min-h-screen bg-transparent">
-          <MotionProvider>
-            <TerminalAudioProvider>
-              <AppShell>{children}</AppShell>
-            </TerminalAudioProvider>
-          </MotionProvider>
-        </div>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="bg-kairo-canvas text-kairo-ink min-h-screen antialiased">
+        <ThemeProvider>
+          <AmbientBackground />
+          <div className="relative z-10 min-h-screen bg-transparent">
+            <MotionProvider>
+              <TerminalAudioProvider>
+                <AppShell>{children}</AppShell>
+              </TerminalAudioProvider>
+            </MotionProvider>
+          </div>
+        </ThemeProvider>
       </body>
     </html>
   );

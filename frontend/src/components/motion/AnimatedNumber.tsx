@@ -17,16 +17,16 @@ export interface AnimatedNumberProps
   className?: string;
 }
 
-const FLASH_HOLD_MS = 180;
+const FLASH_HOLD_MS = 500;
 
 const FLASH_STYLES: Record<Exclude<FlashDirection, null>, CSSProperties> = {
   up: {
-    color: "var(--kairo-positive, #10B981)",
-    backgroundColor: "rgba(16, 185, 129, 0.16)",
+    color: "var(--kairo-positive)",
+    backgroundColor: "var(--kairo-flash-up-bg)",
   },
   down: {
-    color: "var(--kairo-negative, #F43F5E)",
-    backgroundColor: "rgba(244, 63, 94, 0.16)",
+    color: "var(--kairo-negative)",
+    backgroundColor: "var(--kairo-flash-down-bg)",
   },
 };
 

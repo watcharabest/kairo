@@ -1,26 +1,111 @@
 @import "tailwindcss";
 
+@theme inline {
+  --color-kairo-canvas: var(--kairo-canvas);
+  --color-kairo-card: var(--kairo-card);
+  --color-kairo-elevated: var(--kairo-elevated);
+  --color-kairo-border: var(--kairo-border);
+  --color-kairo-border-strong: var(--kairo-border-strong);
+  --color-kairo-ink: var(--kairo-text-primary);
+  --color-kairo-ink-secondary: var(--kairo-text-secondary);
+  --color-kairo-ink-muted: var(--kairo-text-muted);
+  --color-kairo-gold: var(--kairo-gold);
+  --color-kairo-gold-strong: var(--kairo-gold-strong);
+  --color-kairo-positive: var(--kairo-positive);
+  --color-kairo-info: var(--kairo-info);
+  --color-kairo-negative: var(--kairo-negative);
+  --color-kairo-caution: var(--kairo-caution);
+  --color-kairo-btn-primary: var(--kairo-btn-primary);
+  --color-kairo-btn-primary-ink: var(--kairo-btn-primary-ink);
+}
+
 @layer base {
-  :root {
+  :root,
+  html[data-theme="dark"] {
+    color-scheme: dark;
     --kairo-canvas: #09090b;
     --kairo-card: #111114;
+    --kairo-header: rgba(17, 17, 20, 0.94);
     --kairo-elevated: #18181b;
+    --kairo-well: #0d0d10;
     --kairo-border: #27272a;
+    --kairo-border-strong: #3f3f46;
     --kairo-text-primary: #fafafa;
     --kairo-text-secondary: #a1a1aa;
     --kairo-text-muted: #71717a;
+    --kairo-gold: #c8a45d;
+    --kairo-gold-strong: #d9ba7a;
+    --kairo-gold-soft: rgba(200, 164, 93, 0.1);
+    --kairo-gold-border: rgba(200, 164, 93, 0.34);
     --kairo-positive: #10b981;
+    --kairo-positive-soft: rgba(16, 185, 129, 0.12);
+    --kairo-positive-border: rgba(16, 185, 129, 0.34);
     --kairo-info: #22d3ee;
+    --kairo-info-soft: rgba(34, 211, 238, 0.11);
+    --kairo-info-border: rgba(34, 211, 238, 0.34);
     --kairo-negative: #f43f5e;
+    --kairo-negative-soft: rgba(244, 63, 94, 0.12);
+    --kairo-negative-border: rgba(244, 63, 94, 0.36);
     --kairo-caution: #f59e0b;
+    --kairo-caution-soft: rgba(245, 158, 11, 0.12);
+    --kairo-caution-border: rgba(245, 158, 11, 0.36);
+    --kairo-btn-primary: #fafafa;
+    --kairo-btn-primary-ink: #09090b;
+    --kairo-overlay: rgba(0, 0, 0, 0.76);
+    --kairo-card-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.03) inset;
+    --kairo-grid-line: rgba(255, 255, 255, 0.028);
+    --kairo-sheen: radial-gradient(ellipse 75% 45% at 50% 0%, rgba(200, 164, 93, 0.06), transparent 70%);
+    --kairo-flash-up-bg: rgba(16, 185, 129, 0.2);
+    --kairo-flash-down-bg: rgba(244, 63, 94, 0.2);
+    --kairo-selection-bg: rgba(200, 164, 93, 0.28);
+    --kairo-selection-ink: #fafafa;
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   }
 
+  html[data-theme="light"] {
+    color-scheme: light;
+    --kairo-canvas: #f8f6f1;
+    --kairo-card: #ffffff;
+    --kairo-header: rgba(255, 255, 255, 0.94);
+    --kairo-elevated: #f2efe9;
+    --kairo-well: #faf8f5;
+    --kairo-border: #e6e0d4;
+    --kairo-border-strong: #cfc6b4;
+    --kairo-text-primary: #141311;
+    --kairo-text-secondary: #57534e;
+    --kairo-text-muted: #6f6a61;
+    --kairo-gold: #9e762a;
+    --kairo-gold-strong: #7d5c1e;
+    --kairo-gold-soft: rgba(181, 141, 61, 0.09);
+    --kairo-gold-border: rgba(158, 118, 42, 0.36);
+    --kairo-positive: #0f766e;
+    --kairo-positive-soft: rgba(15, 118, 110, 0.09);
+    --kairo-positive-border: rgba(15, 118, 110, 0.32);
+    --kairo-info: #0e7490;
+    --kairo-info-soft: rgba(14, 116, 144, 0.09);
+    --kairo-info-border: rgba(14, 116, 144, 0.3);
+    --kairo-negative: #b91c1c;
+    --kairo-negative-soft: rgba(185, 28, 28, 0.08);
+    --kairo-negative-border: rgba(185, 28, 28, 0.3);
+    --kairo-caution: #b45309;
+    --kairo-caution-soft: rgba(180, 83, 9, 0.09);
+    --kairo-caution-border: rgba(180, 83, 9, 0.32);
+    --kairo-btn-primary: #141311;
+    --kairo-btn-primary-ink: #faf8f5;
+    --kairo-overlay: rgba(20, 19, 17, 0.48);
+    --kairo-card-shadow: 0 1px 2px rgba(20, 19, 17, 0.04), 0 8px 24px -12px rgba(20, 19, 17, 0.08);
+    --kairo-grid-line: rgba(20, 19, 17, 0.032);
+    --kairo-sheen: radial-gradient(ellipse 75% 45% at 50% 0%, rgba(181, 141, 61, 0.08), transparent 70%);
+    --kairo-flash-up-bg: rgba(15, 118, 110, 0.14);
+    --kairo-flash-down-bg: rgba(185, 28, 28, 0.12);
+    --kairo-selection-bg: rgba(181, 141, 61, 0.22);
+    --kairo-selection-ink: #141311;
+  }
+
   html {
-    color-scheme: dark;
-    background-color: #09090b;
-    color: #fafafa;
+    background-color: var(--kairo-canvas);
+    color: var(--kairo-text-primary);
     overflow-x: hidden;
   }
 
@@ -31,9 +116,20 @@
   }
 
   body {
-    background-color: #09090b;
+    background-color: var(--kairo-canvas);
+    color: var(--kairo-text-primary);
     font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
     overflow-x: hidden;
+  }
+
+  ::selection {
+    background-color: var(--kairo-selection-bg);
+    color: var(--kairo-selection-ink);
+  }
+
+  select {
+    background-color: var(--kairo-elevated);
+    color: var(--kairo-text-primary);
   }
 
   a,
@@ -54,11 +150,79 @@
 }
 
 .bg-terminal-canvas {
-  background-color: #09090b;
+  background-color: var(--kairo-canvas);
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Luxury Bento Surfaces */
+.kairo-bento-card {
+  position: relative;
+  background-color: var(--kairo-card);
+  border: 1px solid var(--kairo-border);
+  box-shadow: var(--kairo-card-shadow);
+  transition: border-color 180ms var(--ease-out);
+}
+
+.kairo-bento-featured {
+  border-color: var(--kairo-gold-border);
+}
+
+.kairo-btn-primary {
+  background-color: var(--kairo-btn-primary);
+  color: var(--kairo-btn-primary-ink);
+  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out), background-color 150ms var(--ease-out);
+}
+
+.kairo-btn-primary:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.kairo-gold-pill {
+  background-color: var(--kairo-gold-soft);
+  border-color: var(--kairo-gold-border);
+  color: var(--kairo-gold);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kairo-bento-card:hover {
+    border-color: var(--kairo-border-strong);
+  }
+
+  .kairo-bento-featured:hover {
+    border-color: var(--kairo-gold);
+  }
+
+  .kairo-btn-primary:hover:not(:disabled) {
+    opacity: 0.9;
+  }
+}
+
+/* Semantic Status Pills */
+.kairo-tone-positive {
+  background-color: var(--kairo-positive-soft);
+  border-color: var(--kairo-positive-border);
+  color: var(--kairo-positive);
+}
+
+.kairo-tone-caution {
+  background-color: var(--kairo-caution-soft);
+  border-color: var(--kairo-caution-border);
+  color: var(--kairo-caution);
+}
+
+.kairo-tone-negative {
+  background-color: var(--kairo-negative-soft);
+  border-color: var(--kairo-negative-border);
+  color: var(--kairo-negative);
+}
+
+.kairo-tone-info {
+  background-color: var(--kairo-info-soft);
+  border-color: var(--kairo-info-border);
+  color: var(--kairo-info);
 }
 
 @keyframes kairoConduitFlow {
@@ -72,8 +236,8 @@
 
 @keyframes kairoTickUp {
   0% {
-    background-color: rgba(16, 185, 129, 0.22);
-    color: #34d399;
+    background-color: var(--kairo-flash-up-bg);
+    color: var(--kairo-positive);
   }
   100% {
     background-color: transparent;
@@ -82,8 +246,8 @@
 
 @keyframes kairoTickDown {
   0% {
-    background-color: rgba(244, 63, 94, 0.22);
-    color: #fb7185;
+    background-color: var(--kairo-flash-down-bg);
+    color: var(--kairo-negative);
   }
   100% {
     background-color: transparent;
@@ -108,11 +272,11 @@
 }
 
 .kairo-tick-up {
-  animation: kairoTickUp 650ms var(--ease-out);
+  animation: kairoTickUp 500ms var(--ease-out);
 }
 
 .kairo-tick-down {
-  animation: kairoTickDown 650ms var(--ease-out);
+  animation: kairoTickDown 500ms var(--ease-out);
 }
 
 .kairo-heartbeat {
@@ -125,5 +289,10 @@
   .kairo-tick-down,
   .kairo-heartbeat {
     animation: none !important;
+  }
+
+  .kairo-bento-card,
+  .kairo-btn-primary {
+    transition-duration: 0.01ms !important;
   }
 }

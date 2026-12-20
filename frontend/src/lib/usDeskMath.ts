@@ -287,3 +287,172 @@ export function previewClosePnl(params: {
     realizedR: Number(realizedR.toFixed(2)),
   };
 }
+
+export type UsMarketSession = "PRE_MARKET" | "REGULAR" | "AFTER_HOURS" | "CLOSED";
+
+export interface UsMarketSessionInfo {
+  session: UsMarketSession;
+  isOpen: boolean;
+  isRegularHours: boolean;
+  label: string;
+  shortLabel: string;
+  nyDateIso: string;
+  nyTimeLabel: string;
+  pollIntervalMs: number | null;
+}
+
+export interface LiveQuoteEntry {
+  symbol: string;
+  price: number;
+  change: number | null;
+  changePct: number | null;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  prevClose: number | null;
+  quoteTimeUtc: string | null;
+  source: "finnhub" | "supabase";
+}
+
+export interface SpySeriesPoint {
+  date: string;
+  close: number;
+  ema20: number | null;
+  ema30: number | null;
+  ema90: number | null;
+}
+
+export interface LiveQuotesResponse {
+  status: "ok";
+  generatedAt: string;
+  finnhubConfigured: boolean;
+  source: "finnhub" | "mixed" | "supabase";
+  session: UsMarketSessionInfo;
+  quotes: Record<string, LiveQuoteEntry>;
+  spySeries: SpySeriesPoint[];
+}
+
+export function getUsMarketSession(now: Date = new Date()): UsMarketSessionInfo {
+  let nyDateIso = toIsoUtc(now);
+  let hour = 0;
+  let minute = 0;
+
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(now);
+
+    const map: Record<string, string> = {};
+    for (const p of parts) {
+      map[p.type] = p.value;
+    }
+    if (map.year && map.month && map.day) {
+      nyDateIso = `${map.year}-${map.month}-${map.day}`;
+    }
+    hour = Number(map.hour ?? 0);
+    minute = Number(map.minute ?? 0);
+  } catch {
+    // Fallback to UTC if timezone formatting is unavailable
+    hour = now.getUTCHours();
+    minute = now.getUTCMinutes();
+  }
+
+  const normalizedHour = hour === 24 ? 0 : hour;
+  const hh = String(normalizedHour).padStart(2, "0");
+  const mm = String(minute).padStart(2, "0");
+  const nyTimeLabel = `${hh}:${mm} ET`;
+  const totalMinutes = normalizedHour * 60 + minute;
+
+  if (!isNyseTradingDayIso(nyDateIso)) {
+    return {
+      session: "CLOSED",
+      isOpen: false,
+      isRegularHours: false,
+      label: "MARKET CLOSED — LAST SESSION",
+      shortLabel: "CLOSED",
+      nyDateIso,
+      nyTimeLabel,
+      pollIntervalMs: null,
+    };
+  }
+
+  if (totalMinutes >= 240 && totalMinutes < 570) {
+    return {
+      session: "PRE_MARKET",
+      isOpen: true,
+      isRegularHours: false,
+      label: "PRE-MARKET LIVE",
+      shortLabel: "PRE-MKT",
+      nyDateIso,
+      nyTimeLabel,
+      pollIntervalMs: 10_000,
+    };
+  }
+
+  if (totalMinutes >= 570 && totalMinutes < 960) {
+    return {
+      session: "REGULAR",
+      isOpen: true,
+      isRegularHours: true,
+      label: "US MARKET LIVE",
+      shortLabel: "LIVE",
+      nyDateIso,
+      nyTimeLabel,
+      pollIntervalMs: 10_000,
+    };
+  }
+
+  if (totalMinutes >= 960 && totalMinutes < 1200) {
+    return {
+      session: "AFTER_HOURS",
+      isOpen: true,
+      isRegularHours: false,
+      label: "AFTER-HOURS LIVE",
+      shortLabel: "AFTER-HRS",
+      nyDateIso,
+      nyTimeLabel,
+      pollIntervalMs: 10_000,
+    };
+  }
+
+  return {
+    session: "CLOSED",
+    isOpen: false,
+    isRegularHours: false,
+    label: "MARKET CLOSED — LAST SESSION",
+    shortLabel: "CLOSED",
+    nyDateIso,
+    nyTimeLabel,
+    pollIntervalMs: null,
+  };
+}
+
+/**
+ * SMA-seeded Exponential Moving Average matching backend/app/engine/rules/ema_pullback.py::compute_ema.
+ * Indices before (period - 1) return null; index (period - 1) is the seed SMA.
+ */
+export function computeEmaSeries(values: number[], period: number): Array<number | null> {
+  const out: Array<number | null> = new Array(values.length).fill(null);
+  if (period <= 0 || values.length < period) {
+    return out;
+  }
+  const k = 2.0 / (period + 1);
+  let sum = 0;
+  for (let i = 0; i < period; i += 1) {
+    sum += values[i];
+  }
+  let prev = sum / period;
+  out[period - 1] = prev;
+  for (let i = period; i < values.length; i += 1) {
+    const next = (values[i] - prev) * k + prev;
+    out[i] = next;
+    prev = next;
+  }
+  return out;
+}

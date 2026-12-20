@@ -85,17 +85,17 @@ export function PickPriceBar({
     (inZoneByPrice || (hasLive && liveStatus === "IN_ZONE"));
 
   let statusLabel = "AWAITING PRICE";
-  let statusClass = "text-[#71717A]";
+  let statusClass = "text-kairo-ink-muted";
 
   if (isSlBroken || isBelowSl) {
     statusLabel = "SL BREACHED";
-    statusClass = "text-[#F43F5E]";
+    statusClass = "text-kairo-negative";
   } else if (isInZone) {
     statusLabel = "IN ZONE";
-    statusClass = "text-[#10B981]";
+    statusClass = "text-kairo-positive";
   } else if (isAboveTp) {
     statusLabel = "TARGET HIT";
-    statusClass = "text-[#10B981]";
+    statusClass = "text-kairo-positive";
   } else if (activePrice !== null) {
     if (
       hasLive &&
@@ -106,7 +106,7 @@ export function PickPriceBar({
       const sign = distanceToEntryPct > 0 ? "+" : "";
       statusLabel = `${sign}${distanceToEntryPct.toFixed(1)}% TO ZONE`;
       statusClass =
-        liveStatus === "BELOW_ZONE" ? "text-[#F59E0B]" : "text-[#22D3EE]";
+        liveStatus === "BELOW_ZONE" ? "text-kairo-caution" : "text-kairo-info";
     } else {
       const nearestEdge =
         Math.abs(activePrice - zoneLow) <= Math.abs(activePrice - zoneHigh)
@@ -115,7 +115,7 @@ export function PickPriceBar({
       const distPct = ((activePrice - nearestEdge) / nearestEdge) * 100;
       const sign = distPct > 0 ? "+" : "";
       statusLabel = `${sign}${distPct.toFixed(1)}% TO ZONE`;
-      statusClass = "text-[#A1A1AA]";
+      statusClass = "text-kairo-ink-secondary";
     }
   }
 
@@ -133,9 +133,9 @@ export function PickPriceBar({
 
   const markerPinClass =
     isSlBroken || isBelowSl
-      ? "bg-[#F43F5E]"
+      ? "bg-kairo-negative"
       : isInZone || isAboveTp
-        ? "bg-[#10B981]"
+        ? "bg-kairo-positive"
         : markerSource === "LIVE"
           ? "bg-[#FAFAFA]"
           : "bg-[#A1A1AA]";
@@ -154,7 +154,7 @@ export function PickPriceBar({
     <div
       role="img"
       aria-label={ariaSummary}
-      className="min-w-0 space-y-1.5 rounded-lg border border-[#27272A]/80 bg-[#09090B]/70 px-3 py-2.5"
+      className="min-w-0 space-y-1.5 rounded-lg border border-kairo-border/80 bg-kairo-canvas/70 px-3 py-2.5"
     >
       <div className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -162,13 +162,13 @@ export function PickPriceBar({
             <span
               className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider ${
                 markerSource === "LIVE"
-                  ? "border-emerald-500/35 bg-emerald-950/35 text-[#10B981]"
-                  : "border-[#27272A] bg-[#18181B] text-[#A1A1AA]"
+                  ? "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive"
+                  : "border-kairo-border bg-kairo-elevated text-kairo-ink-secondary"
               }`}
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  markerSource === "LIVE" ? "bg-[#10B981]" : "bg-[#71717A]"
+                  markerSource === "LIVE" ? "bg-kairo-positive" : "bg-[#71717A]"
                 }`}
               />
               {markerSource}
@@ -181,14 +181,14 @@ export function PickPriceBar({
 
         <span
           className={`shrink-0 text-[10px] ${
-            isSlBroken || isBelowSl ? "font-semibold text-[#F43F5E]" : "text-[#71717A]"
+            isSlBroken || isBelowSl ? "font-semibold text-kairo-negative" : "text-kairo-ink-muted"
           }`}
         >
           {slBufferText}
         </span>
       </div>
 
-      <div className="relative h-2.5 w-full rounded-full border border-[#27272A] bg-[#09090B]">
+      <div className="relative h-2.5 w-full rounded-full border border-kairo-border bg-kairo-canvas">
         {/* Risk zone (SL -> Entry Zone) */}
         <div
           className="absolute inset-y-0 left-0 rounded-l-full bg-rose-500/15"
@@ -205,8 +205,8 @@ export function PickPriceBar({
         <div
           className={`absolute inset-y-0 border-x ${
             isInZone
-              ? "border-[#10B981]/80 bg-[#10B981]/35"
-              : "border-[#22D3EE]/70 bg-[#22D3EE]/30"
+              ? "border-kairo-positive/80 bg-kairo-positive/35"
+              : "border-kairo-info/70 bg-kairo-info/30"
           }`}
           style={{
             left: `${zoneStartPct}%`,
@@ -230,13 +230,13 @@ export function PickPriceBar({
       </div>
 
       <div className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
-        <span className="shrink-0 font-medium text-[#F43F5E]">
+        <span className="shrink-0 font-medium text-kairo-negative">
           SL {formatAxisPrice(stopLoss)}
         </span>
-        <span className="min-w-0 truncate text-center text-[#A1A1AA]">
+        <span className="min-w-0 truncate text-center text-kairo-ink-secondary">
           ZONE {formatAxisPrice(zoneLow)}-{formatAxisPrice(zoneHigh)}
         </span>
-        <span className="shrink-0 font-medium text-[#10B981]">
+        <span className="shrink-0 font-medium text-kairo-positive">
           TP {formatAxisPrice(targetPrice)}
         </span>
       </div>

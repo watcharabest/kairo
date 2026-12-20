@@ -86,21 +86,21 @@ function formatShortTimestamp(iso: string | null | undefined): string {
 function statusPillMeta(status: PickStatus): { label: string; dot: string } {
   switch (status) {
     case "approved":
-      return { label: "Approved", dot: "bg-[#10B981]" };
+      return { label: "Approved", dot: "bg-kairo-positive" };
     case "alerted":
-      return { label: "Alerted", dot: "bg-[#10B981]" };
+      return { label: "Alerted", dot: "bg-kairo-positive" };
     case "rejected":
-      return { label: "Rejected", dot: "bg-[#F43F5E]" };
+      return { label: "Rejected", dot: "bg-kairo-negative" };
     case "invalidated":
-      return { label: "Invalidated", dot: "bg-[#F43F5E]" };
+      return { label: "Invalidated", dot: "bg-kairo-negative" };
     case "skipped_gap":
-      return { label: "Skipped Gap", dot: "bg-[#F59E0B]" };
+      return { label: "Skipped Gap", dot: "bg-kairo-caution" };
     case "archived":
       return { label: "Archived", dot: "bg-[#71717A]" };
     case "expired":
       return { label: "Expired", dot: "bg-[#71717A]" };
     default:
-      return { label: "Pending", dot: "bg-[#F59E0B]" };
+      return { label: "Pending", dot: "bg-kairo-caution" };
   }
 }
 
@@ -112,37 +112,37 @@ function liveStatusBadgeMeta(
       return {
         label: "IN ENTRY ZONE",
         className:
-          "border-emerald-500/40 bg-emerald-950/40 text-[#10B981]",
-        dotClass: "bg-[#10B981]",
-        priceClass: "text-[#10B981]",
+          "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive",
+        dotClass: "bg-kairo-positive",
+        priceClass: "text-kairo-positive",
       };
     case "ABOVE_ZONE":
       return {
         label: "ABOVE ZONE",
-        className: "border-cyan-500/35 bg-cyan-950/35 text-[#06B6D4]",
-        dotClass: "bg-[#06B6D4]",
-        priceClass: "text-[#06B6D4]",
+        className: "border-kairo-info/35 bg-kairo-info/10 text-kairo-info",
+        dotClass: "bg-kairo-info",
+        priceClass: "text-kairo-info",
       };
     case "BELOW_ZONE":
       return {
         label: "BELOW ZONE",
-        className: "border-amber-500/35 bg-amber-950/35 text-[#F59E0B]",
-        dotClass: "bg-[#F59E0B]",
-        priceClass: "text-[#F59E0B]",
+        className: "border-kairo-caution/35 bg-kairo-caution/10 text-kairo-caution",
+        dotClass: "bg-kairo-caution",
+        priceClass: "text-kairo-caution",
       };
     case "INVALIDATED":
       return {
         label: "INVALIDATED - SL BROKEN",
-        className: "border-rose-500/45 bg-rose-950/45 text-[#F43F5E]",
-        dotClass: "bg-[#F43F5E]",
-        priceClass: "text-[#F43F5E]",
+        className: "border-kairo-negative/35 bg-kairo-negative/10 text-kairo-negative",
+        dotClass: "bg-kairo-negative",
+        priceClass: "text-kairo-negative",
       };
     default:
       return {
         label: "LIVE PRICE N/A",
-        className: "border-[#27272A] bg-[#18181B] text-[#A1A1AA]",
+        className: "border-kairo-border bg-kairo-elevated text-kairo-ink-secondary",
         dotClass: "bg-[#71717A]",
-        priceClass: "text-[#FAFAFA]",
+        priceClass: "text-kairo-ink",
       };
   }
 }
@@ -153,25 +153,25 @@ function gapBadgeMeta(status: GapStatus): { label: string; className: string } {
       return {
         label: "ACTIONABLE",
         className:
-          "border-emerald-500/30 bg-emerald-950/30 text-[#10B981]",
+          "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive",
       };
     case "WAIT_PULLBACK":
       return {
         label: "WAIT PULLBACK",
         className:
-          "border-amber-500/30 bg-amber-950/30 text-[#F59E0B]",
+          "border-kairo-caution/35 bg-kairo-caution/10 text-kairo-caution",
       };
     case "INVALIDATED_GAP":
       return {
         label: "INVALIDATED GAP",
         className:
-          "border-rose-500/30 bg-rose-950/30 text-[#F43F5E]",
+          "border-kairo-negative/35 bg-kairo-negative/10 text-kairo-negative",
       };
     default:
       return {
         label: "PRICE N/A",
         className:
-          "border-[#27272A] bg-[#18181B] text-[#A1A1AA]",
+          "border-kairo-border bg-kairo-elevated text-kairo-ink-secondary",
       };
   }
 }
@@ -220,29 +220,29 @@ function strategyBadgeMeta(pick: TradePick): {
   if (code === "VOLATILITY_SQUEEZE" || nameLower.includes("squeeze")) {
     return {
       label: "VOL SQUEEZE",
-      className: "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#F59E0B]",
+      className: "border-kairo-caution/35 bg-kairo-caution/10 text-kairo-caution",
     };
   }
   if (isShortPick(pick)) {
     return {
       label: "EMA SHORT",
-      className: "border-rose-500/35 bg-rose-950/35 text-[#F43F5E]",
+      className: "border-kairo-negative/35 bg-kairo-negative/10 text-kairo-negative",
     };
   }
   return {
     label: "EMA PULLBACK",
-    className: "border-[#38BDF8]/30 bg-[#38BDF8]/10 text-[#38BDF8]",
+    className: "border-kairo-info/30 bg-kairo-info/10 text-kairo-info",
   };
 }
 
 function metaBadgeClass(tier: MetaTier | null | undefined): string {
   switch (tier) {
     case "HIGH":
-      return "border-emerald-500/30 bg-emerald-950/30 text-[#10B981]";
+      return "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive";
     case "MEDIUM":
-      return "border-amber-500/30 bg-amber-950/30 text-[#F59E0B]";
+      return "border-kairo-caution/35 bg-kairo-caution/10 text-kairo-caution";
     default:
-      return "border-[#27272A] bg-[#18181B] text-[#A1A1AA]";
+      return "border-kairo-border bg-kairo-elevated text-kairo-ink-secondary";
   }
 }
 
@@ -371,18 +371,18 @@ function earningsBadgeMeta(ctx: CatalystContext): {
     const days = ctx.days_until_earnings ?? 0;
     return {
       label: `EARNINGS BLACKOUT (${days}d)`,
-      className: "border-rose-500/45 bg-rose-950/45 text-[#F43F5E]",
+      className: "border-kairo-negative/35 bg-kairo-negative/10 text-kairo-negative",
     };
   }
   if (ctx.next_earnings_date && ctx.days_until_earnings !== null) {
     return {
       label: `EARNINGS IN ${ctx.days_until_earnings}d (${ctx.next_earnings_date})`,
-      className: "border-amber-500/35 bg-amber-950/35 text-[#F59E0B]",
+      className: "border-kairo-caution/35 bg-kairo-caution/10 text-kairo-caution",
     };
   }
   return {
     label: "NO NEAR EARNINGS",
-    className: "border-[#27272A] bg-[#18181B] text-[#A1A1AA]",
+    className: "border-kairo-border bg-kairo-elevated text-kairo-ink-secondary",
   };
 }
 
@@ -663,10 +663,10 @@ export default function PicksPage() {
     <div className="space-y-5 overflow-x-hidden">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-[#FAFAFA]">
+          <h1 className="text-lg font-semibold tracking-tight text-kairo-ink">
             Trade Picks
           </h1>
-          <p className="mt-0.5 text-xs text-[#A1A1AA]">
+          <p className="mt-0.5 text-xs text-kairo-ink-secondary">
             Live-priced setups (R:R &gt;= 1:2.0) with Sniper Watch 15m LINE
             monitoring and 5-stage Glass-Box transparency.
           </p>
@@ -674,7 +674,7 @@ export default function PicksPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           {lastPriceSyncAt && (
-            <span className="font-mono text-[10px] tabular-nums text-[#71717A]">
+            <span className="font-mono text-[10px] tabular-nums text-kairo-ink-muted">
               LIVE SYNC {formatShortTimestamp(lastPriceSyncAt)}
             </span>
           )}
@@ -687,7 +687,7 @@ export default function PicksPage() {
             }}
             whileTap={{ scale: 0.97 }}
             transition={SNAPPY_SPRING}
-            className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[34px] sm:w-fit sm:py-1.5"
+            className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-kairo-border bg-kairo-elevated px-3.5 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-kairo-ink transition-colors hover:border-kairo-border-strong hover:bg-kairo-border/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[34px] sm:w-fit sm:py-1.5"
           >
             <RefreshSvgIcon spinning={isRefreshingPrices} />
             {isRefreshingPrices ? "Refreshing…" : "Refresh Live Prices"}
@@ -695,10 +695,10 @@ export default function PicksPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27272A] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kairo-border pb-3">
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <span className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#111113] px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#22D3EE]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" aria-hidden="true" />
+          <span className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-kairo-border bg-kairo-card px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-kairo-info">
+            <span className="h-1.5 w-1.5 rounded-full bg-kairo-positive" aria-hidden="true" />
             US Equities Only
           </span>
 
@@ -706,7 +706,7 @@ export default function PicksPage() {
             <button
               type="button"
               onClick={() => setSymbolFilter(null)}
-              className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-950/30 px-2.5 py-1 font-mono text-[11px] font-medium text-[#F59E0B] hover:bg-amber-950/50"
+              className="inline-flex items-center gap-1 rounded-full border border-kairo-caution/35 bg-kairo-caution/10 px-2.5 py-1 font-mono text-[11px] font-medium text-kairo-caution hover:bg-kairo-caution/10"
             >
               Symbol: {symbolFilter}
               <X className="h-3 w-3" />
@@ -714,7 +714,7 @@ export default function PicksPage() {
           )}
         </div>
 
-        <div className="grid w-full grid-cols-3 items-center gap-1 rounded-lg border border-[#27272A] bg-[#111113] p-1 sm:flex sm:w-auto">
+        <div className="grid w-full grid-cols-3 items-center gap-1 rounded-lg border border-kairo-border bg-kairo-card p-1 sm:flex sm:w-auto">
           {(["pending", "approved", "all"] as const).map((st) => (
             <button
               key={st}
@@ -722,15 +722,15 @@ export default function PicksPage() {
               onClick={() => setStatusFilter(st)}
               className={`relative min-h-[40px] rounded-md px-3 py-1 text-xs font-medium capitalize transition-colors sm:min-h-[30px] ${
                 statusFilter === st
-                  ? "text-[#FAFAFA]"
-                  : "text-[#71717A] hover:text-[#A1A1AA]"
+                  ? "text-kairo-ink"
+                  : "text-kairo-ink-muted hover:text-kairo-ink-secondary"
               }`}
             >
               {statusFilter === st && (
                 <motion.span
                   layoutId="picks-status-filter-pill"
                   transition={SNAPPY_SPRING}
-                  className="absolute inset-0 rounded-md bg-[#18181B]"
+                  className="absolute inset-0 rounded-md bg-kairo-elevated"
                   aria-hidden="true"
                 />
               )}
@@ -744,7 +744,7 @@ export default function PicksPage() {
         <div
           role="alert"
           aria-live="polite"
-          className="rounded-lg border border-rose-500/30 bg-rose-950/30 px-3.5 py-2.5 text-xs text-[#F43F5E]"
+          className="rounded-lg border border-kairo-negative/35 bg-kairo-negative/10 px-3.5 py-2.5 text-xs text-kairo-negative"
         >
           {error}
         </div>
@@ -753,21 +753,21 @@ export default function PicksPage() {
       {feedback && (
         <div
           aria-live="polite"
-          className="rounded-lg border border-emerald-500/30 bg-emerald-950/20 px-3.5 py-2.5 text-xs text-[#10B981]"
+          className="rounded-lg border border-kairo-positive/35 bg-kairo-positive/10 px-3.5 py-2.5 text-xs text-kairo-positive"
         >
           {feedback}
         </div>
       )}
 
       {filteredPicks.length === 0 ? (
-        <div className="rounded-xl border border-[#27272A] bg-[#111114] px-5 py-12 text-center">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+        <div className="rounded-xl border border-kairo-border bg-kairo-card px-5 py-12 text-center">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-ink-muted">
             QUEUE STANDBY
           </p>
-          <p className="mt-1.5 text-sm font-medium text-[#FAFAFA]">
+          <p className="mt-1.5 text-sm font-medium text-kairo-ink">
             No trade picks match this filter
           </p>
-          <p className="mx-auto mt-1 max-w-md text-xs text-[#71717A]">
+          <p className="mx-auto mt-1 max-w-md text-xs text-kairo-ink-muted">
             Run a US patrol from Monitor, or reset active filters to
             inspect archived and approved setups.
           </p>
@@ -783,7 +783,7 @@ export default function PicksPage() {
               }}
               whileTap={{ scale: 0.97 }}
               transition={SNAPPY_SPRING}
-              className="mt-4 inline-flex min-h-[40px] items-center justify-center rounded-lg border border-[#27272A] bg-[#18181B] px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 hover:bg-[#27272A]"
+              className="mt-4 inline-flex min-h-[40px] items-center justify-center rounded-lg border border-kairo-border bg-kairo-elevated px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-kairo-ink transition-colors hover:border-kairo-border-strong hover:bg-kairo-border"
             >
               SHOW ALL PICKS
             </motion.button>
@@ -831,9 +831,9 @@ export default function PicksPage() {
             const liveBadge = isSnapshotOnly
               ? {
                   label: "SCAN SNAPSHOT",
-                  className: "border-[#27272A] bg-[#18181B] text-[#A1A1AA]",
+                  className: "border-kairo-border bg-kairo-elevated text-kairo-ink-secondary",
                   dotClass: "bg-[#71717A]",
-                  priceClass: "text-[#FAFAFA]",
+                  priceClass: "text-kairo-ink",
                 }
               : liveStatusBadgeMeta(effectiveLiveStatus);
             const hasDistancePct =
@@ -890,14 +890,14 @@ export default function PicksPage() {
               <motion.article
                 key={pick.id}
                 variants={STAGGER_ITEM}
-                className={`min-w-0 divide-y divide-[#27272A]/80 rounded-xl border border-l-2 bg-[#111114] px-4 transition-colors duration-150 sm:px-5 ${
+                className={`min-w-0 divide-y divide-kairo-border/80 rounded-xl border border-l-2 bg-kairo-card px-4 transition-colors duration-150 sm:px-5 ${
                   isSlBroken
-                    ? "border-rose-500/40 border-l-[#F43F5E] hover:border-rose-500/55"
+                    ? "border-kairo-negative/35 border-l-[#F43F5E] hover:border-kairo-negative/35"
                     : isShort
-                      ? "border-[#27272A] border-l-[#F43F5E]/85 hover:border-zinc-700"
+                      ? "border-kairo-border border-l-[#F43F5E]/85 hover:border-kairo-border-strong"
                       : effectiveLiveStatus === "IN_ZONE"
-                        ? "border-emerald-500/35 border-l-[#10B981] hover:border-emerald-500/55"
-                        : "border-[#27272A] border-l-[#10B981]/80 hover:border-zinc-700"
+                        ? "border-kairo-positive/35 border-l-[#10B981] hover:border-kairo-positive/35"
+                        : "border-kairo-border border-l-[#10B981]/80 hover:border-kairo-border-strong"
                 }`}
               >
                 {/* Header: 2-Second Scan Anchor */}
@@ -907,20 +907,20 @@ export default function PicksPage() {
                       <div className="flex flex-wrap items-center gap-1.5">
                         <h2
                           translate="no"
-                          className="font-mono text-base font-bold tracking-tight text-[#FAFAFA]"
+                          className="font-mono text-base font-bold tracking-tight text-kairo-ink"
                         >
                           {pick.symbol}
                         </h2>
                         <span
                           className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wider ${
                             isShort
-                              ? "border-rose-500/45 bg-rose-950/45 text-[#F43F5E]"
-                              : "border-emerald-500/40 bg-emerald-950/40 text-[#10B981]"
+                              ? "border-kairo-negative/35 bg-kairo-negative/10 text-kairo-negative"
+                              : "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive"
                           }`}
                         >
                           {isShort ? "SHORT" : "LONG"}
                         </span>
-                        <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#A1A1AA]">
+                        <span className="rounded border border-kairo-border bg-kairo-elevated px-1.5 py-0.5 font-mono text-[10px] font-medium text-kairo-ink-secondary">
                           {pick.market}
                         </span>
                         <span
@@ -928,14 +928,14 @@ export default function PicksPage() {
                         >
                           {strategyBadgeMeta(pick).label}
                         </span>
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-[10px] font-medium text-[#A1A1AA]">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-kairo-border bg-kairo-elevated px-2 py-0.5 text-[10px] font-medium text-kairo-ink-secondary">
                           <span
                             className={`h-1.5 w-1.5 rounded-full ${pill.dot}`}
                           />
                           {pill.label}
                         </span>
                       </div>
-                      <p className="mt-1 truncate text-xs text-[#71717A]">
+                      <p className="mt-1 truncate text-xs text-kairo-ink-muted">
                         {pick.strategy_name}
                         {report?.status === "ok"
                           ? ` | AI ${report.conviction_score}/5`
@@ -953,16 +953,16 @@ export default function PicksPage() {
                           transition={SNAPPY_SPRING}
                           className={`inline-flex min-h-[40px] items-center gap-1 rounded-md border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider transition-colors sm:min-h-[32px] ${
                             isChartOpen
-                              ? "border-cyan-500/45 bg-cyan-950/40 text-[#22D3EE]"
-                              : "border-[#27272A] bg-[#18181B] text-[#A1A1AA] hover:border-zinc-600 hover:text-[#FAFAFA]"
+                              ? "border-kairo-info/35 bg-kairo-info/10 text-kairo-info"
+                              : "border-kairo-border bg-kairo-elevated text-kairo-ink-secondary hover:border-kairo-border-strong hover:text-kairo-ink"
                           }`}
                         >
                           <CandlestickIcon className="h-3 w-3" />
                           CHART
                         </motion.button>
                         <span
-                          className={`rounded-md border border-[#27272A] bg-[#18181B] px-2 py-1 text-xs font-semibold ${
-                            netRR >= 1.5 ? "text-[#10B981]" : "text-[#F59E0B]"
+                          className={`rounded-md border border-kairo-border bg-kairo-elevated px-2 py-1 text-xs font-semibold ${
+                            netRR >= 1.5 ? "text-kairo-positive" : "text-kairo-caution"
                           }`}
                         >
                           <AnimatedNumber
@@ -976,7 +976,7 @@ export default function PicksPage() {
                           />
                         </span>
                       </div>
-                      <span className="text-[10px] text-[#71717A]">
+                      <span className="text-[10px] text-kairo-ink-muted">
                         {pick.effective_rr != null ? "Net R:R" : "Plan R:R"}
                       </span>
                     </div>
@@ -1035,8 +1035,8 @@ export default function PicksPage() {
 
                 {/* Live Price + Core Quant Plan Metrics */}
                 <div className="grid grid-cols-2 gap-3 py-3.5 font-mono tabular-nums sm:grid-cols-4">
-                  <div className="min-w-0 rounded-lg border border-[#27272A] bg-[#09090B] px-2.5 py-2">
-                    <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-[#71717A]">
+                  <div className="min-w-0 rounded-lg border border-kairo-border bg-kairo-canvas px-2.5 py-2">
+                    <p className="font-sans text-[10px] font-medium uppercase tracking-wider text-kairo-ink-muted">
                       {livePrice !== null ? "Live Price" : "Scan Close"}
                     </p>
                     <AnimatedNumber
@@ -1053,11 +1053,11 @@ export default function PicksPage() {
                       className={`mt-1 text-sm font-bold ${liveBadge.priceClass}`}
                     />
                   </div>
-                  <div className="min-w-0 rounded-lg border border-[#27272A]/80 bg-[#09090B]/70 px-2.5 py-2 sm:border-0 sm:bg-transparent sm:px-0 sm:py-1">
-                    <p className="font-sans text-[11px] text-[#71717A]">
+                  <div className="min-w-0 rounded-lg border border-kairo-border/80 bg-kairo-canvas/70 px-2.5 py-2 sm:border-0 sm:bg-transparent sm:px-0 sm:py-1">
+                    <p className="font-sans text-[11px] text-kairo-ink-muted">
                       Entry Zone
                     </p>
-                    <p className="mt-1 truncate text-xs font-semibold text-[#FAFAFA]">
+                    <p className="mt-1 truncate text-xs font-semibold text-kairo-ink">
                       <AnimatedNumber
                         value={Number(pick.entry_low)}
                         format={priceFormat(pick.entry_low)}
@@ -1071,11 +1071,11 @@ export default function PicksPage() {
                       />
                     </p>
                   </div>
-                  <div className="min-w-0 rounded-lg border border-[#27272A]/80 bg-[#09090B]/70 px-2.5 py-2 sm:border-0 sm:bg-transparent sm:px-0 sm:py-1">
-                    <p className="font-sans text-[11px] text-[#71717A]">
+                  <div className="min-w-0 rounded-lg border border-kairo-border/80 bg-kairo-canvas/70 px-2.5 py-2 sm:border-0 sm:bg-transparent sm:px-0 sm:py-1">
+                    <p className="font-sans text-[11px] text-kairo-ink-muted">
                       Stop-Loss
                     </p>
-                    <p className="mt-1 text-xs font-semibold text-[#F43F5E]">
+                    <p className="mt-1 text-xs font-semibold text-kairo-negative">
                       <AnimatedNumber
                         value={Number(pick.stop_loss)}
                         format={priceFormat(pick.stop_loss)}
@@ -1083,11 +1083,11 @@ export default function PicksPage() {
                       />
                     </p>
                   </div>
-                  <div className="min-w-0 rounded-lg border border-[#27272A]/80 bg-[#09090B]/70 px-2.5 py-2 sm:border-0 sm:bg-transparent sm:px-0 sm:py-1">
-                    <p className="font-sans text-[11px] text-[#71717A]">
+                  <div className="min-w-0 rounded-lg border border-kairo-border/80 bg-kairo-canvas/70 px-2.5 py-2 sm:border-0 sm:bg-transparent sm:px-0 sm:py-1">
+                    <p className="font-sans text-[11px] text-kairo-ink-muted">
                       Target
                     </p>
-                    <p className="mt-1 text-xs font-semibold text-[#10B981]">
+                    <p className="mt-1 text-xs font-semibold text-kairo-positive">
                       <AnimatedNumber
                         value={Number(pick.target_price)}
                         format={priceFormat(pick.target_price)}
@@ -1134,7 +1134,7 @@ export default function PicksPage() {
                     catalystCtx.next_earnings_date !== null) && (
                     <div className="space-y-2 py-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#71717A]">
+                        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-kairo-ink-muted">
                           Catalyst &amp; Earnings
                         </span>
                         <span
@@ -1155,11 +1155,11 @@ export default function PicksPage() {
                             return (
                               <li
                                 key={`${item.url || item.headline}-${idx}`}
-                                className="flex items-start justify-between gap-2 rounded-md border border-[#27272A]/70 bg-[#09090B] px-2.5 py-1.5 text-[11px]"
+                                className="flex items-start justify-between gap-2 rounded-md border border-kairo-border/70 bg-kairo-canvas px-2.5 py-1.5 text-[11px]"
                               >
                                 <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5 font-mono text-[10px] text-[#71717A]">
-                                    <span className="truncate font-medium text-[#22D3EE]">
+                                  <div className="flex items-center gap-1.5 font-mono text-[10px] text-kairo-ink-muted">
+                                    <span className="truncate font-medium text-kairo-info">
                                       {item.source}
                                     </span>
                                     {dateLabel && (
@@ -1173,10 +1173,10 @@ export default function PicksPage() {
                                       href={item.url}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="mt-0.5 inline-flex items-start gap-1 break-words leading-snug text-[#D4D4D8] transition-colors hover:text-[#FAFAFA]"
+                                      className="mt-0.5 inline-flex items-start gap-1 break-words leading-snug text-[#D4D4D8] transition-colors hover:text-kairo-ink"
                                     >
                                       <span className="line-clamp-2">{item.headline}</span>
-                                      <ExternalLinkSvg className="mt-0.5 h-3 w-3 shrink-0 text-[#71717A]" />
+                                      <ExternalLinkSvg className="mt-0.5 h-3 w-3 shrink-0 text-kairo-ink-muted" />
                                     </a>
                                   ) : (
                                     <p className="mt-0.5 line-clamp-2 break-words leading-snug text-[#D4D4D8]">
@@ -1198,7 +1198,7 @@ export default function PicksPage() {
                   Boolean(pick.invalidated_at)) && (
                   <div className="py-2.5">
                     {pick.invalidated_at ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/35 bg-rose-950/30 px-3 py-2 font-mono text-[11px] text-[#F43F5E]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kairo-negative/35 bg-kairo-negative/10 px-3 py-2 font-mono text-[11px] text-kairo-negative">
                         <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wide">
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                           SNIPER WATCH INVALIDATED (SL HIT)
@@ -1208,7 +1208,7 @@ export default function PicksPage() {
                         </span>
                       </div>
                     ) : pick.entry_alert_sent_at ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-950/30 px-3 py-2 font-mono text-[11px] text-[#10B981]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kairo-positive/35 bg-kairo-positive/10 px-3 py-2 font-mono text-[11px] text-kairo-positive">
                         <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wide">
                           <Check className="h-3.5 w-3.5 shrink-0" />
                           LINE ENTRY ALERT SENT
@@ -1218,13 +1218,13 @@ export default function PicksPage() {
                         </span>
                       </div>
                     ) : (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-500/30 bg-cyan-950/25 px-3 py-2 font-mono text-[11px] text-[#06B6D4]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kairo-info/35 bg-kairo-info/10 px-3 py-2 font-mono text-[11px] text-kairo-info">
                         <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wide">
                           <CrosshairIcon className="h-3.5 w-3.5 shrink-0" />
                           SNIPER WATCH ACTIVE (15m AUTO-POLL)
                         </span>
                         {pick.last_watched_price != null && (
-                          <span className="tabular-nums text-[#A1A1AA]">
+                          <span className="tabular-nums text-kairo-ink-secondary">
                             Last: {formatPrice(pick.last_watched_price)}
                             {pick.last_watched_at
                               ? ` · ${formatShortTimestamp(pick.last_watched_at)}`
@@ -1238,48 +1238,48 @@ export default function PicksPage() {
 
                 {/* High-level Summary + 5-Stage Glass-Box Breakdown Drawer */}
                 <div className="space-y-2.5 py-3.5">
-                  <p className="text-xs leading-relaxed text-[#A1A1AA]">
+                  <p className="text-xs leading-relaxed text-kairo-ink-secondary">
                     {report?.status === "ok" && report.catalyst_summary
                       ? report.catalyst_summary
                       : pick.catalyst_summary ||
                         "Rule-based setup passed risk gate."}
                   </p>
 
-                  <div className="rounded-lg border border-[#27272A] bg-[#18181B]/60">
+                  <div className="rounded-lg border border-kairo-border bg-kairo-elevated/60">
                     <button
                       type="button"
                       aria-expanded={isExpanded}
                       onClick={() => toggleBreakdown(pick.id)}
-                      className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-[#18181B]"
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-kairo-elevated"
                     >
-                      <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-[#FAFAFA]">
-                        <Layers className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
+                      <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-kairo-ink">
+                        <Layers className="h-3.5 w-3.5 shrink-0 text-kairo-caution" />
                         <span className="truncate">
                           Pipeline &amp; Calculation Breakdown
                         </span>
                       </span>
                       <ChevronDown
-                        className={`h-3.5 w-3.5 shrink-0 text-[#71717A] transition-transform duration-150 ${
+                        className={`h-3.5 w-3.5 shrink-0 text-kairo-ink-muted transition-transform duration-150 ${
                           isExpanded ? "rotate-180" : ""
                         }`}
                       />
                     </button>
 
                     {isExpanded && (
-                      <div className="divide-y divide-[#27272A]/70 border-t border-[#27272A] px-3 text-xs">
+                      <div className="divide-y divide-kairo-border/70 border-t border-kairo-border px-3 text-xs">
                         {/* Stage 1: Macro Regime Gate */}
                         <div className="space-y-1.5 py-3">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-kairo-ink-secondary">
                               1. Macro Regime Gate
                             </p>
                             <span
                               className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                                 regime?.regime === "BULL"
-                                  ? "border-emerald-500/30 bg-emerald-950/30 text-[#10B981]"
+                                  ? "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive"
                                   : regime?.regime === "BEAR"
-                                    ? "border-rose-500/30 bg-rose-950/30 text-[#F43F5E]"
-                                    : "border-[#27272A] bg-[#111113] text-[#71717A]"
+                                    ? "border-kairo-negative/35 bg-kairo-negative/10 text-kairo-negative"
+                                    : "border-kairo-border bg-kairo-card text-kairo-ink-muted"
                               }`}
                             >
                               {regime?.regime ?? "N/A"}
@@ -1287,10 +1287,10 @@ export default function PicksPage() {
                           </div>
                           <div className="grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
                             <div className="min-w-0">
-                              <span className="block font-sans text-[10px] text-[#71717A]">
+                              <span className="block font-sans text-[10px] text-kairo-ink-muted">
                                 Benchmark
                               </span>
-                              <span className="text-[#FAFAFA]">
+                              <span className="text-kairo-ink">
                                 {regime?.benchmark ??
                                   (pick.market === "CRYPTO"
                                     ? "BTCUSDT"
@@ -1298,18 +1298,18 @@ export default function PicksPage() {
                               </span>
                             </div>
                             <div className="min-w-0">
-                              <span className="block font-sans text-[10px] text-[#71717A]">
+                              <span className="block font-sans text-[10px] text-kairo-ink-muted">
                                 EMA30
                               </span>
-                              <span className="text-[#FAFAFA]">
+                              <span className="text-kairo-ink">
                                 {formatPrice(regime?.ema30)}
                               </span>
                             </div>
                             <div className="min-w-0">
-                              <span className="block font-sans text-[10px] text-[#71717A]">
+                              <span className="block font-sans text-[10px] text-kairo-ink-muted">
                                 EMA90
                               </span>
-                              <span className="text-[#FAFAFA]">
+                              <span className="text-kairo-ink">
                                 {formatPrice(regime?.ema90)}
                               </span>
                             </div>
@@ -1319,27 +1319,27 @@ export default function PicksPage() {
                         {/* Stage 2: Technical Setup Math */}
                         <div className="space-y-1.5 py-3">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-kairo-ink-secondary">
                               2. Technical Setup Math
                             </p>
-                            <span className="font-mono text-[10px] text-[#F59E0B] tabular-nums">
+                            <span className="font-mono text-[10px] text-kairo-caution tabular-nums">
                               Planned 1:{Number(pick.rr_ratio).toFixed(2)}
                             </span>
                           </div>
                           <div className="grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
-                            <div className="min-w-0 rounded border border-[#27272A]/80 bg-[#111113] px-2 py-1.5">
-                              <span className="block font-sans text-[10px] text-[#71717A]">
+                            <div className="min-w-0 rounded border border-kairo-border/80 bg-kairo-card px-2 py-1.5">
+                              <span className="block font-sans text-[10px] text-kairo-ink-muted">
                                 Risk (Entry - SL)
                               </span>
-                              <span className="text-[#F43F5E]">
+                              <span className="text-kairo-negative">
                                 {riskAmt > 0 ? formatPrice(riskAmt) : "--"}
                               </span>
                             </div>
-                            <div className="min-w-0 rounded border border-[#27272A]/80 bg-[#111113] px-2 py-1.5">
-                              <span className="block font-sans text-[10px] text-[#71717A]">
+                            <div className="min-w-0 rounded border border-kairo-border/80 bg-kairo-card px-2 py-1.5">
+                              <span className="block font-sans text-[10px] text-kairo-ink-muted">
                                 Reward (TP - Entry)
                               </span>
-                              <span className="text-[#10B981]">
+                              <span className="text-kairo-positive">
                                 {rewardAmt > 0 ? formatPrice(rewardAmt) : "--"}
                               </span>
                             </div>
@@ -1350,7 +1350,7 @@ export default function PicksPage() {
                                 {Object.entries(indicators).map(([k, v]) => (
                                   <span
                                     key={k}
-                                    className="rounded border border-[#27272A] bg-[#111113] px-1.5 py-0.5 text-[#D4D4D8]"
+                                    className="rounded border border-kairo-border bg-kairo-card px-1.5 py-0.5 text-[#D4D4D8]"
                                   >
                                     {k}:{" "}
                                     {typeof v === "number"
@@ -1365,48 +1365,48 @@ export default function PicksPage() {
                         {/* Stage 3: Market-Open Gap Guardrail */}
                         <div className="space-y-1.5 py-3">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-kairo-ink-secondary">
                               3. Market-Open Gap Guardrail
                             </p>
-                            <span className="font-mono text-[10px] text-[#A1A1AA]">
+                            <span className="font-mono text-[10px] text-kairo-ink-secondary">
                               {pick.gap_status ?? "N/A"}
                             </span>
                           </div>
                           <div className="grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
                             <div className="min-w-0">
-                              <span className="block font-sans text-[10px] text-[#71717A]">
+                              <span className="block font-sans text-[10px] text-kairo-ink-muted">
                                 Check Price
                               </span>
-                              <span className="text-[#FAFAFA]">
+                              <span className="text-kairo-ink">
                                 {formatPrice(pick.live_price_at_check)}
                               </span>
                             </div>
                             <div className="min-w-0">
-                              <span className="block font-sans text-[10px] text-[#71717A]">
+                              <span className="block font-sans text-[10px] text-kairo-ink-muted">
                                 Gap %
                               </span>
                               <span
                                 className={
                                   pick.gap_status === "INVALIDATED_GAP"
-                                    ? "text-[#F43F5E]"
+                                    ? "text-kairo-negative"
                                     : pick.gap_status === "WAIT_PULLBACK"
-                                      ? "text-[#F59E0B]"
-                                      : "text-[#10B981]"
+                                      ? "text-kairo-caution"
+                                      : "text-kairo-positive"
                                 }
                               >
                                 {formatGapPct(pick.gap_pct)}
                               </span>
                             </div>
                             <div className="min-w-0">
-                              <span className="block font-sans text-[10px] text-[#71717A]">
+                              <span className="block font-sans text-[10px] text-kairo-ink-muted">
                                 Eff. R:R
                               </span>
                               <span
                                 className={
                                   pick.effective_rr != null &&
                                   Number(pick.effective_rr) >= 1.5
-                                    ? "text-[#10B981]"
-                                    : "text-[#F59E0B]"
+                                    ? "text-kairo-positive"
+                                    : "text-kairo-caution"
                                 }
                               >
                                 {pick.effective_rr != null
@@ -1420,7 +1420,7 @@ export default function PicksPage() {
                         {/* Stage 4: ML Meta-Labeling */}
                         <div className="space-y-1.5 py-3">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-kairo-ink-secondary">
                               4. ML Meta-Labeling (LightGBM)
                             </p>
                             <span
@@ -1434,18 +1434,18 @@ export default function PicksPage() {
                             </span>
                           </div>
                           <div className="space-y-1">
-                            <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[#27272A]">
+                            <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-kairo-border">
                               <div
                                 className={`h-full rounded-full ${
                                   metaPct !== null &&
                                   metaPct >= Math.round(metaThreshold * 100)
-                                    ? "bg-[#10B981]"
-                                    : "bg-[#F59E0B]"
+                                    ? "bg-kairo-positive"
+                                    : "bg-kairo-caution"
                                 }`}
                                 style={{ width: `${metaPct ?? 0}%` }}
                               />
                             </div>
-                            <p className="font-mono text-[10px] text-[#71717A] tabular-nums">
+                            <p className="font-mono text-[10px] text-kairo-ink-muted tabular-nums">
                               Threshold: {Math.round(metaThreshold * 100)}% ·
                               Rule Win Prob: {Number(pick.win_prob).toFixed(1)}%
                             </p>
@@ -1464,16 +1464,16 @@ export default function PicksPage() {
                         {/* Stage 5: AI Catalyst Reasoning */}
                         <div className="space-y-2.5 py-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
-                              <Sparkles className="h-3 w-3 text-[#F59E0B]" />
+                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-kairo-ink-secondary">
+                              <Sparkles className="h-3 w-3 text-kairo-caution" />
                               5. AI Catalyst Reasoning
                             </p>
                             {report?.status === "ok" ? (
-                              <span className="rounded border border-emerald-500/30 bg-emerald-950/30 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#10B981]">
+                              <span className="rounded border border-kairo-positive/35 bg-kairo-positive/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-kairo-positive">
                                 Conviction {report.conviction_score}/5
                               </span>
                             ) : (
-                              <span className="rounded border border-[#27272A] bg-[#111113] px-1.5 py-0.5 text-[10px] text-[#71717A]">
+                              <span className="rounded border border-kairo-border bg-kairo-card px-1.5 py-0.5 text-[10px] text-kairo-ink-muted">
                                 Technical Only
                               </span>
                             )}
@@ -1487,7 +1487,7 @@ export default function PicksPage() {
                                     {report.risk_flags.map((flag) => (
                                       <span
                                         key={flag}
-                                        className="rounded border border-[#27272A] bg-[#111113] px-1.5 py-0.5 font-mono text-[9px] text-[#A1A1AA]"
+                                        className="rounded border border-kairo-border bg-kairo-card px-1.5 py-0.5 font-mono text-[9px] text-kairo-ink-secondary"
                                       >
                                         {flag}
                                       </span>
@@ -1502,7 +1502,7 @@ export default function PicksPage() {
                               {Array.isArray(report.bull_case) &&
                                 report.bull_case.length > 0 && (
                                   <div>
-                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-kairo-positive">
                                       + Bullish Factors
                                     </p>
                                     <ul className="mt-1 space-y-1 text-[#D4D4D8]">
@@ -1511,7 +1511,7 @@ export default function PicksPage() {
                                           key={idx}
                                           className="flex items-start gap-1.5"
                                         >
-                                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#10B981]" />
+                                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-kairo-positive" />
                                           <span className="min-w-0 break-words leading-relaxed">
                                             {item}
                                           </span>
@@ -1524,7 +1524,7 @@ export default function PicksPage() {
                               {Array.isArray(report.bear_case) &&
                                 report.bear_case.length > 0 && (
                                   <div>
-                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#F43F5E]">
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-kairo-negative">
                                       - Bearish Risks
                                     </p>
                                     <ul className="mt-1 space-y-1 text-[#D4D4D8]">
@@ -1533,7 +1533,7 @@ export default function PicksPage() {
                                           key={idx}
                                           className="flex items-start gap-1.5"
                                         >
-                                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#F43F5E]" />
+                                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-kairo-negative" />
                                           <span className="min-w-0 break-words leading-relaxed">
                                             {item}
                                           </span>
@@ -1544,19 +1544,19 @@ export default function PicksPage() {
                                 )}
 
                               {report.invalidation_trigger && (
-                                <div className="rounded-md border border-amber-500/30 bg-amber-950/20 px-2.5 py-2">
-                                  <p className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#F59E0B]">
+                                <div className="rounded-md border border-kairo-caution/35 bg-kairo-caution/10 px-2.5 py-2">
+                                  <p className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-kairo-caution">
                                     <AlertTriangle className="h-3 w-3 shrink-0" />
                                     Invalidation Trigger
                                   </p>
-                                  <p className="mt-1 break-words leading-relaxed text-[#FAFAFA]">
+                                  <p className="mt-1 break-words leading-relaxed text-kairo-ink">
                                     {report.invalidation_trigger}
                                   </p>
                                 </div>
                               )}
                             </div>
                           ) : (
-                            <p className="text-[#71717A]">
+                            <p className="text-kairo-ink-muted">
                               No AI catalyst report recorded for this pick.
                             </p>
                           )}
@@ -1593,8 +1593,8 @@ export default function PicksPage() {
                       }
                       className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed sm:order-2 sm:min-h-[40px] sm:flex-1 ${
                         isSlBroken
-                          ? "border border-rose-500/35 bg-rose-950/30 font-mono text-[11px] uppercase tracking-wide text-[#F43F5E] opacity-75"
-                          : "bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-50"
+                          ? "border border-kairo-negative/35 bg-kairo-negative/10 font-mono text-[11px] uppercase tracking-wide text-kairo-negative opacity-75"
+                          : "bg-kairo-btn-primary text-kairo-btn-primary-ink hover:opacity-90 disabled:opacity-50"
                       }`}
                     >
                       {isSlBroken ? (
@@ -1618,8 +1618,8 @@ export default function PicksPage() {
                         transition={SNAPPY_SPRING}
                         className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors sm:order-1 ${
                           isCopied
-                            ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
-                            : "border-[#27272A] bg-[#18181B] text-[#D4D4D8] hover:border-zinc-600 hover:text-[#FAFAFA]"
+                            ? "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive"
+                            : "border-kairo-border bg-kairo-elevated text-[#D4D4D8] hover:border-kairo-border-strong hover:text-kairo-ink"
                         }`}
                         title="Copy structured decision packet for Ken"
                       >
@@ -1642,7 +1642,7 @@ export default function PicksPage() {
                         onClick={() => void handleAction(pick.id, "reject")}
                         whileTap={{ scale: 0.97 }}
                         transition={SNAPPY_SPRING}
-                        className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:cursor-not-allowed disabled:opacity-50 sm:order-3"
+                        className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-kairo-border bg-kairo-elevated px-3 py-2 text-xs font-medium text-kairo-ink-secondary transition-colors hover:border-kairo-border-strong hover:text-kairo-ink disabled:cursor-not-allowed disabled:opacity-50 sm:order-3"
                       >
                         <X className="h-3.5 w-3.5 shrink-0" />
                         Reject
@@ -1665,8 +1665,8 @@ export default function PicksPage() {
                         transition={SNAPPY_SPRING}
                         className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider transition-colors ${
                           isCopied
-                            ? "border-emerald-500/40 bg-emerald-950/35 text-[#10B981]"
-                            : "border-[#27272A] bg-[#18181B] text-[#D4D4D8] hover:border-zinc-600 hover:text-[#FAFAFA]"
+                            ? "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive"
+                            : "border-kairo-border bg-kairo-elevated text-[#D4D4D8] hover:border-kairo-border-strong hover:text-kairo-ink"
                         }`}
                         title="Copy structured decision packet for Ken"
                       >
@@ -1691,7 +1691,7 @@ export default function PicksPage() {
                           whileTap={isBusy ? undefined : { scale: 0.97 }}
                           transition={SNAPPY_SPRING}
                           title="Stop 15m LINE Sniper Watch and archive this pick"
-                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-rose-500/35 bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-rose-300 transition-colors hover:border-rose-500/60 hover:bg-rose-950/35 hover:text-[#F43F5E] disabled:cursor-not-allowed disabled:opacity-50"
+                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-kairo-negative/35 bg-kairo-elevated px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-rose-300 transition-colors hover:border-kairo-negative/35 hover:bg-kairo-negative/10 hover:text-kairo-negative disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <X className="h-3.5 w-3.5 shrink-0" />
                           {isBusy ? "Stopping…" : "STOP WATCH"}
@@ -1699,11 +1699,11 @@ export default function PicksPage() {
                       )}
                     </div>
 
-                    <div className="flex flex-1 items-center justify-between gap-3 text-xs text-[#71717A] sm:justify-end">
+                    <div className="flex flex-1 items-center justify-between gap-3 text-xs text-kairo-ink-muted sm:justify-end">
                       <span className="inline-flex items-center gap-1.5">
                         {pick.status === "approved" ||
                         pick.status === "alerted" ? (
-                          <Check className="h-3.5 w-3.5 text-[#10B981]" />
+                          <Check className="h-3.5 w-3.5 text-kairo-positive" />
                         ) : (
                           <span
                             className={`h-1.5 w-1.5 rounded-full ${pill.dot}`}

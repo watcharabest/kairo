@@ -49,14 +49,14 @@ function formatPrice(val: number): string {
 function eventBadgeStyle(eventType: PaperLedgerEventType): string {
   switch (eventType) {
     case "CLOSE_TP":
-      return "border-emerald-500/30 bg-emerald-950/30 text-[#10B981]";
+      return "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive";
     case "CLOSE_SL":
-      return "border-rose-500/30 bg-rose-950/30 text-[#F43F5E]";
+      return "border-kairo-negative/35 bg-kairo-negative/10 text-kairo-negative";
     case "CLOSE_MANUAL":
     case "CLOSE_TIME_STOP":
-      return "border-amber-500/30 bg-amber-950/30 text-[#F59E0B]";
+      return "border-kairo-caution/35 bg-kairo-caution/10 text-kairo-caution";
     default:
-      return "border-[#27272A] bg-[#18181B] text-[#FAFAFA]";
+      return "border-kairo-border bg-kairo-elevated text-kairo-ink";
   }
 }
 
@@ -274,6 +274,11 @@ export default function SettingsPage() {
         : "On-demand (click Ping Backend)",
     },
     {
+      label: "Finnhub Server Proxy (/api/market/live-quotes)",
+      ready: true,
+      detail: "Server-only FINNHUB_API_KEY + 60D SPY sparkline (zero Railway wakeups)",
+    },
+    {
       label: "LINE Flex Alert Delivery",
       ready: true,
       detail: "Graceful dry-run when LINE_CHANNEL_ACCESS_TOKEN is unset",
@@ -283,29 +288,29 @@ export default function SettingsPage() {
   return (
     <div className="space-y-5 overflow-x-hidden">
       <div>
-        <h1 className="text-lg font-semibold tracking-tight text-[#FAFAFA]">
+        <h1 className="text-lg font-semibold tracking-tight text-kairo-ink">
           System &amp; Risk Controls
         </h1>
-        <p className="mt-0.5 text-xs text-[#A1A1AA]">
+        <p className="mt-0.5 text-xs text-kairo-ink-secondary">
           Hard portfolio kill switch, append-only paper trade ledger, and
           runtime readiness.
         </p>
       </div>
 
       {/* Phase 4: Risk Guard & Kill Switch Panel */}
-      <section className="divide-y divide-[#27272A] rounded-xl border border-[#27272A] bg-[#111114] px-4 sm:px-5">
+      <section className="divide-y divide-kairo-border rounded-xl border border-kairo-border bg-kairo-card px-4 sm:px-5">
         <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
             {killSwitchActive ? (
-              <AlertOctagon className="h-4 w-4 shrink-0 text-[#F43F5E]" />
+              <AlertOctagon className="h-4 w-4 shrink-0 text-kairo-negative" />
             ) : (
-              <ShieldAlert className="h-4 w-4 shrink-0 text-[#10B981]" />
+              <ShieldAlert className="h-4 w-4 shrink-0 text-kairo-positive" />
             )}
             <div>
-              <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-[#FAFAFA]">
+              <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-kairo-ink">
                 Risk Guard &amp; Kill Switch
               </h2>
-              <p className="mt-0.5 text-[11px] text-[#71717A]">
+              <p className="mt-0.5 text-[11px] text-kairo-ink-muted">
                 Auto-locks scans &amp; paper opens on drawdown or losing streak
                 breach.
               </p>
@@ -318,7 +323,7 @@ export default function SettingsPage() {
             onClick={() => void loadLedger()}
             whileTap={{ scale: 0.97 }}
             transition={SNAPPY_SPRING}
-            className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-50 sm:min-h-[34px] sm:w-fit sm:py-1.5"
+            className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-kairo-border bg-kairo-elevated px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-kairo-ink-secondary transition-colors hover:border-kairo-border-strong hover:text-kairo-ink disabled:opacity-50 sm:min-h-[34px] sm:w-fit sm:py-1.5"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${ledgerLoading ? "animate-spin" : ""}`}
@@ -332,32 +337,32 @@ export default function SettingsPage() {
           <div
             className={`flex flex-col gap-3 rounded-lg border px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between ${
               killSwitchActive
-                ? "border-rose-500/40 bg-rose-950/30"
-                : "border-emerald-500/30 bg-emerald-950/20"
+                ? "border-kairo-negative/35 bg-kairo-negative/10"
+                : "border-kairo-positive/35 bg-kairo-positive/10"
             }`}
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span
                   className={`h-2 w-2 shrink-0 rounded-full ${
-                    killSwitchActive ? "bg-[#F43F5E]" : "bg-[#10B981]"
+                    killSwitchActive ? "bg-kairo-negative" : "bg-kairo-positive"
                   }`}
                 />
                 <span
                   className={`font-mono text-xs font-semibold tracking-wider ${
-                    killSwitchActive ? "text-[#F43F5E]" : "text-[#10B981]"
+                    killSwitchActive ? "text-kairo-negative" : "text-kairo-positive"
                   }`}
                 >
                   {killSwitchActive ? "KILL SWITCH ENGAGED" : "SYSTEM ARMED"}
                 </span>
               </div>
               {killSwitchActive && riskState?.kill_switch_reason && (
-                <p className="mt-1 break-words text-xs text-[#FAFAFA]">
+                <p className="mt-1 break-words text-xs text-kairo-ink">
                   {riskState.kill_switch_reason}
                 </p>
               )}
               {!killSwitchActive && (
-                <p className="mt-1 text-xs text-[#A1A1AA]">
+                <p className="mt-1 text-xs text-kairo-ink-secondary">
                   Live scans and paper trade entries permitted within risk
                   limits.
                 </p>
@@ -373,8 +378,8 @@ export default function SettingsPage() {
                 transition={SNAPPY_SPRING}
                 className={`inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50 sm:w-fit ${
                   killSwitchActive
-                    ? "bg-zinc-100 text-zinc-950 hover:bg-white"
-                    : "border border-rose-500/40 bg-rose-950/50 text-[#F43F5E] hover:bg-rose-950/80"
+                    ? "bg-kairo-btn-primary text-kairo-btn-primary-ink hover:opacity-90"
+                    : "border border-kairo-negative/35 bg-kairo-negative/10 text-kairo-negative hover:bg-kairo-negative/10"
                 }`}
               >
                 {killSwitchActive ? (
@@ -399,8 +404,8 @@ export default function SettingsPage() {
                   transition={SNAPPY_SPRING}
                   className={`min-h-[40px] rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
                     killSwitchActive
-                      ? "bg-[#10B981] text-zinc-950 hover:opacity-90"
-                      : "bg-[#F43F5E] text-white hover:opacity-90"
+                      ? "bg-kairo-positive text-kairo-btn-primary-ink hover:opacity-90"
+                      : "bg-kairo-negative text-white hover:opacity-90"
                   }`}
                 >
                   {togglingKillSwitch
@@ -415,7 +420,7 @@ export default function SettingsPage() {
                   onClick={() => setConfirmToggle(false)}
                   whileTap={{ scale: 0.97 }}
                   transition={SNAPPY_SPRING}
-                  className="min-h-[40px] rounded-lg border border-[#27272A] bg-[#18181B] px-3.5 py-2 text-xs text-[#A1A1AA] hover:text-[#FAFAFA]"
+                  className="min-h-[40px] rounded-lg border border-kairo-border bg-kairo-elevated px-3.5 py-2 text-xs text-kairo-ink-secondary hover:text-kairo-ink"
                 >
                   Cancel
                 </motion.button>
@@ -424,7 +429,7 @@ export default function SettingsPage() {
           </div>
 
           {ledgerError && (
-            <p className="text-xs text-[#F43F5E]">{ledgerError}</p>
+            <p className="text-xs text-kairo-negative">{ledgerError}</p>
           )}
         </div>
 
@@ -437,10 +442,10 @@ export default function SettingsPage() {
         >
           <motion.div
             variants={STAGGER_ITEM}
-            className="rounded-lg border border-[#27272A] bg-[#18181B] p-3"
+            className="rounded-lg border border-kairo-border bg-kairo-elevated p-3"
           >
-            <p className="font-sans text-[11px] text-[#71717A]">Paper Equity</p>
-            <p className="mt-1 text-sm font-semibold text-[#FAFAFA]">
+            <p className="font-sans text-[11px] text-kairo-ink-muted">Paper Equity</p>
+            <p className="mt-1 text-sm font-semibold text-kairo-ink">
               <AnimatedNumber
                 value={metrics?.current_equity ?? null}
                 prefix="$"
@@ -455,8 +460,8 @@ export default function SettingsPage() {
               <p
                 className={`mt-0.5 text-[11px] ${
                   metrics.realized_pnl >= 0
-                    ? "text-[#10B981]"
-                    : "text-[#F43F5E]"
+                    ? "text-kairo-positive"
+                    : "text-kairo-negative"
                 }`}
               >
                 <AnimatedNumber
@@ -475,16 +480,16 @@ export default function SettingsPage() {
 
           <motion.div
             variants={STAGGER_ITEM}
-            className="rounded-lg border border-[#27272A] bg-[#18181B] p-3"
+            className="rounded-lg border border-kairo-border bg-kairo-elevated p-3"
           >
-            <p className="font-sans text-[11px] text-[#71717A]">Drawdown %</p>
+            <p className="font-sans text-[11px] text-kairo-ink-muted">Drawdown %</p>
             <p
               className={`mt-1 text-sm font-semibold ${
                 metrics &&
                 riskState &&
                 metrics.drawdown_pct >= riskState.max_drawdown_pct
-                  ? "text-[#F43F5E]"
-                  : "text-[#FAFAFA]"
+                  ? "text-kairo-negative"
+                  : "text-kairo-ink"
               }`}
             >
               <AnimatedNumber
@@ -497,7 +502,7 @@ export default function SettingsPage() {
                 flashOnChange
               />
             </p>
-            <p className="mt-0.5 text-[11px] text-[#71717A]">
+            <p className="mt-0.5 text-[11px] text-kairo-ink-muted">
               Limit{" "}
               {riskState
                 ? `${(riskState.max_drawdown_pct * 100).toFixed(1)}%`
@@ -507,16 +512,16 @@ export default function SettingsPage() {
 
           <motion.div
             variants={STAGGER_ITEM}
-            className="rounded-lg border border-[#27272A] bg-[#18181B] p-3"
+            className="rounded-lg border border-kairo-border bg-kairo-elevated p-3"
           >
-            <p className="font-sans text-[11px] text-[#71717A]">Loss Streak</p>
+            <p className="font-sans text-[11px] text-kairo-ink-muted">Loss Streak</p>
             <p
               className={`mt-1 text-sm font-semibold ${
                 metrics &&
                 riskState &&
                 metrics.consecutive_losses >= riskState.max_consecutive_losses
-                  ? "text-[#F43F5E]"
-                  : "text-[#FAFAFA]"
+                  ? "text-kairo-negative"
+                  : "text-kairo-ink"
               }`}
             >
               <AnimatedNumber
@@ -525,19 +530,19 @@ export default function SettingsPage() {
                 flashOnChange={false}
               />
             </p>
-            <p className="mt-0.5 text-[11px] text-[#71717A]">
+            <p className="mt-0.5 text-[11px] text-kairo-ink-muted">
               Limit {riskState ? riskState.max_consecutive_losses : 3} losses
             </p>
           </motion.div>
 
           <motion.div
             variants={STAGGER_ITEM}
-            className="rounded-lg border border-[#27272A] bg-[#18181B] p-3"
+            className="rounded-lg border border-kairo-border bg-kairo-elevated p-3"
           >
-            <p className="font-sans text-[11px] text-[#71717A]">
+            <p className="font-sans text-[11px] text-kairo-ink-muted">
               Open / Closed
             </p>
-            <p className="mt-1 text-sm font-semibold text-[#FAFAFA]">
+            <p className="mt-1 text-sm font-semibold text-kairo-ink">
               {metrics ? (
                 <>
                   <AnimatedNumber
@@ -556,7 +561,7 @@ export default function SettingsPage() {
                 "--"
               )}
             </p>
-            <p className="mt-0.5 text-[11px] text-[#71717A]">
+            <p className="mt-0.5 text-[11px] text-kairo-ink-muted">
               Win rate{" "}
               <AnimatedNumber
                 value={metrics ? metrics.win_rate * 100 : null}
@@ -571,21 +576,21 @@ export default function SettingsPage() {
         {/* Append-Only Paper Ledger Events */}
         <div className="py-4">
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-kairo-ink-secondary">
               Recent Paper Ledger Events
             </p>
-            <span className="font-mono text-[10px] tabular-nums text-[#71717A]">
+            <span className="font-mono text-[10px] tabular-nums text-kairo-ink-muted">
               {recentEvents.length} shown
             </span>
           </div>
 
           {recentEvents.length === 0 ? (
-            <p className="rounded-lg border border-[#27272A] bg-[#18181B]/50 px-3 py-4 text-center text-xs text-[#71717A]">
+            <p className="rounded-lg border border-kairo-border bg-kairo-elevated/50 px-3 py-4 text-center text-xs text-kairo-ink-muted">
               No paper trade events recorded yet.
             </p>
           ) : (
-            <div className="max-h-60 overflow-y-auto rounded-lg border border-[#27272A] bg-[#09090B]">
-              <ul className="divide-y divide-[#27272A]/70">
+            <div className="max-h-60 overflow-y-auto rounded-lg border border-kairo-border bg-kairo-canvas">
+              <ul className="divide-y divide-kairo-border/70">
                 {recentEvents.map((ev) => (
                   <li
                     key={ev.id}
@@ -599,10 +604,10 @@ export default function SettingsPage() {
                       >
                         {ev.event_type}
                       </span>
-                      <span className="truncate font-mono font-semibold text-[#FAFAFA]">
+                      <span className="truncate font-mono font-semibold text-kairo-ink">
                         {ev.symbol}
                       </span>
-                      <span className="hidden font-mono text-[11px] tabular-nums text-[#71717A] sm:inline">
+                      <span className="hidden font-mono text-[11px] tabular-nums text-kairo-ink-muted sm:inline">
                         {ev.quantity} @ {formatPrice(ev.price)}
                       </span>
                     </div>
@@ -612,15 +617,15 @@ export default function SettingsPage() {
                         <span
                           className={`text-xs font-semibold ${
                             ev.realized_pnl >= 0
-                              ? "text-[#10B981]"
-                              : "text-[#F43F5E]"
+                              ? "text-kairo-positive"
+                              : "text-kairo-negative"
                           }`}
                         >
                           {ev.realized_pnl >= 0 ? "+" : ""}
                           {formatUsd(ev.realized_pnl)}
                         </span>
                       ) : (
-                        <span className="text-[11px] text-[#A1A1AA]">
+                        <span className="text-[11px] text-kairo-ink-secondary">
                           {formatPrice(ev.price)}
                         </span>
                       )}
@@ -633,13 +638,13 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      <section className="divide-y divide-[#27272A] rounded-xl border border-[#27272A] bg-[#111114] px-4 sm:px-5">
+      <section className="divide-y divide-kairo-border rounded-xl border border-kairo-border bg-kairo-card px-4 sm:px-5">
         <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-[#FAFAFA]">
+            <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-kairo-ink">
               Backend Health Check
             </h2>
-            <p className="mt-0.5 break-words [overflow-wrap:anywhere] font-mono text-[11px] text-[#71717A]">
+            <p className="mt-0.5 break-words [overflow-wrap:anywhere] font-mono text-[11px] text-kairo-ink-muted">
               GET {apiUrl}/health
             </p>
           </div>
@@ -649,7 +654,7 @@ export default function SettingsPage() {
             onClick={() => void checkHealth()}
             whileTap={{ scale: 0.97 }}
             transition={SNAPPY_SPRING}
-            className="inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#27272A] bg-[#18181B] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-[#FAFAFA] transition-colors hover:border-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] disabled:opacity-50 sm:min-h-[34px] sm:w-fit sm:py-1.5"
+            className="inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-kairo-border bg-kairo-elevated px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-kairo-ink transition-colors hover:border-kairo-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold disabled:opacity-50 sm:min-h-[34px] sm:w-fit sm:py-1.5"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`}
@@ -660,14 +665,14 @@ export default function SettingsPage() {
 
         <div className="grid grid-cols-2 gap-4 py-4 font-mono tabular-nums sm:grid-cols-3">
           <div>
-            <p className="font-sans text-[11px] text-[#71717A]">Status</p>
+            <p className="font-sans text-[11px] text-kairo-ink-muted">Status</p>
             <p
               className={`mt-1 text-sm font-semibold ${
                 health?.status === "ok"
-                  ? "text-[#10B981]"
+                  ? "text-kairo-positive"
                   : healthError
-                    ? "text-[#F43F5E]"
-                    : "text-[#A1A1AA]"
+                    ? "text-kairo-negative"
+                    : "text-kairo-ink-secondary"
               }`}
             >
               {health?.status === "ok"
@@ -680,14 +685,14 @@ export default function SettingsPage() {
             </p>
           </div>
           <div className="min-w-0">
-            <p className="font-sans text-[11px] text-[#71717A]">Service</p>
-            <p className="mt-1 truncate text-sm font-semibold text-[#FAFAFA]">
+            <p className="font-sans text-[11px] text-kairo-ink-muted">Service</p>
+            <p className="mt-1 truncate text-sm font-semibold text-kairo-ink">
               {health?.service ?? "--"}
             </p>
           </div>
           <div>
-            <p className="font-sans text-[11px] text-[#71717A]">Latency</p>
-            <p className="mt-1 text-sm font-semibold text-[#FAFAFA]">
+            <p className="font-sans text-[11px] text-kairo-ink-muted">Latency</p>
+            <p className="mt-1 text-sm font-semibold text-kairo-ink">
               <AnimatedNumber
                 value={latencyMs}
                 format={{ maximumFractionDigits: 0 }}
@@ -698,63 +703,63 @@ export default function SettingsPage() {
           </div>
         </div>
         {healthError && (
-          <div className="py-3 text-xs text-[#F43F5E]">{healthError}</div>
+          <div className="py-3 text-xs text-kairo-negative">{healthError}</div>
         )}
       </section>
 
-      <section className="divide-y divide-[#27272A] rounded-xl border border-[#27272A] bg-[#111114] px-4 sm:px-5">
+      <section className="divide-y divide-kairo-border rounded-xl border border-kairo-border bg-kairo-card px-4 sm:px-5">
         <div className="flex items-center gap-2 py-4">
-          <ShieldCheck className="h-4 w-4 text-[#10B981]" />
-          <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-[#FAFAFA]">
+          <ShieldCheck className="h-4 w-4 text-kairo-positive" />
+          <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-kairo-ink">
             Active Quant Engine &amp; Safety Gates
           </h2>
         </div>
 
         <div className="grid grid-cols-1 gap-3 py-4 text-xs sm:grid-cols-3">
-          <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3.5">
-            <p className="text-[11px] text-[#71717A]">
+          <div className="rounded-lg border border-kairo-border bg-kairo-elevated p-3.5">
+            <p className="text-[11px] text-kairo-ink-muted">
               US Spot LONG Conviction Desk ({APP_VERSION})
             </p>
-            <p className="mt-1 font-mono font-semibold text-[#FAFAFA]">
+            <p className="mt-1 font-mono font-semibold text-kairo-ink">
               1-Slot · 2.5R Target · 25-Day Time-Stop · 6% Risk Cap
             </p>
-            <p className="mt-1 text-[#A1A1AA]">
+            <p className="mt-1 text-kairo-ink-secondary">
               Deterministic SPY trend-gated Spot LONG engine paired with EMA Pullback &amp; Squeeze rule strategies.
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3.5">
-            <p className="text-[11px] text-[#71717A]">Risk Gatekeeper</p>
-            <p className="mt-1 font-mono font-semibold tabular-nums text-[#F59E0B]">
+          <div className="rounded-lg border border-kairo-border bg-kairo-elevated p-3.5">
+            <p className="text-[11px] text-kairo-ink-muted">Risk Gatekeeper</p>
+            <p className="mt-1 font-mono font-semibold tabular-nums text-kairo-caution">
               min R:R &gt;= 1:2.0
             </p>
-            <p className="mt-1 text-[#A1A1AA]">
+            <p className="mt-1 text-kairo-ink-secondary">
               Enforces symmetric LONG (Stop &lt; Entry &lt;= Target) and SHORT (Target &lt; Entry &lt;= Stop) geometry before persistence.
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#27272A] bg-[#18181B] p-3.5">
-            <p className="text-[11px] text-[#71717A]">R&amp;D Isolation</p>
-            <p className="mt-1 font-mono font-semibold text-[#10B981]">
+          <div className="rounded-lg border border-kairo-border bg-kairo-elevated p-3.5">
+            <p className="text-[11px] text-kairo-ink-muted">R&amp;D Isolation</p>
+            <p className="mt-1 font-mono font-semibold text-kairo-positive">
               STRICTLY ISOLATED
             </p>
-            <p className="mt-1 text-[#A1A1AA]">
-              Production <code className="text-[#FAFAFA]">app/engine/</code>{" "}
+            <p className="mt-1 text-kairo-ink-secondary">
+              Production <code className="text-kairo-ink">app/engine/</code>{" "}
               never imports from offline{" "}
-              <code className="text-[#FAFAFA]">skills_rd/</code>.
+              <code className="text-kairo-ink">skills_rd/</code>.
             </p>
           </div>
         </div>
       </section>
 
-      <section className="divide-y divide-[#27272A] rounded-xl border border-[#27272A] bg-[#111114] px-4 sm:px-5">
+      <section className="divide-y divide-kairo-border rounded-xl border border-kairo-border bg-kairo-card px-4 sm:px-5">
         <div className="py-4">
-          <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-[#FAFAFA]">
+          <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-kairo-ink">
             Environment Readiness Checklist
           </h2>
         </div>
 
-        <ul className="divide-y divide-[#27272A]/70">
+        <ul className="divide-y divide-kairo-border/70">
           {checklist.map((item) => (
             <li
               key={item.label}
@@ -763,12 +768,12 @@ export default function SettingsPage() {
               <div className="flex items-center gap-2">
                 <span
                   className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                    item.ready ? "bg-[#10B981]" : "bg-[#F59E0B]"
+                    item.ready ? "bg-kairo-positive" : "bg-kairo-caution"
                   }`}
                 />
-                <span className="font-medium text-[#FAFAFA]">{item.label}</span>
+                <span className="font-medium text-kairo-ink">{item.label}</span>
               </div>
-              <span className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-[11px] text-[#A1A1AA] sm:text-right">
+              <span className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-[11px] text-kairo-ink-secondary sm:text-right">
                 {item.detail}
               </span>
             </li>

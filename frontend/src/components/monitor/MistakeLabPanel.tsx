@@ -14,25 +14,25 @@ interface MistakeLabPanelProps {
 function healthBadgeClass(status: SleeveHealthStatus): string {
   switch (status) {
     case "HEALTHY":
-      return "border-[#10B981]/35 bg-[#10B981]/10 text-[#10B981]";
+      return "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive";
     case "WATCH":
-      return "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#F59E0B]";
+      return "border-kairo-caution/35 bg-kairo-caution/10 text-kairo-caution";
     case "DEGRADED":
-      return "border-[#F43F5E]/35 bg-[#F43F5E]/10 text-[#F43F5E]";
+      return "border-kairo-negative/35 bg-kairo-negative/10 text-kairo-negative";
     default:
-      return "border-[#27272A] bg-[#18181B] text-[#A1A1AA]";
+      return "border-kairo-border bg-kairo-elevated text-kairo-ink-secondary";
   }
 }
 
 function tierBadgeClass(tier: string | null | undefined): string {
   const up = String(tier ?? "OPERATOR").toUpperCase();
   if (up === "SHADOW_LAB") {
-    return "border-[#22D3EE]/35 bg-[#22D3EE]/10 text-[#22D3EE]";
+    return "border-kairo-info/35 bg-kairo-info/10 text-kairo-info";
   }
   if (up === "SHADOW_CORE") {
-    return "border-[#10B981]/35 bg-[#10B981]/10 text-[#10B981]";
+    return "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive";
   }
-  return "border-[#27272A] bg-[#18181B] text-[#FAFAFA]";
+  return "border-kairo-border bg-kairo-elevated text-kairo-ink";
 }
 
 export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
@@ -46,58 +46,58 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
     <section
       aria-label="Mistake Lab and Agent Memory"
       data-testid="mistake-lab-panel"
-      className="overflow-hidden rounded-lg border border-[#27272A] bg-[#111114]"
+      className="overflow-hidden rounded-lg border border-kairo-border bg-kairo-card"
     >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272A] px-3.5 py-3 sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kairo-border px-3.5 py-3 sm:px-4">
         <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-[#F59E0B]" aria-hidden="true" />
-          <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#FAFAFA]">
+          <span className="h-2 w-2 rounded-full bg-kairo-caution" aria-hidden="true" />
+          <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-kairo-ink">
             MISTAKE LAB &amp; AGENT MEMORY
           </h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums">
-          <span className="rounded border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-[#FAFAFA]">
+          <span className="rounded border border-kairo-border bg-kairo-elevated px-2 py-0.5 text-kairo-ink">
             {summary.totalLessons} LESSONS
           </span>
-          <span className="rounded border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-[#A1A1AA]">
+          <span className="rounded border border-kairo-border bg-kairo-elevated px-2 py-0.5 text-kairo-ink-secondary">
             DET: {summary.deterministicCount}
           </span>
-          <span className="rounded border border-[#27272A] bg-[#18181B] px-2 py-0.5 text-[#22D3EE]">
+          <span className="rounded border border-kairo-border bg-kairo-elevated px-2 py-0.5 text-kairo-info">
             TIER1: {summary.llmTier1Count}
           </span>
         </div>
       </div>
 
       {/* Section 1: Failure Taxonomy Breakdown (9 Categories) */}
-      <div className="border-b border-[#27272A] px-3.5 py-3 sm:px-4">
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#71717A]">
+      <div className="border-b border-kairo-border px-3.5 py-3 sm:px-4">
+        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-kairo-ink-muted">
           FAILURE TAXONOMY (9 CATEGORIES)
         </p>
         <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {summary.taxonomyBuckets.map((bucket) => {
             const ratio = bucket.count > 0 ? Math.max(0.06, bucket.count / maxCatCount) : 0;
             const barColor = bucket.isPositive
-              ? "bg-[#10B981]"
+              ? "bg-kairo-positive"
               : bucket.isNeutral
-                ? "bg-[#22D3EE]"
+                ? "bg-kairo-info"
                 : bucket.totalR < 0
-                  ? "bg-[#F43F5E]"
-                  : "bg-[#F59E0B]";
+                  ? "bg-kairo-negative"
+                  : "bg-kairo-caution";
             return (
               <div
                 key={bucket.category}
-                className="min-w-0 rounded border border-[#27272A] bg-[#09090B] px-2.5 py-2 font-mono text-[11px] tabular-nums"
+                className="min-w-0 rounded border border-kairo-border bg-kairo-canvas px-2.5 py-2 font-mono text-[11px] tabular-nums"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-[#D4D4D8]">{bucket.label}</span>
-                  <span className="shrink-0 text-[10px] text-[#A1A1AA]">
+                  <span className="shrink-0 text-[10px] text-kairo-ink-secondary">
                     {bucket.count} ({bucket.totalR >= 0 ? "+" : ""}
                     {bucket.totalR.toFixed(2)}R)
                   </span>
                 </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#18181B]">
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-kairo-elevated">
                   <div
                     className={`h-full w-full origin-left rounded-full transition-transform duration-200 ${barColor}`}
                     style={{ transform: `scaleX(${ratio})` }}
@@ -110,29 +110,29 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
       </div>
 
       {/* Section 2: Rolling Sleeve Health Matrix (n >= 10 Anti-Overfitting Rule) */}
-      <div className="border-b border-[#27272A] px-3.5 py-3 sm:px-4">
+      <div className="border-b border-kairo-border px-3.5 py-3 sm:px-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#71717A]">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-kairo-ink-muted">
             SLEEVE HEALTH MATRIX (N &gt;= 10 GATE)
           </p>
-          <span className="font-mono text-[10px] text-[#71717A]">
+          <span className="font-mono text-[10px] text-kairo-ink-muted">
             CALIBRATING WHEN N &lt; 10
           </span>
         </div>
 
         {summary.sleeveHealth.length === 0 ? (
-          <p className="mt-2 font-mono text-[11px] text-[#71717A]">
+          <p className="mt-2 font-mono text-[11px] text-kairo-ink-muted">
             No closed shadow or operator trades recorded yet. First closed trade activates forensic telemetry.
           </p>
         ) : (
-          <div className="mt-2 divide-y divide-[#27272A]/80 rounded border border-[#27272A] bg-[#09090B]">
+          <div className="mt-2 divide-y divide-kairo-border/80 rounded border border-kairo-border bg-kairo-canvas">
             {summary.sleeveHealth.map((row) => (
               <div
                 key={`${row.tier}-${row.sleeveCode}`}
                 className="grid grid-cols-2 items-center gap-2 px-3 py-2 font-mono text-[11px] tabular-nums sm:grid-cols-6"
               >
                 <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-1.5">
-                  <span className="truncate font-semibold text-[#FAFAFA]">
+                  <span className="truncate font-semibold text-kairo-ink">
                     {row.sleeveCode}
                   </span>
                   <span
@@ -142,20 +142,20 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[9px] text-[#71717A]">N / WIN%</span>
+                  <span className="block text-[9px] text-kairo-ink-muted">N / WIN%</span>
                   <span className="text-[#D4D4D8]">
                     {row.totalTrades} / {(row.winRate * 100).toFixed(0)}%
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[9px] text-[#71717A]">AVG R</span>
+                  <span className="block text-[9px] text-kairo-ink-muted">AVG R</span>
                   <span
                     className={
                       row.avgR > 0
-                        ? "text-[#10B981]"
+                        ? "text-kairo-positive"
                         : row.avgR < 0
-                          ? "text-[#F43F5E]"
-                          : "text-[#FAFAFA]"
+                          ? "text-kairo-negative"
+                          : "text-kairo-ink"
                     }
                   >
                     {row.avgR >= 0 ? "+" : ""}
@@ -163,8 +163,8 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[9px] text-[#71717A]">MFE / MAE</span>
-                  <span className="text-[#A1A1AA]">
+                  <span className="block text-[9px] text-kairo-ink-muted">MFE / MAE</span>
+                  <span className="text-kairo-ink-secondary">
                     +{row.avgMfeR.toFixed(2)} / {row.avgMaeR.toFixed(2)}R
                   </span>
                 </div>
@@ -185,16 +185,16 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
 
       {/* Section 3: Recent Structured Lessons Feed (Latest 10) */}
       <div className="px-3.5 py-3 sm:px-4">
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#71717A]">
+        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-kairo-ink-muted">
           RECENT STRUCTURED LESSONS (LATEST 10)
         </p>
 
         {summary.recentLessons.length === 0 ? (
-          <p className="mt-2 font-mono text-[11px] text-[#71717A]">
+          <p className="mt-2 font-mono text-[11px] text-kairo-ink-muted">
             Standing by for first closed trade post-mortem.
           </p>
         ) : (
-          <div className="mt-2 divide-y divide-[#27272A]/80 rounded border border-[#27272A] bg-[#09090B]">
+          <div className="mt-2 divide-y divide-kairo-border/80 rounded border border-kairo-border bg-kairo-canvas">
             {summary.recentLessons.map((lesson) => {
               const pnlR =
                 typeof lesson.pnl_r === "number" && Number.isFinite(lesson.pnl_r)
@@ -216,7 +216,7 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
                 <div key={lesson.id} className="space-y-1.5 px-3 py-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[10px] tabular-nums">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-[#FAFAFA]">
+                      <span className="font-semibold text-kairo-ink">
                         {lesson.symbol}
                       </span>
                       <span
@@ -224,16 +224,16 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
                       >
                         {String(lesson.ledger_tier ?? "OPERATOR").replace("_", " ")}
                       </span>
-                      <span className="rounded border border-[#27272A] bg-[#18181B] px-1.5 py-0.5 text-[9px] uppercase text-[#A1A1AA]">
+                      <span className="rounded border border-kairo-border bg-kairo-elevated px-1.5 py-0.5 text-[9px] uppercase text-kairo-ink-secondary">
                         {lesson.sleeve_code || lesson.strategy}
                       </span>
                       <span
                         className={`rounded border px-1.5 py-0.5 text-[9px] uppercase ${
                           lesson.mistake_category === "GOOD_EXECUTION"
-                            ? "border-[#10B981]/35 bg-[#10B981]/10 text-[#10B981]"
+                            ? "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive"
                             : lesson.mistake_category === "BREAKEVEN_PROTECTED"
-                              ? "border-[#22D3EE]/35 bg-[#22D3EE]/10 text-[#22D3EE]"
-                              : "border-[#F59E0B]/35 bg-[#F59E0B]/10 text-[#F59E0B]"
+                              ? "border-kairo-info/35 bg-kairo-info/10 text-kairo-info"
+                              : "border-kairo-caution/35 bg-kairo-caution/10 text-kairo-caution"
                         }`}
                       >
                         {lesson.mistake_category}
@@ -245,10 +245,10 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
                         <span
                           className={`font-semibold ${
                             pnlR > 0
-                              ? "text-[#10B981]"
+                              ? "text-kairo-positive"
                               : pnlR < 0
-                                ? "text-[#F43F5E]"
-                                : "text-[#A1A1AA]"
+                                ? "text-kairo-negative"
+                                : "text-kairo-ink-secondary"
                           }`}
                         >
                           {pnlR >= 0 ? "+" : ""}
@@ -256,15 +256,15 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
                         </span>
                       )}
                       {mfeR !== null && maeR !== null && (
-                        <span className="text-[#71717A]">
+                        <span className="text-kairo-ink-muted">
                           MFE +{mfeR.toFixed(2)}R / MAE {maeR.toFixed(2)}R
                         </span>
                       )}
                       <span
                         className={`rounded border px-1.5 py-0.5 text-[9px] uppercase ${
                           isLlm
-                            ? "border-[#22D3EE]/35 bg-[#22D3EE]/10 text-[#22D3EE]"
-                            : "border-[#27272A] bg-[#18181B] text-[#71717A]"
+                            ? "border-kairo-info/35 bg-kairo-info/10 text-kairo-info"
+                            : "border-kairo-border bg-kairo-elevated text-kairo-ink-muted"
                         }`}
                       >
                         {isLlm ? "LLM TIER1" : "DETERMINISTIC"}

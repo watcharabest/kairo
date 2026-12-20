@@ -224,11 +224,11 @@ const STATION_BY_ID = new Map<AgentId, StationDef>(
 const STATION_IDLE_PHASES = [0, 11, 23, 37, 49, 61, 73, 85] as const;
 
 const BUBBLE_TONE_CLASSES: Record<BubbleTone, string> = {
-  positive: "border-emerald-500/60 text-[#10B981]",
-  negative: "border-rose-500/60 text-[#F43F5E]",
-  info: "border-sky-500/60 text-[#38BDF8]",
-  caution: "border-amber-500/60 text-[#F59E0B]",
-  neutral: "border-zinc-700 text-[#FAFAFA]",
+  positive: "border-kairo-positive/35 text-kairo-positive",
+  negative: "border-kairo-negative/35 text-kairo-negative",
+  info: "border-sky-500/60 text-kairo-info",
+  caution: "border-kairo-caution/35 text-kairo-caution",
+  neutral: "border-kairo-border-strong text-kairo-ink",
 };
 
 function getBubbleAnchorStyle(agentId: AgentId): {
@@ -296,32 +296,32 @@ function stateHex(state: AgentState): string {
 function stateDotClass(state: AgentState): string {
   switch (state) {
     case "ACTIVE":
-      return "bg-[#06B6D4]";
+      return "bg-kairo-info";
     case "PASS":
-      return "bg-[#10B981]";
+      return "bg-kairo-positive";
     case "ALERT":
-      return "bg-[#F59E0B]";
+      return "bg-kairo-caution";
     case "REJECT":
     case "ERROR":
-      return "bg-[#F43F5E]";
+      return "bg-kairo-negative";
     default:
-      return "bg-zinc-600";
+      return "bg-kairo-ink-muted";
   }
 }
 
 function stateBadgeClass(state: AgentState): string {
   switch (state) {
     case "ACTIVE":
-      return "border-cyan-500/35 bg-cyan-500/10 text-[#22D3EE]";
+      return "border-kairo-info/35 bg-cyan-500/10 text-kairo-info";
     case "PASS":
-      return "border-emerald-500/35 bg-emerald-500/10 text-[#10B981]";
+      return "border-kairo-positive/35 bg-emerald-500/10 text-kairo-positive";
     case "ALERT":
-      return "border-amber-500/35 bg-amber-500/10 text-[#F59E0B]";
+      return "border-kairo-caution/35 bg-amber-500/10 text-kairo-caution";
     case "REJECT":
     case "ERROR":
-      return "border-rose-500/35 bg-rose-500/10 text-[#F43F5E]";
+      return "border-kairo-negative/35 bg-rose-500/10 text-kairo-negative";
     default:
-      return "border-[#27272A] bg-[#18181B] text-[#A1A1AA]";
+      return "border-kairo-border bg-kairo-elevated text-kairo-ink-secondary";
   }
 }
 
@@ -1219,29 +1219,29 @@ export function PixelWarRoom({
     <section
       aria-label="24/7 Living Pixel-Art War Room"
       className={`overflow-hidden rounded-lg border bg-[#070D19]/80 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-colors ${
-        isReplayMode ? "border-amber-500/40" : "border-slate-400/15"
+        isReplayMode ? "border-kairo-caution/35" : "border-slate-400/15"
       }`}
     >
       {/* War Room Header Bar + Boss Authority Controls */}
-      <div className="flex flex-col gap-3 border-b border-[#27272A] px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 border-b border-kairo-border px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             {isReplayMode ? (
-              <span className="inline-flex items-center gap-1.5 rounded border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F59E0B]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B] kairo-heartbeat" />
+              <span className="inline-flex items-center gap-1.5 rounded border border-kairo-caution/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-caution">
+                <span className="h-1.5 w-1.5 rounded-full bg-kairo-caution kairo-heartbeat" />
                 REPLAY CHOREOGRAPHY
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#10B981]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#10B981] kairo-heartbeat" />
+              <span className="inline-flex items-center gap-1.5 rounded border border-kairo-positive/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-positive">
+                <span className="h-1.5 w-1.5 rounded-full bg-kairo-positive kairo-heartbeat" />
                 24/7 WAR ROOM LIVE
               </span>
             )}
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717A]">
+            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-kairo-ink-muted">
               You sleep, they never do.
             </span>
           </div>
-          <h1 className="mt-1 text-lg font-semibold tracking-tight text-[#FAFAFA]">
+          <h1 className="mt-1 text-lg font-semibold tracking-tight text-kairo-ink">
             Autonomous Operations Floor
           </h1>
         </div>
@@ -1251,17 +1251,17 @@ export function PixelWarRoom({
           {!isReplayMode && (
             <div
               data-testid="warroom-market-scope"
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#27272A] bg-[#09090B] px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#22D3EE]"
+              className="inline-flex items-center gap-1.5 rounded-md border border-kairo-border bg-kairo-canvas px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-kairo-info"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" aria-hidden="true" />
+              <span className="h-1.5 w-1.5 rounded-full bg-kairo-positive" aria-hidden="true" />
               US EQUITIES
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3 rounded border border-[#27272A] bg-[#09090B] px-3 py-1.5 font-mono text-[11px] tabular-nums sm:justify-start">
+          <div className="flex items-center justify-between gap-3 rounded border border-kairo-border bg-kairo-canvas px-3 py-1.5 font-mono text-[11px] tabular-nums sm:justify-start">
             <span>
-              <span className="text-[#71717A]">UNITS </span>
-              <strong className="text-[#FAFAFA]">
+              <span className="text-kairo-ink-muted">UNITS </span>
+              <strong className="text-kairo-ink">
                 <AnimatedNumber
                   value={reportingCount}
                   format={{ maximumFractionDigits: 0 }}
@@ -1270,10 +1270,10 @@ export function PixelWarRoom({
                 /8 (6+2)
               </strong>
             </span>
-            <span className="h-3 w-px bg-[#27272A]" aria-hidden="true" />
+            <span className="h-3 w-px bg-kairo-border" aria-hidden="true" />
             <span>
-              <span className="text-[#71717A]">SIGNALS </span>
-              <strong className="text-[#10B981]">
+              <span className="text-kairo-ink-muted">SIGNALS </span>
+              <strong className="text-kairo-positive">
                 <AnimatedNumber
                   value={Math.max(
                     latestRun?.active_pending_picks ?? 0,
@@ -1284,10 +1284,10 @@ export function PixelWarRoom({
                 />
               </strong>
             </span>
-            <span className="h-3 w-px bg-[#27272A]" aria-hidden="true" />
+            <span className="h-3 w-px bg-kairo-border" aria-hidden="true" />
             <span
               className={
-                killSwitchActive ? "font-semibold text-[#F43F5E]" : "text-[#10B981]"
+                killSwitchActive ? "font-semibold text-kairo-negative" : "text-kairo-positive"
               }
             >
               {killSwitchActive ? "KILL HALT" : "GUARD OK"}
@@ -1304,7 +1304,7 @@ export function PixelWarRoom({
               }}
               whileTap={{ scale: 0.97 }}
               transition={SNAPPY_SPRING}
-              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md bg-zinc-100 px-3 py-2 font-mono text-[11px] font-semibold text-zinc-950 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px] sm:w-auto sm:py-1.5"
+              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md bg-kairo-btn-primary px-3 py-2 font-mono text-[11px] font-semibold text-kairo-btn-primary-ink transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px] sm:w-auto sm:py-1.5"
             >
               <svg
                 viewBox="0 0 16 16"
@@ -1327,7 +1327,7 @@ export function PixelWarRoom({
                 onClick={() => onEnterReplay("US")}
                 whileTap={{ scale: 0.97 }}
                 transition={SNAPPY_SPRING}
-                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 font-mono text-[11px] font-semibold text-[#22D3EE] transition-colors hover:border-cyan-400/60 hover:bg-cyan-500/20 sm:min-h-[32px] sm:w-auto sm:py-1.5"
+                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md border border-kairo-info/35 bg-cyan-500/10 px-3 py-2 font-mono text-[11px] font-semibold text-kairo-info transition-colors hover:border-cyan-400/60 hover:bg-cyan-500/20 sm:min-h-[32px] sm:w-auto sm:py-1.5"
               >
                 <svg
                   viewBox="0 0 16 16"
@@ -1390,10 +1390,10 @@ export function PixelWarRoom({
             </span>
           </div>
 
-          <div className="pointer-events-none absolute right-[2.4%] top-[2.5%] flex items-center gap-1.5 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-[#22D3EE] sm:right-auto sm:left-[71.5%] sm:gap-2 sm:text-[10px] sm:tracking-[0.14em]">
+          <div className="pointer-events-none absolute right-[2.4%] top-[2.5%] flex items-center gap-1.5 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-kairo-info sm:right-auto sm:left-[71.5%] sm:gap-2 sm:text-[10px] sm:tracking-[0.14em]">
             <span className="sm:hidden">GOV</span>
             <span className="hidden sm:inline">GOVERNANCE GLASS SUITE</span>
-            <span className="rounded border border-cyan-500/30 bg-cyan-950/60 px-1 py-0.5 text-[7px] text-[#22D3EE] sm:px-1.5 sm:text-[8px]">
+            <span className="rounded border border-kairo-info/35 bg-kairo-info/10 px-1 py-0.5 text-[7px] text-kairo-info sm:px-1.5 sm:text-[8px]">
               07-08
             </span>
           </div>
@@ -1415,10 +1415,10 @@ export function PixelWarRoom({
                 }}
                 className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded border px-1 py-0.5 font-mono text-[7px] font-semibold uppercase tracking-normal whitespace-nowrap sm:px-1.5 sm:text-[9px] sm:tracking-wider ${
                   isFiring
-                    ? "border-amber-500/70 bg-[#09090B]/95 text-[#F59E0B]"
+                    ? "border-kairo-caution/35 bg-kairo-canvas/95 text-kairo-caution"
                     : isSelected || isHovered
-                      ? "border-cyan-500/60 bg-[#09090B]/95 text-[#FAFAFA]"
-                      : "border-[#1E293B] bg-[#070B14]/90 text-[#A1A1AA]"
+                      ? "border-kairo-info/35 bg-kairo-canvas/95 text-kairo-ink"
+                      : "border-[#1E293B] bg-[#070B14]/90 text-kairo-ink-secondary"
                 }`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${stateDotClass(state)}`} />
@@ -1442,7 +1442,7 @@ export function PixelWarRoom({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
                   transition={SNAPPY_SPRING}
-                  className={`pointer-events-none absolute z-10 max-w-[44%] truncate rounded border bg-[#09090B]/95 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider whitespace-nowrap sm:max-w-none sm:text-[10px] ${BUBBLE_TONE_CLASSES[bubble.tone]}`}
+                  className={`pointer-events-none absolute z-10 max-w-[44%] truncate rounded border bg-kairo-canvas/95 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider whitespace-nowrap sm:max-w-none sm:text-[10px] ${BUBBLE_TONE_CLASSES[bubble.tone]}`}
                 >
                   {bubble.text}
                 </motion.div>
@@ -1451,15 +1451,15 @@ export function PixelWarRoom({
           </AnimatePresence>
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-[#27272A] bg-[#09090B] px-2.5 py-1.5 font-mono text-[10px] tabular-nums">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-kairo-border bg-kairo-canvas px-2.5 py-1.5 font-mono text-[10px] tabular-nums">
           <div data-testid="warroom-ws-pulse" className="flex items-center gap-2">
             {wsState === "offline" && cryptoTickers.length === 0 ? (
               <>
-                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-                <span className="font-semibold text-[#10B981]">SUPABASE LIVE</span>
-                <span className="text-[#71717A]">ZERO-WAKEUP</span>
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-kairo-positive" />
+                <span className="font-semibold text-kairo-positive">SUPABASE LIVE</span>
+                <span className="text-kairo-ink-muted">ZERO-WAKEUP</span>
                 {macroRegime?.us?.close != null && (
-                  <span className="text-[#A1A1AA]">
+                  <span className="text-kairo-ink-secondary">
                     SPY {macroRegime.us.regime} ${macroRegime.us.close.toFixed(2)}
                   </span>
                 )}
@@ -1470,25 +1470,25 @@ export function PixelWarRoom({
                   aria-hidden="true"
                   className={`h-1.5 w-1.5 rounded-full ${
                     wsState === "live"
-                      ? "bg-[#10B981] kairo-heartbeat"
+                      ? "bg-kairo-positive kairo-heartbeat"
                       : wsState === "offline"
-                        ? "bg-[#F43F5E]"
-                        : "bg-[#F59E0B]"
+                        ? "bg-kairo-negative"
+                        : "bg-kairo-caution"
                   }`}
                 />
-                <span className="font-semibold text-[#FAFAFA]">
+                <span className="font-semibold text-kairo-ink">
                   {wsState === "live" ? "WS LIVE" : wsState === "offline" ? "WS OFFLINE" : "WS SYNC"}
                 </span>
-                <span className="text-[#71717A]">TICKS {liveTickTotal}</span>
+                <span className="text-kairo-ink-muted">TICKS {liveTickTotal}</span>
                 {btcTicker?.price != null && (
-                  <span className="text-[#10B981]">
+                  <span className="text-kairo-positive">
                     BTC ${btcTicker.price.toLocaleString("en-US", { maximumFractionDigits: 0 })}
                   </span>
                 )}
               </>
             )}
           </div>
-          <div data-testid="warroom-watch-readout" className="flex items-center gap-2 text-[#A1A1AA]">
+          <div data-testid="warroom-watch-readout" className="flex items-center gap-2 text-kairo-ink-secondary">
             {approvedWatches.length > 0 ? (
               <span>
                 WATCHING {approvedWatches.length}
@@ -1508,7 +1508,7 @@ export function PixelWarRoom({
             )}
           </div>
         </div>
-        <div className="pointer-events-none mt-1.5 flex items-center justify-between px-1 font-mono text-[10px] text-[#71717A]">
+        <div className="pointer-events-none mt-1.5 flex items-center justify-between px-1 font-mono text-[10px] text-kairo-ink-muted">
           <span>
             CLICK ANY WORKSTATION TO OPEN GLASS-BOX FORMULA INSPECTOR
           </span>
@@ -1524,7 +1524,7 @@ export function PixelWarRoom({
         variants={STAGGER_CONTAINER}
         initial="hidden"
         animate="visible"
-        className="grid grid-cols-2 gap-px border-t border-[#27272A] bg-[#27272A] sm:grid-cols-4"
+        className="grid grid-cols-2 gap-px border-t border-kairo-border bg-kairo-border sm:grid-cols-4"
       >
         {STATIONS.map((st) => {
           const agent = agentMap.get(st.id);
@@ -1546,11 +1546,11 @@ export function PixelWarRoom({
                 onSelectAgent(agent);
               }}
               aria-pressed={isSelected}
-              className={`relative flex min-h-[56px] min-w-0 flex-col justify-between gap-1.5 px-2.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#22D3EE] sm:px-3 ${
+              className={`relative flex min-h-[56px] min-w-0 flex-col justify-between gap-1.5 px-2.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kairo-gold sm:px-3 ${
                 isFiring
                   ? "bg-amber-500/10"
                   : isSelected
-                    ? "bg-[#18181B]"
+                    ? "bg-kairo-elevated"
                     : "bg-[#0D0E12] hover:bg-[#14161D]"
               }`}
             >
@@ -1559,17 +1559,17 @@ export function PixelWarRoom({
                   layoutId="warroom-active-unit"
                   transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
                   className={`absolute inset-x-0 top-0 h-0.5 ${
-                    isFiring ? "bg-[#F59E0B]" : "bg-[#22D3EE]"
+                    isFiring ? "bg-kairo-caution" : "bg-kairo-info"
                   }`}
                   aria-hidden="true"
                 />
               )}
               <div className="flex min-w-0 items-center justify-between gap-1 sm:gap-2">
-                <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[10px] font-semibold text-[#FAFAFA]">
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[10px] font-semibold text-kairo-ink">
                   <span
                     className={`h-1.5 w-1.5 shrink-0 rounded-full ${stateDotClass(agent.state)}`}
                   />
-                  <span className="shrink-0 text-[#71717A]">{st.stage}</span>
+                  <span className="shrink-0 text-kairo-ink-muted">{st.stage}</span>
                   <span data-testid="agent-card-title" className="min-w-0 truncate">
                     {st.shortName}
                   </span>
@@ -1583,13 +1583,13 @@ export function PixelWarRoom({
               </div>
 
               <div className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
-                <span className="truncate font-semibold text-[#A1A1AA]">
+                <span className="truncate font-semibold text-kairo-ink-secondary">
                   {agent.last_ticker ?? "WATCH"}
                 </span>
                 {agent.state === "IDLE" &&
                 typeof agent.last_metrics?.evaluated === "number" &&
                 agent.last_metrics.evaluated === 0 ? (
-                  <span className="shrink-0 text-[9px] text-[#71717A]">
+                  <span className="shrink-0 text-[9px] text-kairo-ink-muted">
                     STANDBY (0 IN)
                   </span>
                 ) : (
@@ -1597,14 +1597,14 @@ export function PixelWarRoom({
                     {typeof agent.last_metrics?.evaluated === "number" &&
                       agent.last_metrics.evaluated > 0 && (
                         <>
-                          <span className="text-[#22D3EE]">
+                          <span className="text-kairo-info">
                             E:{agent.last_metrics.evaluated}
                           </span>{" "}
                         </>
                       )}
-                    <span className="text-[#10B981]">P:{agent.pass_count}</span>
+                    <span className="text-kairo-positive">P:{agent.pass_count}</span>
                     {" "}
-                    <span className="text-[#F43F5E]">R:{agent.reject_count}</span>
+                    <span className="text-kairo-negative">R:{agent.reject_count}</span>
                   </span>
                 )}
               </div>

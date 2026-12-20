@@ -2,6 +2,21 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [0.9.2] - 2026-12-20
+
+Luxury Dual-Theme Bento Redesign (Obsidian Dark + Ivory & Champagne Gold Light), live server-side Finnhub US market quote stream (zero Railway wakeups), 60D SPY Trend Sparkline, and rolling `@number-flow/react` telemetry.
+
+### Live US Market Data Pipeline
+- Added server-side Next.js API route `GET /api/market/live-quotes` (`runtime = "nodejs"`, `force-dynamic`, zero Railway calls) backed by server-only `FINNHUB_API_KEY` (9s quote cache, 45 req/min sliding-window limiter) with graceful Supabase scan snapshot fallback.
+- Added 60-trading-day `SPY` daily history + SMA-seeded `EMA20`/`EMA30`/`EMA90` series (matching `ema_pullback.py::compute_ema`) fetched server-side from Yahoo Finance chart v8 (`range=2y`, `adjclose`, 20m cache; Finnhub free tier returns 403 on `/stock/candle`).
+- Added NYSE holiday-aware `getUsMarketSession()` and visibility-aware `useLiveMarketQuotes` hook (`10s` polling strictly during `PRE_MARKET`/`REGULAR`/`AFTER_HOURS` when tab is visible; paused cleanly when `CLOSED` with truthful `MARKET CLOSED — LAST SESSION` badge).
+
+### Dual-Theme System & Asymmetric Bento `/desk`
+- Implemented full Dual-Theme CSS token system (`globals.css`, `ThemeProvider`, pre-hydration zero-flicker script in `layout.tsx`, theme toggle in `AppShell`) supporting **Obsidian Dark** (`#09090B` / `#111114` / `#18181B`, champagne gold `#C8A45D`) and **Ivory & Champagne Gold Light** (`#F8F6F1` / `#FFFFFF` / `#F2EFE9`, `#E6E0D4` stone hairlines, `#141311` charcoal ink, `#9E762A` antique gold).
+- Redesigned `/desk` into an asymmetric 12-column Bento cockpit featuring `SpyTrendSparkline` (pure SVG 60D Close vs EMA20/EMA30/EMA90 with pointer hover), centered 2-Gate readiness gauges, `PositionTrackBar` (`SL <--- Entry --- Live ---> TP`), live unrealized PnL (`$ / % / R`), quick slot-budget presets, `@number-flow/react` rolling digits with `500ms` directional tick flashes, and GPU-composited motion (`emil-design-eng` + `web-design-guidelines`).
+- Migrated `LiveMarketTape`, `DeskModals`, `/monitor`, `/picks` (including theme-reactive TradingView Lightweight Charts v5 `PickCandleChart`), `/settings`, and shared components to semantic `kairo-*` tokens.
+- Updated `DESIGN.md` and bumped unified version to `0.9.2` across backend, frontend, and tests.
+
 ## [0.9.1] - 2026-12-20
 
 Live data truthfulness verification, zero-wakeup hardening on `/picks` and `/settings`, US-only UI hygiene on `/monitor`, mobile-first `/desk` and modal UX polish, and single-source version alignment.

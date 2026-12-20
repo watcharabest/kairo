@@ -32,16 +32,16 @@ interface AgentInspectorDrawerProps {
 function stateBadgeTone(state: AgentState): string {
   switch (state) {
     case "ACTIVE":
-      return "border-cyan-500/35 bg-cyan-500/10 text-[#06B6D4]";
+      return "border-kairo-info/35 bg-cyan-500/10 text-kairo-info";
     case "PASS":
-      return "border-emerald-500/35 bg-emerald-500/10 text-[#10B981]";
+      return "border-kairo-positive/35 bg-emerald-500/10 text-kairo-positive";
     case "ALERT":
-      return "border-amber-500/35 bg-amber-500/10 text-[#F59E0B]";
+      return "border-kairo-caution/35 bg-amber-500/10 text-kairo-caution";
     case "REJECT":
     case "ERROR":
-      return "border-rose-500/35 bg-rose-500/10 text-[#F43F5E]";
+      return "border-kairo-negative/35 bg-rose-500/10 text-kairo-negative";
     default:
-      return "border-[#27272A] bg-[#18181B] text-[#A1A1AA]";
+      return "border-kairo-border bg-kairo-elevated text-kairo-ink-secondary";
   }
 }
 
@@ -192,7 +192,8 @@ export function AgentInspectorDrawer({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="fixed inset-0 bg-black/70 backdrop-blur-[2px]"
+            className="fixed inset-0 backdrop-blur-[2px]"
+            style={{ backgroundColor: "var(--kairo-overlay)" }}
           />
 
           {/* Slide-over / Bottom-sheet Panel */}
@@ -212,7 +213,7 @@ export function AgentInspectorDrawer({
             animate={isDesktop ? { x: 0 } : { y: 0 }}
             exit={isDesktop ? { x: "100%" } : { y: "100%" }}
             transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
-            className="relative z-10 flex max-h-[88dvh] w-full flex-col rounded-t-xl border-t border-[#27272A] bg-[#111114]/95 backdrop-blur-md sm:h-full sm:max-h-none sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-l"
+            className="relative z-10 flex max-h-[88dvh] w-full flex-col rounded-t-xl border-t border-kairo-border bg-kairo-card/95 backdrop-blur-md sm:h-full sm:max-h-none sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-l"
           >
             {/* Mobile Drag Handle */}
             <div
@@ -226,16 +227,16 @@ export function AgentInspectorDrawer({
             {/* Drawer Header */}
             <div
               onPointerDown={(e) => dragControls.start(e)}
-              className="sticky top-0 z-10 flex touch-none cursor-grab items-start justify-between gap-4 border-b border-[#27272A] bg-[#111114] px-4 py-4 active:cursor-grabbing sm:px-5"
+              className="sticky top-0 z-10 flex touch-none cursor-grab items-start justify-between gap-4 border-b border-kairo-border bg-kairo-card px-4 py-4 active:cursor-grabbing sm:px-5"
             >
               <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-md border border-[#27272A] bg-[#09090B] text-[#06B6D4]">
+                <span className="flex h-10 w-10 items-center justify-center rounded-md border border-kairo-border bg-kairo-canvas text-kairo-info">
                   <AgentEmblem agentId={agent.agent_id} className="h-5 w-5" />
                 </span>
                 <div>
                   <div className="flex items-center gap-2">
                     {stageNumber !== null && (
-                      <span className="font-mono text-[10px] font-semibold text-[#71717A]">
+                      <span className="font-mono text-[10px] font-semibold text-kairo-ink-muted">
                         STAGE {String(stageNumber).padStart(2, "0")}
                       </span>
                     )}
@@ -245,10 +246,10 @@ export function AgentInspectorDrawer({
                       {agent.state}
                     </span>
                   </div>
-                  <h2 className="mt-0.5 text-base font-semibold text-[#FAFAFA]">
+                  <h2 className="mt-0.5 text-base font-semibold text-kairo-ink">
                     {agent.name}
                   </h2>
-                  <p className="text-xs text-[#A1A1AA]">{agent.role}</p>
+                  <p className="text-xs text-kairo-ink-secondary">{agent.role}</p>
                 </div>
               </div>
 
@@ -259,7 +260,7 @@ export function AgentInspectorDrawer({
                 whileTap={{ scale: 0.95 }}
                 transition={SNAPPY_SPRING}
                 aria-label="Close Glass-Box Inspector"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#22D3EE] sm:h-8 sm:w-8"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-kairo-border bg-kairo-elevated text-kairo-ink-secondary transition-colors hover:border-kairo-border-strong hover:text-kairo-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold sm:h-8 sm:w-8"
               >
                 <svg
                   viewBox="0 0 16 16"
@@ -277,28 +278,28 @@ export function AgentInspectorDrawer({
         {/* Drawer Body */}
         <div className="flex-1 space-y-5 overflow-y-auto px-4 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-5">
           {/* Target & Timing Metadata */}
-          <div className="grid grid-cols-3 divide-x divide-[#27272A] rounded-md border border-[#27272A] bg-[#09090B]">
+          <div className="grid grid-cols-3 divide-x divide-kairo-border rounded-md border border-kairo-border bg-kairo-canvas">
             <div className="px-3 py-2.5">
-              <span className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+              <span className="block font-mono text-[10px] uppercase tracking-wider text-kairo-ink-muted">
                 Ticker
               </span>
-              <span className="mt-0.5 block font-mono text-xs font-semibold text-[#FAFAFA]">
+              <span className="mt-0.5 block font-mono text-xs font-semibold text-kairo-ink">
                 {agent.last_ticker ?? "STANDBY"}
               </span>
             </div>
             <div className="px-3 py-2.5">
-              <span className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+              <span className="block font-mono text-[10px] uppercase tracking-wider text-kairo-ink-muted">
                 Market
               </span>
-              <span className="mt-0.5 block font-mono text-xs font-semibold text-[#FAFAFA]">
+              <span className="mt-0.5 block font-mono text-xs font-semibold text-kairo-ink">
                 {agent.last_market ?? "---"}
               </span>
             </div>
             <div className="px-3 py-2.5">
-              <span className="block font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+              <span className="block font-mono text-[10px] uppercase tracking-wider text-kairo-ink-muted">
                 Last Active
               </span>
-              <span className="mt-0.5 block truncate font-mono text-[11px] tabular-nums text-[#A1A1AA]">
+              <span className="mt-0.5 block truncate font-mono text-[11px] tabular-nums text-kairo-ink-secondary">
                 {agent.last_active_at
                   ? formatTimestamp(agent.last_active_at).slice(11)
                   : "---"}
@@ -309,14 +310,14 @@ export function AgentInspectorDrawer({
           {/* Exact Formula Code Frame */}
           <div>
             <div className="flex items-center justify-between">
-              <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+              <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-ink-muted">
                 Glass-Box Formula
               </h3>
-              <span className="font-mono text-[10px] text-[#71717A]">
+              <span className="font-mono text-[10px] text-kairo-ink-muted">
                 DETERMINISTIC TRACE
               </span>
             </div>
-            <pre className="mt-2 overflow-x-auto rounded-md border border-[#27272A] bg-[#09090B] p-3.5 font-mono text-xs leading-relaxed text-[#10B981]">
+            <pre className="mt-2 overflow-x-auto rounded-md border border-kairo-border bg-kairo-canvas p-3.5 font-mono text-xs leading-relaxed text-kairo-positive">
               <code>
                 {agent.last_formula && agent.last_formula.trim().length > 0
                   ? agent.last_formula
@@ -327,21 +328,21 @@ export function AgentInspectorDrawer({
 
           {/* Key-Value Metrics Grid */}
           <div>
-            <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+            <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-ink-muted">
               Evaluated Metrics
             </h3>
             {metricEntries.length === 0 ? (
-              <div className="mt-2 rounded-md border border-[#27272A] bg-[#09090B] px-3.5 py-4 font-mono text-xs text-[#71717A]">
+              <div className="mt-2 rounded-md border border-kairo-border bg-kairo-canvas px-3.5 py-4 font-mono text-xs text-kairo-ink-muted">
                 No numeric metrics emitted in latest cycle.
               </div>
             ) : (
-              <dl className="mt-2 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-[#27272A] bg-[#27272A]">
+              <dl className="mt-2 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-kairo-border bg-kairo-border">
                 {metricEntries.map(([key, val]) => (
-                  <div key={key} className="bg-[#09090B] px-3 py-2.5">
-                    <dt className="truncate font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                  <div key={key} className="bg-kairo-canvas px-3 py-2.5">
+                    <dt className="truncate font-mono text-[10px] uppercase tracking-wider text-kairo-ink-muted">
                       {formatMetricKey(key)}
                     </dt>
-                    <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#FAFAFA]">
+                    <dd className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-kairo-ink">
                       {formatMetricValue(key, val)}
                     </dd>
                   </div>
@@ -353,7 +354,7 @@ export function AgentInspectorDrawer({
           {/* LightGBM Native SHAP Drivers (ML Oracle) */}
           {agent.agent_id === "ml_oracle" && shapContribs.length > 0 && (
             <div>
-              <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+              <h3 className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-ink-muted">
                 SHAP Feature Attribution
               </h3>
               <ShapDriversChart
@@ -421,26 +422,26 @@ export function AgentInspectorDrawer({
 
           {/* Technical Summary */}
           <div>
-            <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+            <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-ink-muted">
               Decision Summary
             </h3>
-            <p className="mt-2 rounded-md border border-[#27272A] bg-[#09090B] px-3.5 py-3 font-mono text-xs leading-relaxed text-[#FAFAFA]">
+            <p className="mt-2 rounded-md border border-kairo-border bg-kairo-canvas px-3.5 py-3 font-mono text-xs leading-relaxed text-kairo-ink">
               {agent.last_summary || "Standing by for next scheduled patrol."}
             </p>
-            <p className="mt-1.5 font-mono text-[10px] tabular-nums text-[#71717A]">
+            <p className="mt-1.5 font-mono text-[10px] tabular-nums text-kairo-ink-muted">
               Timestamp: {formatTimestamp(agent.last_active_at)}
             </p>
           </div>
 
           {/* Shift Counters */}
           <div>
-            <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717A]">
+            <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-ink-muted">
               Shift Counters
             </h3>
-            <div className="mt-2 grid grid-cols-4 divide-x divide-[#27272A] rounded-md border border-[#27272A] bg-[#09090B] text-center font-mono tabular-nums">
+            <div className="mt-2 grid grid-cols-4 divide-x divide-kairo-border rounded-md border border-kairo-border bg-kairo-canvas text-center font-mono tabular-nums">
               <div className="py-2.5">
-                <span className="block text-[10px] text-[#71717A]">PASS</span>
-                <span className="mt-0.5 block text-sm font-semibold text-[#10B981]">
+                <span className="block text-[10px] text-kairo-ink-muted">PASS</span>
+                <span className="mt-0.5 block text-sm font-semibold text-kairo-positive">
                   <AnimatedNumber
                     value={agent.pass_count}
                     format={{ maximumFractionDigits: 0 }}
@@ -449,8 +450,8 @@ export function AgentInspectorDrawer({
                 </span>
               </div>
               <div className="py-2.5">
-                <span className="block text-[10px] text-[#71717A]">REJECT</span>
-                <span className="mt-0.5 block text-sm font-semibold text-[#F43F5E]">
+                <span className="block text-[10px] text-kairo-ink-muted">REJECT</span>
+                <span className="mt-0.5 block text-sm font-semibold text-kairo-negative">
                   <AnimatedNumber
                     value={agent.reject_count}
                     format={{ maximumFractionDigits: 0 }}
@@ -459,8 +460,8 @@ export function AgentInspectorDrawer({
                 </span>
               </div>
               <div className="py-2.5">
-                <span className="block text-[10px] text-[#71717A]">ALERT</span>
-                <span className="mt-0.5 block text-sm font-semibold text-[#F59E0B]">
+                <span className="block text-[10px] text-kairo-ink-muted">ALERT</span>
+                <span className="mt-0.5 block text-sm font-semibold text-kairo-caution">
                   <AnimatedNumber
                     value={agent.alert_count}
                     format={{ maximumFractionDigits: 0 }}
@@ -469,8 +470,8 @@ export function AgentInspectorDrawer({
                 </span>
               </div>
               <div className="py-2.5">
-                <span className="block text-[10px] text-[#71717A]">ERROR</span>
-                <span className="mt-0.5 block text-sm font-semibold text-[#A1A1AA]">
+                <span className="block text-[10px] text-kairo-ink-muted">ERROR</span>
+                <span className="mt-0.5 block text-sm font-semibold text-kairo-ink-secondary">
                   <AnimatedNumber
                     value={agent.error_count}
                     format={{ maximumFractionDigits: 0 }}

@@ -49,16 +49,16 @@ const AGENT_LABELS: Record<AgentId, string> = {
 function eventStateTone(state: AgentState): string {
   switch (state) {
     case "ACTIVE":
-      return "border-cyan-500/35 bg-cyan-500/10 text-[#06B6D4]";
+      return "border-kairo-info/35 bg-cyan-500/10 text-kairo-info";
     case "PASS":
-      return "border-emerald-500/35 bg-emerald-500/10 text-[#10B981]";
+      return "border-kairo-positive/35 bg-emerald-500/10 text-kairo-positive";
     case "ALERT":
-      return "border-amber-500/35 bg-amber-500/10 text-[#F59E0B]";
+      return "border-kairo-caution/35 bg-amber-500/10 text-kairo-caution";
     case "REJECT":
     case "ERROR":
-      return "border-rose-500/35 bg-rose-500/10 text-[#F43F5E]";
+      return "border-kairo-negative/35 bg-rose-500/10 text-kairo-negative";
     default:
-      return "border-[#27272A] bg-[#18181B] text-[#A1A1AA]";
+      return "border-kairo-border bg-kairo-elevated text-kairo-ink-secondary";
   }
 }
 
@@ -105,22 +105,22 @@ export function ReplayControlStrip({
   return (
     <section
       aria-label="Patrol Replay Controls"
-      className="overflow-hidden rounded-lg border border-amber-500/35 bg-[#0B1221]/78 backdrop-blur-md"
+      className="overflow-hidden rounded-lg border border-kairo-caution/35 bg-[#0B1221]/78 backdrop-blur-md"
     >
       {/* Top Transport Row */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         {/* Left: Mode Badge + Market Switch */}
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="inline-flex items-center gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F59E0B]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B] kairo-heartbeat" />
+          <span className="inline-flex items-center gap-1.5 rounded border border-kairo-caution/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-caution">
+            <span className="h-1.5 w-1.5 rounded-full bg-kairo-caution kairo-heartbeat" />
             REPLAY MODE
           </span>
 
-          <span className="rounded border border-[#27272A] bg-[#18181B] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA]">
+          <span className="rounded border border-kairo-border bg-kairo-elevated px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-kairo-ink-secondary">
             {sourceLabel(source)}
           </span>
 
-            <span className="rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#22D3EE]">
+            <span className="rounded border border-kairo-border bg-kairo-elevated px-2.5 py-1 font-mono text-[11px] font-semibold text-kairo-info">
               US EQUITIES
             </span>
         </div>
@@ -138,7 +138,7 @@ export function ReplayControlStrip({
             transition={SNAPPY_SPRING}
             aria-label="Reset replay to step 1"
             title="Reset"
-            className="inline-flex h-8 w-8 items-center justify-center rounded border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-40"
+            className="inline-flex h-8 w-8 items-center justify-center rounded border border-kairo-border bg-kairo-elevated text-kairo-ink-secondary transition-colors hover:border-kairo-border-strong hover:text-kairo-ink disabled:opacity-40"
           >
             <svg
               viewBox="0 0 16 16"
@@ -164,7 +164,7 @@ export function ReplayControlStrip({
             transition={SNAPPY_SPRING}
             aria-label="Previous replay step"
             title="Previous Step"
-            className="inline-flex h-8 w-8 items-center justify-center rounded border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-40"
+            className="inline-flex h-8 w-8 items-center justify-center rounded border border-kairo-border bg-kairo-elevated text-kairo-ink-secondary transition-colors hover:border-kairo-border-strong hover:text-kairo-ink disabled:opacity-40"
           >
             <svg
               viewBox="0 0 16 16"
@@ -189,7 +189,7 @@ export function ReplayControlStrip({
             whileTap={{ scale: 0.97 }}
             transition={SNAPPY_SPRING}
             aria-label={isPlaying ? "Pause replay" : "Play replay"}
-            className="inline-flex h-8 items-center gap-1.5 rounded border border-cyan-500/40 bg-cyan-500/15 px-3 font-mono text-[11px] font-semibold text-[#06B6D4] transition-colors hover:bg-cyan-500/25 disabled:opacity-40"
+            className="inline-flex h-8 items-center gap-1.5 rounded border border-kairo-info/35 bg-cyan-500/15 px-3 font-mono text-[11px] font-semibold text-kairo-info transition-colors hover:bg-cyan-500/25 disabled:opacity-40"
           >
             {isPlaying ? (
               <>
@@ -232,7 +232,7 @@ export function ReplayControlStrip({
             transition={SNAPPY_SPRING}
             aria-label="Next replay step"
             title="Next Step"
-            className="inline-flex h-8 w-8 items-center justify-center rounded border border-[#27272A] bg-[#18181B] text-[#A1A1AA] transition-colors hover:border-zinc-600 hover:text-[#FAFAFA] disabled:opacity-40"
+            className="inline-flex h-8 w-8 items-center justify-center rounded border border-kairo-border bg-kairo-elevated text-kairo-ink-secondary transition-colors hover:border-kairo-border-strong hover:text-kairo-ink disabled:opacity-40"
           >
             <svg
               viewBox="0 0 16 16"
@@ -250,7 +250,7 @@ export function ReplayControlStrip({
           <div
             role="group"
             aria-label="Playback speed"
-            className="ml-1 inline-flex overflow-hidden rounded border border-[#27272A] bg-[#09090B] font-mono text-[10px]"
+            className="ml-1 inline-flex overflow-hidden rounded border border-kairo-border bg-kairo-canvas font-mono text-[10px]"
           >
             {([1200, 600] as const).map((ms) => {
               const label = ms === 1200 ? "1x" : "2x";
@@ -265,15 +265,15 @@ export function ReplayControlStrip({
                   }}
                   className={`relative px-2 py-1.5 font-semibold transition-colors ${
                     active
-                      ? "text-[#F59E0B]"
-                      : "text-[#71717A] hover:text-[#FAFAFA]"
+                      ? "text-kairo-caution"
+                      : "text-kairo-ink-muted hover:text-kairo-ink"
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="replay-speed-pill"
                       transition={SNAPPY_SPRING}
-                      className="absolute inset-0 bg-[#18181B]"
+                      className="absolute inset-0 bg-kairo-elevated"
                       aria-hidden="true"
                     />
                   )}
@@ -286,7 +286,7 @@ export function ReplayControlStrip({
 
         {/* Right: Step Counter + Exit */}
         <div className="flex items-center gap-3">
-          <span className="font-mono text-xs font-semibold tabular-nums text-[#FAFAFA]">
+          <span className="font-mono text-xs font-semibold tabular-nums text-kairo-ink">
             Step{" "}
             <AnimatedNumber
               value={displayStep}
@@ -309,7 +309,7 @@ export function ReplayControlStrip({
             }}
             whileTap={{ scale: 0.97 }}
             transition={SNAPPY_SPRING}
-            className="inline-flex items-center gap-1.5 rounded border border-[#27272A] bg-[#18181B] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#FAFAFA] transition-colors hover:border-zinc-500 hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 rounded border border-kairo-border bg-kairo-elevated px-2.5 py-1.5 font-mono text-[11px] font-semibold text-kairo-ink transition-colors hover:border-kairo-border-strong hover:bg-kairo-border"
           >
             <svg
               viewBox="0 0 16 16"
@@ -327,9 +327,9 @@ export function ReplayControlStrip({
       </div>
 
       {/* Progress Bar */}
-      <div className="h-1 w-full overflow-hidden bg-[#18181B]" aria-hidden="true">
+      <div className="h-1 w-full overflow-hidden bg-kairo-elevated" aria-hidden="true">
         <motion.div
-          className="h-full w-full origin-left bg-[#06B6D4]"
+          className="h-full w-full origin-left bg-kairo-info"
           initial={false}
           animate={{ scaleX: progressPct / 100 }}
           transition={TERMINAL_SPRING}
@@ -337,14 +337,14 @@ export function ReplayControlStrip({
       </div>
 
       {/* Active Event Readout */}
-      <div className="flex flex-wrap items-center gap-2.5 border-t border-[#27272A] bg-[#09090B]/70 px-4 py-2 font-mono text-xs">
+      <div className="flex flex-wrap items-center gap-2.5 border-t border-kairo-border bg-kairo-canvas/70 px-4 py-2 font-mono text-xs">
         {isLoading ? (
-          <span className="text-[#A1A1AA]">
+          <span className="text-kairo-ink-secondary">
             Loading {selectedMarket} patrol telemetry sequence...
           </span>
         ) : activeEvent ? (
           <>
-            <span className="font-semibold text-[#06B6D4]">
+            <span className="font-semibold text-kairo-info">
               {AGENT_LABELS[activeEvent.agent_id]}
             </span>
             <span
@@ -353,16 +353,16 @@ export function ReplayControlStrip({
               {activeEvent.state}
             </span>
             {activeEvent.ticker && (
-              <span className="rounded bg-[#18181B] px-1.5 py-0.5 text-[11px] font-semibold text-[#FAFAFA]">
+              <span className="rounded bg-kairo-elevated px-1.5 py-0.5 text-[11px] font-semibold text-kairo-ink">
                 {activeEvent.ticker}
               </span>
             )}
-            <span className="min-w-0 flex-1 truncate text-[#A1A1AA]">
+            <span className="min-w-0 flex-1 truncate text-kairo-ink-secondary">
               {activeEvent.summary}
             </span>
           </>
         ) : (
-          <span className="text-[#71717A]">
+          <span className="text-kairo-ink-muted">
             Press Play or Next to step through the 6-unit funnel.
           </span>
         )}
