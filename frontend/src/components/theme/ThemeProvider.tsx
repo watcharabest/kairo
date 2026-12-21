@@ -21,7 +21,7 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: "dark",
+  theme: "light",
   setTheme: () => undefined,
   toggleTheme: () => undefined,
 });
@@ -41,20 +41,20 @@ function applyThemeToDocument(theme: KairoTheme) {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<KairoTheme>("dark");
+  const [theme, setThemeState] = useState<KairoTheme>("light");
 
   useEffect(() => {
-    let initial: KairoTheme = "dark";
+    let initial: KairoTheme = "light";
     try {
       const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
       if (saved === "light" || saved === "dark") {
         initial = saved;
-      } else if (document.documentElement.getAttribute("data-theme") === "light") {
-        initial = "light";
+      } else if (document.documentElement.getAttribute("data-theme") === "dark") {
+        initial = "dark";
       }
     } catch {
-      if (document.documentElement.getAttribute("data-theme") === "light") {
-        initial = "light";
+      if (document.documentElement.getAttribute("data-theme") === "dark") {
+        initial = "dark";
       }
     }
     setThemeState(initial);

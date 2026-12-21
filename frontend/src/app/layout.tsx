@@ -36,13 +36,10 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#09090B" },
-    { media: "(prefers-color-scheme: light)", color: "#F8F6F1" },
-  ],
+  themeColor: "#F8F6F1",
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=window.localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});var mode=(t==="light"||t==="dark")?t:"dark";var r=document.documentElement;r.setAttribute("data-theme",mode);r.classList.remove("dark","light");r.classList.add(mode);r.style.colorScheme=mode;var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute("content",mode==="light"?"#F8F6F1":"#09090B");}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var t=window.localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});var mode=(t==="light"||t==="dark")?t:"light";var r=document.documentElement;r.setAttribute("data-theme",mode);r.classList.remove("dark","light");r.classList.add(mode);r.style.colorScheme=mode;var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute("content",mode==="light"?"#F8F6F1":"#09090B");}}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -52,10 +49,10 @@ export default function RootLayout({
   return (
     <html
       lang="th"
-      data-theme="dark"
+      data-theme="light"
       suppressHydrationWarning
-      className={`${sansThai.variable} ${jetbrainsMono.variable} dark`}
-      style={{ colorScheme: "dark" }}
+      className={`${sansThai.variable} ${jetbrainsMono.variable} light`}
+      style={{ colorScheme: "light" }}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
