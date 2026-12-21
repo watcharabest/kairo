@@ -105,7 +105,7 @@ export function ReplayControlStrip({
   return (
     <section
       aria-label="Patrol Replay Controls"
-      className="overflow-hidden rounded-lg border border-kairo-caution/35 bg-[#0B1221]/78 backdrop-blur-md"
+      className="kairo-bento-card overflow-hidden rounded-xl border-kairo-caution/45 bg-kairo-card"
     >
       {/* Top Transport Row */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -252,8 +252,8 @@ export function ReplayControlStrip({
             aria-label="Playback speed"
             className="ml-1 inline-flex overflow-hidden rounded border border-kairo-border bg-kairo-canvas font-mono text-[10px]"
           >
-            {([1200, 600] as const).map((ms) => {
-              const label = ms === 1200 ? "1x" : "2x";
+            {([850, 450] as const).map((ms) => {
+              const label = ms === 850 ? "1x" : "2x";
               const active = speedMs === ms;
               return (
                 <button
@@ -340,7 +340,7 @@ export function ReplayControlStrip({
       <div className="flex flex-wrap items-center gap-2.5 border-t border-kairo-border bg-kairo-canvas/70 px-4 py-2 font-mono text-xs">
         {isLoading ? (
           <span className="text-kairo-ink-secondary">
-            Loading {selectedMarket} patrol telemetry sequence...
+            Loading {selectedMarket} patrol telemetry sequence…
           </span>
         ) : activeEvent ? (
           <>
@@ -363,7 +363,7 @@ export function ReplayControlStrip({
           </>
         ) : (
           <span className="text-kairo-ink-muted">
-            Press Play or Next to step through the 6-unit funnel.
+            Press Play or Next to step through the 8-unit funnel.
           </span>
         )}
       </div>

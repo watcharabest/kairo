@@ -27,7 +27,7 @@ export function FunnelTelemetryStrip({
       >
         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4">
           <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-[#52525B]" aria-hidden="true" />
+            <span className="h-2 w-2 rounded-full bg-kairo-ink-muted" aria-hidden="true" />
             <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-kairo-ink">
               SCAN FUNNEL
             </h2>
@@ -193,7 +193,7 @@ export function FunnelTelemetryStrip({
                           {miss.failed_gate}
                         </span>
                       </td>
-                      <td className="px-3 py-2 text-[#D4D4D8]">
+                      <td className="px-3 py-2 text-kairo-ink">
                         {miss.actual ?? "--"} / {miss.threshold}
                       </td>
                       <td

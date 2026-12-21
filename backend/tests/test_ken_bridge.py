@@ -527,7 +527,7 @@ def test_breakeven_exits_do_not_skew_win_rate_or_pf():
 
 def test_resolve_release_version_reads_main_py(monkeypatch):
     monkeypatch.delenv("KAIRO_RELEASE_VERSION", raising=False)
-    assert bridge.resolve_release_version() == "v0.9.2"
+    assert bridge.resolve_release_version() == "v0.9.3"
 
 
 def test_fail_fast_rejects_empty_supabase_snapshot_and_anon_jwt():
@@ -731,3 +731,65 @@ def test_append_doc_sync_log_aborts_cleanly_when_anchor_missing():
             transport=httpx.MockTransport(handler),
         )
     assert batch_calls["n"] == 0
+
+
+def test_update_doc_baseline_version_scopes_to_section_1_only():
+    captured: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "body": {
+                        "content": [
+                            {
+                                "startIndex": 1,
+                                "endIndex": 40,
+                                "paragraph": {
+                                    "paragraphStyle": {"namedStyleType": "HEADING_1"},
+                                    "elements": [{"startIndex": 1, "endIndex": 40, "textRun": {"content": "Section 1: Current Baseline\n"}}],
+                                },
+                            },
+                            {
+                                "startIndex": 40,
+                                "endIndex": 80,
+                                "paragraph": {
+                                    "paragraphStyle": {"namedStyleType": "NORMAL_TEXT"},
+                                    "elements": [{"startIndex": 40, "endIndex": 80, "textRun": {"content": "Active release: v0.9.1 (live)\n"}}],
+                                },
+                            },
+                            {
+                                "startIndex": 80,
+                                "endIndex": 120,
+                                "paragraph": {
+                                    "paragraphStyle": {"namedStyleType": "HEADING_1"},
+                                    "elements": [{"startIndex": 80, "endIndex": 120, "textRun": {"content": "Section 2: Architecture\n"}}],
+                                },
+                            },
+                            {
+                                "startIndex": 120,
+                                "endIndex": 160,
+                                "paragraph": {
+                                    "paragraphStyle": {"namedStyleType": "NORMAL_TEXT"},
+                                    "elements": [{"startIndex": 120, "endIndex": 160, "textRun": {"content": "Historical note v0.9.1 must stay.\n"}}],
+                                },
+                            },
+                        ]
+                    }
+                },
+            )
+        captured.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json={})
+
+    res = bridge.update_doc_baseline_version(
+        doc_id="doc-123",
+        access_token="tok-xyz",
+        release_version="v0.9.3",
+        transport=httpx.MockTransport(handler),
+    )
+    assert res["updated_count"] == 1
+    assert len(captured) == 1
+    reqs = captured[0]["requests"]
+    assert reqs[0]["deleteContentRange"]["range"] == {"startIndex": 56, "endIndex": 62}
+    assert reqs[1]["insertText"] == {"location": {"index": 56}, "text": "v0.9.3"}

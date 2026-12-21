@@ -2,6 +2,23 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [0.9.3] - 2026-12-21
+
+`/monitor` Ivory & Champagne Gold full theme parity, Market Tape EOD delta fix (removing broken dashed sparkline fallback), and Living 4-State Pixel Operations Floor (Agents 01-08).
+
+### Monitor Theme Parity & Market Tape Fix
+- Removed hardcoded dark surfaces and dark-mode text utilities across `PixelWarRoom`, `ReplayControlStrip`, `AgentInspectorDrawer`, `ChiefRiskCoachPanel`, `InvestmentCommitteePanel`, `FunnelTelemetryStrip`, `MistakeLabPanel`, `EdgeAnalyticsPanel`, `ProximityRadarPanel`, and `OperationsFloor`.
+- Rebuilt the Light Theme Operations Floor as an Ivory & Champagne Gold architectural floorplan (`#FAF7F0` base, `#EBE4D6` grid, champagne-gold glass partition, high-contrast recessed displays, and semantic `kairo-*` cards) while preserving the Obsidian dark theme cleanly.
+- Fixed the trailing `.......` dotted SVG artifact in `LiveMarketTape` by removing the single-point `<Sparkline>` fallback and displaying truthful signed EOD/intraday `%` change (or a clean `EOD` badge when delta is unavailable). Added `prevClose` delta fallback inside `/api/market/live-quotes`.
+
+### Living Pixel Operations Floor (Agents 01-08)
+- Added deterministic client-side floor state machine (`floorState.ts`): `NIGHT_WATCH`, `CASH_DEFENSE`, `LIVE_PATROL`, `SCAN_BURST`, and `LIVE_POSITION_GUARD` hydrated solely from Supabase + Realtime, NYSE hours, and `/api/market/live-quotes` (zero passive Railway requests).
+- Upgraded `PixelWarRoom` with role-specific pixel details, staggered idle cadences, a visual Macro Barrier Gate on conduit `02 -> 03` when SPY Gate 2 is locked, funnel-weighted packet flow, Bull vs. Bear Committee debate sparks, live SL-to-TP guard console bar on `08 RISK & ORDER`, and rotating real-data callouts (zero emojis).
+- Converted `usePatrolReplay` to a 100% client-side ~6.8s 8-step funnel replay (zero backend calls).
+- Upgraded `AgentInspectorDrawer` with role-specific live views (`01 Scout` funnel/radar, `02 Gatekeeper` SPY 2-Gate breakdown, `07 Committee` recent `kairo_agent_memory` lessons, `08 Risk & Order` 1-slot Conviction Desk guard).
+- Enforced battery/performance discipline with `document.visibilityState`, `IntersectionObserver`, and `prefers-reduced-motion` auto-pause.
+- Added Section 1 baseline version update support (`--update-baseline-version`) to `backend/scripts/sync_ken_bridge.py` and bumped single-source version to `0.9.3`.
+
 ## [0.9.2] - 2026-12-20
 
 Luxury Dual-Theme Bento Redesign (Obsidian Dark + Ivory & Champagne Gold Light), live server-side Finnhub US market quote stream (zero Railway wakeups), 60D SPY Trend Sparkline, and rolling `@number-flow/react` telemetry.

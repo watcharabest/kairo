@@ -103,7 +103,7 @@ export function EdgeAnalyticsPanel({
                 className={`flex min-h-[36px] items-center justify-center gap-1.5 rounded px-2 py-1 font-semibold uppercase tracking-wider transition-colors duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold sm:min-h-[28px] ${
                   isSelected
                     ? "border border-kairo-border bg-kairo-elevated text-kairo-ink"
-                    : "text-kairo-ink-muted hover:text-[#D4D4D8]"
+                    : "text-kairo-ink-muted hover:text-kairo-ink"
                 }`}
               >
                 <span className="truncate">{tab.label}</span>

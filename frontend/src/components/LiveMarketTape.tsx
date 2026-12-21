@@ -2,17 +2,26 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { AnimatedNumber } from "@/components/motion";
-import { Sparkline } from "@/components/Sparkline";
 import { useLiveMarketQuotes } from "@/hooks/useLiveMarketQuotes";
 import { emitLiveTick, type LiveTickDirection } from "@/lib/liveTickBus";
-import { deriveUsSparklinePoints } from "@/lib/sparklineData";
 import type { QuoteSnapshotItem } from "@/lib/types";
+import type { LiveQuoteEntry, UsMarketSessionInfo } from "@/lib/usDeskMath";
+
+export interface LiveMarketTapeFeedOverride {
+  quotes: Record<string, LiveQuoteEntry>;
+  session: UsMarketSessionInfo;
+  lastFetchedAt: string | null;
+}
 
 interface LiveMarketTapeProps {
   usQuotes: QuoteSnapshotItem[];
+  liveFeedOverride?: LiveMarketTapeFeedOverride;
 }
 
-export function LiveMarketTape({ usQuotes }: LiveMarketTapeProps) {
+export function LiveMarketTape({
+  usQuotes,
+  liveFeedOverride,
+}: LiveMarketTapeProps) {
   const prevUsPricesRef = useRef<Map<string, number>>(new Map());
 
   const watchSymbols = useMemo(() => {
@@ -26,11 +35,13 @@ export function LiveMarketTape({ usQuotes }: LiveMarketTapeProps) {
     return syms;
   }, [usQuotes]);
 
-  const liveFeed = useLiveMarketQuotes({
+  const localLiveFeed = useLiveMarketQuotes({
     symbols: watchSymbols,
     includeSeries: false,
-    enabled: true,
+    enabled: !liveFeedOverride,
   });
+
+  const liveFeed = liveFeedOverride ?? localLiveFeed;
 
   const mergedQuotes = useMemo(() => {
     const bySym = new Map<string, QuoteSnapshotItem & { changePct: number | null; liveSource: "finnhub" | "supabase" }>();
@@ -95,7 +106,7 @@ export function LiveMarketTape({ usQuotes }: LiveMarketTapeProps) {
               session.isOpen ? "bg-kairo-positive kairo-heartbeat" : "bg-kairo-gold"
             }`}
           />
-          {session.isOpen ? session.shortLabel : "Last Session"}
+          {session.isOpen ? session.shortLabel : "LAST SESSION \u00B7 EOD"}
         </span>
 
         {mergedQuotes.length === 0 ? (
@@ -103,16 +114,8 @@ export function LiveMarketTape({ usQuotes }: LiveMarketTapeProps) {
             Awaiting latest US quotes…
           </span>
         ) : (
-          <div className="flex flex-1 flex-wrap items-center gap-x-5 gap-y-1.5">
+          <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-1.5 sm:w-auto sm:flex-1 sm:gap-x-5">
             {mergedQuotes.map((quote) => {
-              const trend =
-                quote.changePct === null
-                  ? "flat"
-                  : quote.changePct > 0
-                    ? "up"
-                    : quote.changePct < 0
-                      ? "down"
-                      : "flat";
               return (
                 <div
                   key={quote.symbol}
@@ -131,7 +134,7 @@ export function LiveMarketTape({ usQuotes }: LiveMarketTapeProps) {
                     flashOnChange
                     className="font-semibold text-kairo-ink"
                   />
-                  {quote.changePct !== null && (
+                  {quote.changePct !== null ? (
                     <span
                       className={`text-[10px] font-semibold ${
                         quote.changePct >= 0 ? "text-kairo-positive" : "text-kairo-negative"
@@ -140,14 +143,14 @@ export function LiveMarketTape({ usQuotes }: LiveMarketTapeProps) {
                       {quote.changePct >= 0 ? "+" : ""}
                       {quote.changePct.toFixed(2)}%
                     </span>
+                  ) : (
+                    <span
+                      data-testid="market-tape-eod"
+                      className="rounded border border-kairo-border bg-kairo-elevated px-1 py-0.5 text-[9px] font-medium uppercase tracking-wider text-kairo-ink-muted"
+                    >
+                      EOD
+                    </span>
                   )}
-                  <Sparkline
-                    points={deriveUsSparklinePoints(quote)}
-                    trend={trend}
-                    width={36}
-                    height={16}
-                    ariaLabel={`${quote.symbol} snapshot baseline`}
-                  />
                 </div>
               );
             })}

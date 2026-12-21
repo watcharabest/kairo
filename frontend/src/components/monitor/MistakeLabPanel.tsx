@@ -91,7 +91,7 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
                 className="min-w-0 rounded border border-kairo-border bg-kairo-canvas px-2.5 py-2 font-mono text-[11px] tabular-nums"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[#D4D4D8]">{bucket.label}</span>
+                  <span className="truncate text-kairo-ink">{bucket.label}</span>
                   <span className="shrink-0 text-[10px] text-kairo-ink-secondary">
                     {bucket.count} ({bucket.totalR >= 0 ? "+" : ""}
                     {bucket.totalR.toFixed(2)}R)
@@ -143,7 +143,7 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
                 </div>
                 <div>
                   <span className="block text-[9px] text-kairo-ink-muted">N / WIN%</span>
-                  <span className="text-[#D4D4D8]">
+                  <span className="text-kairo-ink">
                     {row.totalTrades} / {(row.winRate * 100).toFixed(0)}%
                   </span>
                 </div>
@@ -271,7 +271,7 @@ export function MistakeLabPanel({ memoryRows }: MistakeLabPanelProps) {
                       </span>
                     </div>
                   </div>
-                  <p className="font-mono text-[11px] leading-relaxed text-[#D4D4D8]">
+                  <p className="font-mono text-[11px] leading-relaxed text-kairo-ink">
                     {lesson.lesson_summary}
                   </p>
                 </div>

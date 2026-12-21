@@ -95,7 +95,7 @@ export function InvestmentCommitteePanel({
           <p className="mt-1.5 text-[11px] font-semibold text-kairo-ink">
             Key Factor: {judge.key_deciding_factor}
           </p>
-          <p className="mt-1 break-words leading-relaxed text-[#D4D4D8]">
+          <p className="mt-1 break-words leading-relaxed text-kairo-ink">
             {judge.rationale}
           </p>
           {judge.dissent_note && (
@@ -118,7 +118,7 @@ export function InvestmentCommitteePanel({
                   {bull.conviction_score}/100
                 </span>
               </div>
-              <p className="mt-1.5 break-words leading-relaxed text-[#D4D4D8]">
+              <p className="mt-1.5 break-words leading-relaxed text-kairo-ink">
                 {bull.thesis}
               </p>
               {bull.key_points.length > 0 && (
@@ -147,7 +147,7 @@ export function InvestmentCommitteePanel({
                   {bear.conviction_score}/100
                 </span>
               </div>
-              <p className="mt-1.5 break-words leading-relaxed text-[#D4D4D8]">
+              <p className="mt-1.5 break-words leading-relaxed text-kairo-ink">
                 {bear.thesis}
               </p>
               {bear.key_points.length > 0 && (

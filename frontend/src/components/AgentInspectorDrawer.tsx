@@ -16,16 +16,29 @@ import {
 import { ShapDriversChart } from "@/components/ShapDriversChart";
 import { InvestmentCommitteePanel } from "@/components/InvestmentCommitteePanel";
 import { ChiefRiskCoachPanel } from "@/components/ChiefRiskCoachPanel";
+import { computePositionGuardMetrics } from "@/components/warroom/floorState";
+import type { ProximityRadarItem } from "@/lib/proximityRadar";
 import type {
   AgentLiveStatus,
+  AgentMemoryRow,
   AgentState,
   FeatureContribution,
   InvestmentCommitteeResult,
+  MacroRegimeTelemetry,
+  ScanFunnelTelemetry,
 } from "@/lib/types";
+import type { USDeskPositionRow, USDeskScanRow } from "@/lib/usDeskMath";
 
 interface AgentInspectorDrawerProps {
   agent: AgentLiveStatus | null;
   stageNumber: number | null;
+  macroRegime?: MacroRegimeTelemetry | null;
+  usDeskScan?: USDeskScanRow | null;
+  openDeskPosition?: USDeskPositionRow | null;
+  livePricesBySymbol?: Record<string, number>;
+  memoryRows?: AgentMemoryRow[];
+  funnel?: ScanFunnelTelemetry | null;
+  radarItems?: ProximityRadarItem[];
   onClose: () => void;
 }
 
@@ -124,6 +137,13 @@ function formatMetricValue(key: string, value: unknown): string {
 export function AgentInspectorDrawer({
   agent,
   stageNumber,
+  macroRegime = null,
+  usDeskScan = null,
+  openDeskPosition = null,
+  livePricesBySymbol = {},
+  memoryRows = [],
+  funnel = null,
+  radarItems = [],
   onClose,
 }: AgentInspectorDrawerProps) {
   const [isDesktop, setIsDesktop] = useState(false);
@@ -221,7 +241,7 @@ export function AgentInspectorDrawer({
               className="flex touch-none cursor-grab items-center justify-center pt-2.5 pb-1 active:cursor-grabbing sm:hidden"
               aria-hidden="true"
             >
-              <span className="h-1 w-10 rounded-full bg-[#3F3F46]" />
+              <span className="h-1 w-10 rounded-full bg-kairo-border-strong" />
             </div>
 
             {/* Drawer Header */}
@@ -276,7 +296,7 @@ export function AgentInspectorDrawer({
             </div>
 
         {/* Drawer Body */}
-        <div className="flex-1 space-y-5 overflow-y-auto px-4 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-5">
+        <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-5">
           {/* Target & Timing Metadata */}
           <div className="grid grid-cols-3 divide-x divide-kairo-border rounded-md border border-kairo-border bg-kairo-canvas">
             <div className="px-3 py-2.5">
@@ -306,6 +326,120 @@ export function AgentInspectorDrawer({
               </span>
             </div>
           </div>
+
+          {/* Role-Specific Live Domain Panel: 01 Scout */}
+          {agent.agent_id === "scout" && (
+            <div
+              data-testid="inspector-scout-panel"
+              className="rounded-lg border border-kairo-border bg-kairo-canvas p-3.5 font-mono text-xs"
+            >
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-ink-muted">
+                01 Scout Funnel &amp; Radar
+              </p>
+              <div className="mt-2.5 grid grid-cols-4 gap-2 text-center tabular-nums">
+                {[
+                  { label: "Screened", val: funnel?.universe_screened ?? usDeskScan?.universe_count ?? 0 },
+                  { label: "Loaded", val: funnel?.candles_loaded ?? usDeskScan?.eligible_count ?? 0 },
+                  { label: "Evaluated", val: funnel?.stage_counts?.strategist_evaluated ?? usDeskScan?.eligible_count ?? 0 },
+                  { label: "Qualified", val: funnel?.stage_counts?.strategist_qualified ?? usDeskScan?.candidates_count ?? 0 },
+                ].map((item) => (
+                  <div key={item.label} className="rounded border border-kairo-border bg-kairo-card px-2 py-2">
+                    <span className="block text-[9px] uppercase text-kairo-ink-muted">{item.label}</span>
+                    <span className="mt-0.5 block text-sm font-semibold text-kairo-ink">{item.val}</span>
+                  </div>
+                ))}
+              </div>
+              {radarItems.length > 0 && (
+                <div className="mt-2.5 divide-y divide-kairo-border rounded border border-kairo-border bg-kairo-card">
+                  {radarItems.slice(0, 3).map((item) => (
+                    <div key={`${item.market}-${item.symbol}`} className="flex items-center justify-between px-2.5 py-1.5 text-[11px] tabular-nums">
+                      <span translate="no" className="font-semibold text-kairo-ink">{item.symbol}</span>
+                      <span className="text-kairo-ink-secondary">
+                        {item.distanceAtr != null
+                          ? `${item.distanceAtr.toFixed(2)} ATR`
+                          : `${item.distancePct >= 0 ? "+" : ""}${item.distancePct.toFixed(2)}%`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Role-Specific Live Domain Panel: 02 Gatekeeper SPY 2-Gate */}
+          {agent.agent_id === "gatekeeper" && (() => {
+            const spyClose = usDeskScan?.spy_close ?? macroRegime?.us?.close ?? null;
+            const spyEma20 = usDeskScan?.spy_ema20 ?? null;
+            const spyEma30 = usDeskScan?.spy_ema30 ?? macroRegime?.us?.ema30 ?? null;
+            const spyEma90 = usDeskScan?.spy_ema90 ?? macroRegime?.us?.ema90 ?? null;
+            const g1Pass = spyClose !== null && spyEma20 !== null ? spyClose > spyEma20 : null;
+            const g2Pass = spyEma30 !== null && spyEma90 !== null ? spyEma30 > spyEma90 : null;
+            const g1DeltaPct = spyClose !== null && spyEma20 !== null && spyEma20 > 0 ? ((spyClose - spyEma20) / spyEma20) * 100 : null;
+            const g2DeltaPct = spyEma30 !== null && spyEma90 !== null && spyEma90 > 0 ? ((spyEma30 - spyEma90) / spyEma90) * 100 : null;
+            return (
+              <div
+                data-testid="inspector-gatekeeper-panel"
+                className="rounded-lg border border-kairo-border bg-kairo-canvas p-3.5 font-mono text-xs"
+              >
+                <div className="flex items-center justify-between border-b border-kairo-border pb-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-ink-muted">
+                    SPY 2-Gate Macro Breakdown
+                  </p>
+                  <span
+                    className={`rounded border px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                      usDeskScan?.desk_status === "ACTIVE" ? "kairo-tone-positive" : "kairo-tone-caution"
+                    }`}
+                  >
+                    {usDeskScan?.desk_status ?? macroRegime?.us?.regime ?? "STANDBY"}
+                  </span>
+                </div>
+                <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 tabular-nums">
+                  <div className="rounded border border-kairo-border bg-kairo-card p-2.5">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-kairo-ink-muted">GATE 1: Close &gt; EMA20</span>
+                      <span className={g1Pass ? "font-semibold text-kairo-positive" : "font-semibold text-kairo-caution"}>
+                        {g1Pass === null ? "N/A" : g1Pass ? "PASS" : "WAIT"}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs font-semibold text-kairo-ink">
+                      {spyClose !== null ? `$${spyClose.toFixed(2)}` : "--"} vs {spyEma20 !== null ? `$${spyEma20.toFixed(2)}` : "--"}
+                    </p>
+                    {g1DeltaPct !== null && (
+                      <p className="mt-0.5 text-[10px] text-kairo-ink-secondary">
+                        Gap: {g1DeltaPct >= 0 ? "+" : ""}{g1DeltaPct.toFixed(2)}%
+                      </p>
+                    )}
+                  </div>
+                  <div className="rounded border border-kairo-border bg-kairo-card p-2.5">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-kairo-ink-muted">GATE 2: EMA30 &gt; EMA90</span>
+                      <span className={g2Pass ? "font-semibold text-kairo-positive" : "font-semibold text-kairo-negative"}>
+                        {g2Pass === null ? "N/A" : g2Pass ? "PASS" : "LOCK"}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs font-semibold text-kairo-ink">
+                      {spyEma30 !== null ? `$${spyEma30.toFixed(2)}` : "--"} vs {spyEma90 !== null ? `$${spyEma90.toFixed(2)}` : "--"}
+                    </p>
+                    {g2DeltaPct !== null && (
+                      <p className="mt-0.5 text-[10px] text-kairo-ink-secondary">
+                        Gap: {g2DeltaPct >= 0 ? "+" : ""}{g2DeltaPct.toFixed(2)}%
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {usDeskScan && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-kairo-ink-secondary tabular-nums">
+                    <span>Macro Score: {usDeskScan.macro_regime_score}/18</span>
+                    <span>
+                      ROC20:{" "}
+                      {usDeskScan.spy_roc20 != null ? `${(usDeskScan.spy_roc20 * 100).toFixed(2)}%` : "--"}
+                    </span>
+                    <span className="text-kairo-ink-muted">{usDeskScan.cash_gate_reason || "—"}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Exact Formula Code Frame */}
           <div>
@@ -409,16 +543,120 @@ export function AgentInspectorDrawer({
                   typeof rawMetrics.judge_model === "string" ? rawMetrics.judge_model : undefined,
               },
             };
-            return <InvestmentCommitteePanel committee={committeeData} />;
+            return (
+              <div className="space-y-3">
+                <InvestmentCommitteePanel committee={committeeData} />
+                <div
+                  data-testid="inspector-committee-memory"
+                  className="rounded-lg border border-kairo-border bg-kairo-canvas p-3.5 font-mono text-xs"
+                >
+                  <div className="flex items-center justify-between border-b border-kairo-border pb-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-ink-muted">
+                      Recent Agent Memory Lessons
+                    </p>
+                    <span className="rounded border border-kairo-border bg-kairo-elevated px-1.5 py-0.5 text-[9px] tabular-nums text-kairo-ink-secondary">
+                      {memoryRows.length} TOTAL
+                    </span>
+                  </div>
+                  {memoryRows.length === 0 ? (
+                    <p className="mt-2 text-[11px] text-kairo-ink-muted">
+                      No closed-trade lessons recorded in kairo_agent_memory yet.
+                    </p>
+                  ) : (
+                    <ul className="mt-2 divide-y divide-kairo-border">
+                      {memoryRows.slice(0, 5).map((row) => (
+                        <li key={row.id} className="space-y-1 py-2">
+                          <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums">
+                            <span className="flex items-center gap-1.5">
+                              <span translate="no" className="font-semibold text-kairo-ink">{row.symbol}</span>
+                              <span className="rounded border border-kairo-border bg-kairo-elevated px-1.5 py-0.5 text-[9px] uppercase text-kairo-ink-secondary">
+                                {row.mistake_category}
+                              </span>
+                            </span>
+                            {typeof row.pnl_r === "number" && (
+                              <span className={row.pnl_r >= 0 ? "font-semibold text-kairo-positive" : "font-semibold text-kairo-negative"}>
+                                {row.pnl_r >= 0 ? "+" : ""}{row.pnl_r.toFixed(2)}R
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] leading-relaxed text-kairo-ink-secondary">
+                            {row.lesson_summary}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            );
           })()}
 
-          {/* Agent #08 Chief Risk & Coach Glass-Box Panel */}
-          {agent.agent_id === "risk_coach" && (
-            <ChiefRiskCoachPanel
-              metrics={rawMetrics}
-              summary={agent.last_summary}
-            />
-          )}
+          {/* Agent #08 Chief Risk & Order Glass-Box Panel */}
+          {agent.agent_id === "risk_coach" && (() => {
+            const guard = computePositionGuardMetrics(openDeskPosition, livePricesBySymbol);
+            const mergedMetrics = {
+              ...rawMetrics,
+              recent_memory_lessons:
+                Array.isArray(rawMetrics.recent_memory_lessons) && rawMetrics.recent_memory_lessons.length > 0
+                  ? rawMetrics.recent_memory_lessons
+                  : memoryRows.slice(0, 4).map((m) => `${m.symbol}: ${m.lesson_summary}`),
+            };
+            return (
+              <div className="space-y-3">
+                <div
+                  data-testid="inspector-risk-guard"
+                  className="rounded-lg border border-kairo-border bg-kairo-canvas p-3.5 font-mono text-xs"
+                >
+                  <div className="flex items-center justify-between border-b border-kairo-border pb-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-ink-muted">
+                      1-Slot Conviction Desk Guard
+                    </p>
+                    <span className={`rounded border px-2 py-0.5 text-[10px] font-semibold uppercase ${guard ? "kairo-tone-positive" : "kairo-gold-pill"}`}>
+                      {guard ? `GUARDING ${guard.symbol}` : "1-SLOT FLAT"}
+                    </span>
+                  </div>
+                  {guard ? (
+                    <div className="mt-2.5 space-y-2 tabular-nums">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-kairo-ink-secondary">
+                          Entry ${guard.entryPrice.toFixed(2)} / Live ${guard.livePrice.toFixed(2)}
+                        </span>
+                        <span className={guard.pnlPct >= 0 ? "font-semibold text-kairo-positive" : "font-semibold text-kairo-negative"}>
+                          {guard.pnlPct >= 0 ? "+" : ""}{guard.pnlPct.toFixed(2)}%
+                          {guard.unrealizedR != null ? ` (${guard.unrealizedR >= 0 ? "+" : ""}${guard.unrealizedR.toFixed(2)}R)` : ""}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-kairo-elevated">
+                        <div
+                          className={`h-full transition-transform duration-200 origin-left ${
+                            guard.healthTone === "positive"
+                              ? "bg-kairo-positive"
+                              : guard.healthTone === "negative"
+                                ? "bg-kairo-negative"
+                                : "bg-kairo-caution"
+                          }`}
+                          style={{ transform: `scaleX(${Math.max(0.04, guard.progress01)})` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] text-kairo-ink-muted">
+                        <span>SL ${guard.stopLoss.toFixed(2)}</span>
+                        <span>Day {guard.daysHeld}/{guard.maxDays} td</span>
+                        <span>TP ${guard.targetPrice.toFixed(2)}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-[11px] text-kairo-ink-secondary">
+                      1-Slot Flat · $184 USD FCD Cap · 6% Max Risk · -2.0 ATR SL / +5.0 ATR TP.
+                    </p>
+                  )}
+                </div>
+                <ChiefRiskCoachPanel
+                  metrics={mergedMetrics}
+                  summary={agent.last_summary}
+                />
+              </div>
+            );
+          })()}
 
           {/* Technical Summary */}
           <div>

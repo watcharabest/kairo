@@ -221,8 +221,8 @@ export function OperationsFloor({
   return (
     <section
       aria-label="24/7 Autonomous Operations Floor"
-      className={`rounded-lg border bg-[#0B1221]/72 backdrop-blur-md transition-colors ${
-        isReplayMode ? "border-kairo-caution/35" : "border-slate-400/15"
+      className={`rounded-lg border bg-kairo-card transition-colors ${
+        isReplayMode ? "border-kairo-caution/45" : "border-kairo-border"
       }`}
     >
       {/* Floor Header */}
@@ -394,11 +394,11 @@ function AgentStationCard({
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className={`group flex w-full flex-col justify-between rounded-lg border bg-kairo-canvas/90 p-4 text-left transition-[border-color,background-color,transform] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#06B6D4] active:translate-y-0 ${
+      className={`group flex w-full flex-col justify-between rounded-lg border bg-kairo-canvas p-4 text-left transition-[border-color,background-color,transform] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold active:translate-y-0 ${
         firing
-          ? "border-kairo-caution bg-kairo-elevated/90 ring-1 ring-amber-500/40"
+          ? "border-kairo-caution bg-kairo-elevated ring-1 ring-kairo-caution/40"
           : selected
-            ? "border-[#06B6D4] bg-kairo-elevated/70"
+            ? "border-kairo-gold bg-kairo-elevated"
             : `border-kairo-border ${visual.borderAccent}`
       }`}
     >

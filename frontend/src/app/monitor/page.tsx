@@ -14,6 +14,7 @@ import {
   type RealtimeStatus,
 } from "@/components/RawTerminalAccordion";
 import { ReplayControlStrip } from "@/components/ReplayControlStrip";
+import { useLiveMarketQuotes } from "@/hooks/useLiveMarketQuotes";
 import { useLiveTelemetry } from "@/hooks/useLiveTelemetry";
 import { usePatrolReplay } from "@/hooks/usePatrolReplay";
 import { computeMultiTierEdgeMetrics } from "@/lib/edgeAnalytics";
@@ -25,6 +26,10 @@ import {
   type ProximityRadarItem,
 } from "@/lib/proximityRadar";
 import { getSupabaseClient } from "@/lib/supabase";
+import type {
+  USDeskPositionRow,
+  USDeskScanRow,
+} from "@/lib/usDeskMath";
 import type {
   AgentId,
   AgentLiveStatus,
@@ -79,8 +84,6 @@ export default function MonitorPage() {
     refresh: refreshTelemetry,
   } = useLiveTelemetry(marketScope);
 
-  const replay = usePatrolReplay();
-
   const [selectedAgentId, setSelectedAgentId] = useState<AgentId | null>(null);
   const [logs, setLogs] = useState<BotLog[]>([]);
   const [latestRun, setLatestRun] = useState<BotRun | null>(null);
@@ -89,12 +92,55 @@ export default function MonitorPage() {
   const [ledgerEvents, setLedgerEvents] = useState<PaperLedgerEvent[]>([]);
   const [shadowEvents, setShadowEvents] = useState<ShadowLedgerEvent[]>([]);
   const [memoryRows, setMemoryRows] = useState<AgentMemoryRow[]>([]);
+  const [usDeskScan, setUsDeskScan] = useState<USDeskScanRow | null>(null);
+  const [openDeskPosition, setOpenDeskPosition] = useState<USDeskPositionRow | null>(null);
   const [startingEquity, setStartingEquity] = useState<number>(10000);
   const [rtStatus, setRtStatus] = useState<RealtimeStatus>("connecting");
   const [scanningKey, setScanningKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [briefCopied, setBriefCopied] = useState<boolean>(false);
   const briefCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const watchSymbols = useMemo(() => {
+    const syms: string[] = ["SPY"];
+    if (openDeskPosition?.symbol) {
+      const sym = openDeskPosition.symbol.toUpperCase();
+      if (!syms.includes(sym)) syms.push(sym);
+    }
+    for (const q of telemetry?.quote_snapshot ?? []) {
+      const sym = q.symbol?.toUpperCase();
+      if (sym && !syms.includes(sym)) {
+        syms.push(sym);
+      }
+      if (syms.length >= 6) break;
+    }
+    return syms;
+  }, [openDeskPosition?.symbol, telemetry?.quote_snapshot]);
+
+  const liveFeed = useLiveMarketQuotes({
+    symbols: watchSymbols,
+    includeSeries: false,
+    enabled: true,
+  });
+
+  const livePricesBySymbol = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const quote of telemetry?.quote_snapshot ?? []) {
+      if (
+        quote?.symbol &&
+        typeof quote.price === "number" &&
+        Number.isFinite(quote.price)
+      ) {
+        out[quote.symbol.toUpperCase()] = quote.price;
+      }
+    }
+    for (const [sym, lq] of Object.entries(liveFeed.quotes)) {
+      if (Number.isFinite(lq.price) && lq.price > 0) {
+        out[sym.toUpperCase()] = lq.price;
+      }
+    }
+    return out;
+  }, [telemetry?.quote_snapshot, liveFeed.quotes]);
 
   useEffect(() => {
     return () => {
@@ -148,6 +194,8 @@ export default function MonitorPage() {
       shadowRes,
       memoryRes,
       riskRes,
+      deskScanRes,
+      deskPosRes,
     ] = await Promise.all([
       supabase
         .from("kairo_bot_runs")
@@ -195,6 +243,17 @@ export default function MonitorPage() {
         .order("created_at", { ascending: false })
         .limit(200),
       supabase.from("kairo_risk_state").select("starting_equity").limit(1),
+      supabase
+        .from("kairo_us_desk_scans")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(1),
+      supabase
+        .from("kairo_us_desk_positions")
+        .select("*")
+        .in("status", ["OPEN", "EXIT_SIGNALED"])
+        .order("opened_at", { ascending: false })
+        .limit(1),
     ]);
 
     if (runsRes.data && runsRes.data.length > 0) {
@@ -230,6 +289,16 @@ export default function MonitorPage() {
         (riskRes.data[0] as { starting_equity?: number }).starting_equity ?? 10000
       );
       if (Number.isFinite(eq) && eq > 0) setStartingEquity(eq);
+    }
+    if (deskScanRes.data && deskScanRes.data.length > 0) {
+      setUsDeskScan(deskScanRes.data[0] as USDeskScanRow);
+    } else {
+      setUsDeskScan(null);
+    }
+    if (deskPosRes.data && deskPosRes.data.length > 0) {
+      setOpenDeskPosition(deskPosRes.data[0] as USDeskPositionRow);
+    } else {
+      setOpenDeskPosition(null);
     }
   }, []);
 
@@ -287,6 +356,20 @@ export default function MonitorPage() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "kairo_agent_memory" },
+        () => {
+          void loadInitialState();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_us_desk_scans" },
+        () => {
+          void loadInitialState();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_us_desk_positions" },
         () => {
           void loadInitialState();
         }
@@ -378,25 +461,7 @@ export default function MonitorPage() {
     }
   }
 
-  const displayedAgents = replay.isReplayActive
-    ? replay.replayAgents
-    : liveAgents;
-
-  const displayedLatestRun = replay.isReplayActive
-    ? replay.replayLatestRun
-    : telemetry?.latest_run;
-
   const radarItems = useMemo(() => {
-    const livePricesBySymbol: Record<string, number> = {};
-    for (const quote of telemetry?.quote_snapshot ?? []) {
-      if (
-        quote?.symbol &&
-        typeof quote.price === "number" &&
-        Number.isFinite(quote.price)
-      ) {
-        livePricesBySymbol[quote.symbol.toUpperCase()] = quote.price;
-      }
-    }
     const usDbRadar = dbRadarItems.filter((item) => item.market !== "CRYPTO");
     if (usDbRadar.length > 0) {
       return applyLivePricesToRadarItems(
@@ -415,9 +480,28 @@ export default function MonitorPage() {
   }, [
     dbRadarItems,
     activePicks,
-    telemetry?.quote_snapshot,
+    livePricesBySymbol,
     telemetry?.macro_regime,
   ]);
+
+  const replay = usePatrolReplay({
+    agents: liveAgents,
+    latestRun: telemetry?.latest_run,
+    funnel: activeFunnel,
+    usDeskScan,
+    openDeskPosition,
+    macroRegime: telemetry?.macro_regime,
+    radarItems,
+    memoryRows,
+  });
+
+  const displayedAgents = replay.isReplayActive
+    ? replay.replayAgents
+    : liveAgents;
+
+  const displayedLatestRun = replay.isReplayActive
+    ? replay.replayLatestRun
+    : telemetry?.latest_run;
 
   const selectedAgent: AgentLiveStatus | null =
     selectedAgentId !== null
@@ -457,8 +541,15 @@ export default function MonitorPage() {
         briefCopied={briefCopied}
       />
 
-      {/* 2. US Equities Snapshot Tape (Zero Binance Calls) */}
-      <LiveMarketTape usQuotes={telemetry?.quote_snapshot ?? []} />
+      {/* 2. US Equities Snapshot Tape (Single shared liveFeed) */}
+      <LiveMarketTape
+        usQuotes={telemetry?.quote_snapshot ?? []}
+        liveFeedOverride={{
+          quotes: liveFeed.quotes,
+          session: liveFeed.session,
+          lastFetchedAt: liveFeed.lastFetchedAt,
+        }}
+      />
 
       {/* 3. Step-by-Step Replay Control Strip (Active Only in Replay Mode) */}
       {replay.isReplayActive && (
@@ -493,7 +584,7 @@ export default function MonitorPage() {
         wsState="offline"
         radarItems={radarItems}
         activePicks={activePicks.filter((p) => p.market !== "CRYPTO")}
-        livePricesBySymbol={{}}
+        livePricesBySymbol={livePricesBySymbol}
         killSwitchActive={telemetry?.paper_ledger?.kill_switch_active ?? false}
         openPositionsCount={telemetry?.paper_ledger?.open_positions_count ?? 0}
         selectedAgentId={selectedAgentId}
@@ -501,6 +592,11 @@ export default function MonitorPage() {
         replayStepIndex={replay.currentStepIndex}
         activeEvent={replay.activeEvent}
         scanningKey={scanningKey}
+        funnel={activeFunnel}
+        usDeskScan={usDeskScan}
+        openDeskPosition={openDeskPosition}
+        memoryRows={memoryRows}
+        marketSession={liveFeed.session}
         onSelectAgent={(agent) => setSelectedAgentId(agent.agent_id)}
         onDispatchPatrol={(market) => void triggerScan(market, false)}
         onEnterReplay={(market) => replay.enterReplay(market)}
@@ -553,6 +649,13 @@ export default function MonitorPage() {
         stageNumber={
           selectedAgent ? STAGE_INDEX[selectedAgent.agent_id] : null
         }
+        macroRegime={telemetry?.macro_regime}
+        usDeskScan={usDeskScan}
+        openDeskPosition={openDeskPosition}
+        livePricesBySymbol={livePricesBySymbol}
+        memoryRows={memoryRows}
+        funnel={activeFunnel}
+        radarItems={radarItems}
         onClose={() => setSelectedAgentId(null)}
       />
     </div>

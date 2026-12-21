@@ -73,7 +73,7 @@ function statusColorClass(status: ProximityRadarItem["status"]): string {
 function barColorClass(status: ProximityRadarItem["status"]): string {
   if (status === "AT_ZONE") return "bg-kairo-positive";
   if (status === "APPROACHING") return "bg-kairo-info";
-  return "bg-[#52525B]";
+  return "bg-kairo-ink-muted";
 }
 
 const STANDBY_SLOTS = [1, 2, 3, 4, 5] as const;
@@ -106,7 +106,7 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
             ) : (
               <span
                 aria-hidden="true"
-                className="h-2 w-2 rounded-full bg-[#52525B]"
+                className="h-2 w-2 rounded-full bg-kairo-ink-muted"
               />
             )}
           </span>

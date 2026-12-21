@@ -47,7 +47,7 @@ export function Sparkline({
       >
         <path
           d={`M 1 ${midY} L ${Math.max(1, width - 1)} ${midY}`}
-          stroke="#3F3F46"
+          stroke="var(--kairo-border-strong)"
           strokeDasharray="2 2"
           strokeWidth={1.25}
           vectorEffect="non-scaling-stroke"

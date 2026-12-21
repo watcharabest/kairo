@@ -1004,6 +1004,124 @@ def append_doc_sync_log(
     }
 
 
+def _collect_paragraph_version_replacements(
+    para: dict[str, Any],
+    release_version: str,
+    version_re: re.Pattern[str],
+) -> list[tuple[int, int, str]]:
+    replacements: list[tuple[int, int, str]] = []
+    for elem in para.get("elements") or []:
+        tr = elem.get("textRun")
+        if not isinstance(tr, dict):
+            continue
+        content = tr.get("content")
+        start_idx = elem.get("startIndex")
+        if not isinstance(content, str) or not isinstance(start_idx, int):
+            continue
+        for match in version_re.finditer(content):
+            if match.group(0) == release_version:
+                continue
+            replacements.append((start_idx + match.start(), start_idx + match.end(), release_version))
+    return replacements
+
+
+def _find_section_1_version_replacements(
+    doc_json: dict[str, Any],
+    release_version: str,
+) -> list[tuple[int, int, str]]:
+    """Find vX.Y.Z tokens strictly within the document intro / Section 1 (before Section 2).
+
+    Never touches Section 2-6 or historical Sync Log rows.
+    """
+    content = (doc_json.get("body") or {}).get("content") or []
+    version_re = re.compile(r"\bv\d+\.\d+\.\d+\b")
+    replacements: list[tuple[int, int, str]] = []
+
+    for blk in content:
+        para = blk.get("paragraph")
+        if isinstance(para, dict):
+            raw_text = _extract_paragraph_text(para)
+            if _is_heading_paragraph(para):
+                lower = " ".join(raw_text.lower().split())
+                # Stop once we reach Section 2 or any later numbered section.
+                if re.match(r"^(?:section\s*)?[2-9]\b", lower):
+                    break
+            replacements.extend(_collect_paragraph_version_replacements(para, release_version, version_re))
+            continue
+
+        tbl = blk.get("table")
+        if isinstance(tbl, dict):
+            for row in tbl.get("tableRows") or []:
+                for cell in row.get("tableCells") or []:
+                    for c_blk in cell.get("content") or []:
+                        c_para = c_blk.get("paragraph")
+                        if isinstance(c_para, dict):
+                            replacements.extend(
+                                _collect_paragraph_version_replacements(c_para, release_version, version_re)
+                            )
+    return replacements
+
+
+def update_doc_baseline_version(
+    *,
+    doc_id: str,
+    access_token: str,
+    release_version: str,
+    transport: httpx.BaseTransport | None = None,
+    timeout: float = 20.0,
+) -> dict[str, Any]:
+    """Update vX.Y.Z version tags strictly inside Section 1 / header of the Master Baseline Doc."""
+    normalized = release_version.strip()
+    if not normalized.startswith("v"):
+        normalized = f"v{normalized}"
+    headers = {"Authorization": f"Bearer {access_token}"}
+
+    with httpx.Client(headers=headers, timeout=timeout, transport=transport) as client:
+        get_resp = client.get(f"{DOCS_API_BASE}/{doc_id}")
+        get_resp.raise_for_status()
+        replacements = _find_section_1_version_replacements(get_resp.json(), normalized)
+        if not replacements:
+            return {
+                "status": "ok",
+                "doc_id": doc_id,
+                "release_version": normalized,
+                "updated_count": 0,
+            }
+
+        # Apply edits in descending index order so earlier offsets never shift.
+        replacements.sort(key=lambda item: item[0], reverse=True)
+        requests: list[dict[str, Any]] = []
+        for start_i, end_i, new_text in replacements:
+            requests.append(
+                {
+                    "deleteContentRange": {
+                        "range": {"startIndex": start_i, "endIndex": end_i},
+                    }
+                }
+            )
+            requests.append(
+                {
+                    "insertText": {
+                        "location": {"index": start_i},
+                        "text": new_text,
+                    }
+                }
+            )
+
+        upd_resp = client.post(
+            f"{DOCS_API_BASE}/{doc_id}:batchUpdate",
+            json={"requests": requests},
+        )
+        upd_resp.raise_for_status()
+
+    return {
+        "status": "ok",
+        "doc_id": doc_id,
+        "release_version": normalized,
+        "updated_count": len(replacements),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     _load_dotenv_if_present()
     parser = argparse.ArgumentParser(
@@ -1042,6 +1160,11 @@ def main(argv: list[str] | None = None) -> int:
         default=resolve_release_version(),
         help="Release version tag recorded in Overview_Daily.",
     )
+    parser.add_argument(
+        "--update-baseline-version",
+        action="store_true",
+        help="When used with --mode doc-log, update vX.Y.Z tags strictly inside Section 1 / header.",
+    )
     args = parser.parse_args(argv)
 
     if args.mode == "doc-log":
@@ -1050,7 +1173,18 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         entry = format_doc_log_entry(milestone=args.milestone, summary=args.summary)
         if args.dry_run:
-            print(json.dumps({"mode": "doc-log", "dry_run": True, "entry": entry.strip()}, indent=2))
+            print(
+                json.dumps(
+                    {
+                        "mode": "doc-log",
+                        "dry_run": True,
+                        "entry": entry.strip(),
+                        "update_baseline_version": args.update_baseline_version,
+                        "release_version": args.release_version,
+                    },
+                    indent=2,
+                )
+            )
             return 0
         doc_id = (os.getenv("KEN_BRIDGE_DOC_ID") or "").strip()
         sa_info = load_service_account_info()
@@ -1061,6 +1195,13 @@ def main(argv: list[str] | None = None) -> int:
             print("ERROR: KEN_BRIDGE_DOC_ID and Service Account credentials are required.", file=sys.stderr)
             return 1
         token = get_google_access_token(sa_info)
+        baseline_res: dict[str, Any] | None = None
+        if args.update_baseline_version:
+            baseline_res = update_doc_baseline_version(
+                doc_id=doc_id,
+                access_token=token,
+                release_version=args.release_version,
+            )
         res = append_doc_sync_log(
             doc_id=doc_id,
             access_token=token,
@@ -1068,6 +1209,8 @@ def main(argv: list[str] | None = None) -> int:
             summary=args.summary,
             author=args.author,
         )
+        if baseline_res is not None:
+            res["baseline_version_update"] = baseline_res
         print(json.dumps(res, indent=2))
         return 0
 

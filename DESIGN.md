@@ -96,3 +96,11 @@ Avoid harsh `#FFFFFF` canvas and garish `#FFD700` yellow. Built on warm alabaste
 
 - Strictly zero Unicode emojis anywhere in UI copy, code, charts, logs, LINE alerts, documentation, or commits.
 - Use `lucide-react` outline icons or crisp custom inline SVGs (`currentColor`) only.
+
+---
+
+## 7. Operations Floor (`/monitor`) Dual-Theme & Performance Rules (v0.9.3)
+
+- **Ivory & Champagne Gold Architectural Floorplan (`light`)**: Warm ivory drafting floor (`#FAF7F0`), `#EAE2D3` 24px grid, `#F5F0E4` Operations Zone, `#F1E9DA` Governance Suite with brushed antique-gold glass partition (`#9E762A`), crisp white/parchment workstation pads with high-contrast recessed dark displays, and zero hardcoded dark wrapper backgrounds.
+- **Living 4-State Telemetry Machine**: `NIGHT_WATCH` (closed US hours), `CASH_DEFENSE` (SPY Gate 2 locked with visible barrier between `02 -> 03`), `LIVE_PATROL` / `SCAN_BURST` (funnel-weighted flow + Committee Bull/Bear debate), and `LIVE_POSITION_GUARD` (`08 RISK & ORDER` live SL-to-TP bar).
+- **Battery & Zero-Wakeup Discipline**: `requestAnimationFrame` and callout timers pause automatically on `document.visibilityState === "hidden"`, offscreen via `IntersectionObserver`, and under `prefers-reduced-motion: reduce`. `PATROL REPLAY` runs 100% client-side with zero Railway requests.

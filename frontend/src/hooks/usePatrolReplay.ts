@@ -2,153 +2,274 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_AGENTS } from "@/hooks/useLiveTelemetry";
-import { getApiBaseUrl } from "@/lib/supabase";
+import type { ProximityRadarItem } from "@/lib/proximityRadar";
 import type {
   AgentId,
   AgentLiveStatus,
+  AgentMemoryRow,
   AgentTelemetryEvent,
   LatestRunTelemetry,
+  MacroRegimeTelemetry,
   Market,
   ReplaySource,
   ReplayTelemetryResponse,
+  ScanFunnelTelemetry,
 } from "@/lib/types";
+import type { USDeskPositionRow, USDeskScanRow } from "@/lib/usDeskMath";
 
-export type ReplaySpeedMs = 1200 | 600;
+export type ReplaySpeedMs = 850 | 450;
 
-function buildLocalFallbackReplay(market: Market): ReplayTelemetryResponse {
+export interface PatrolReplayContext {
+  agents: AgentLiveStatus[];
+  latestRun?: LatestRunTelemetry | null;
+  funnel?: ScanFunnelTelemetry | null;
+  usDeskScan?: USDeskScanRow | null;
+  openDeskPosition?: USDeskPositionRow | null;
+  macroRegime?: MacroRegimeTelemetry | null;
+  radarItems?: ProximityRadarItem[];
+  memoryRows?: AgentMemoryRow[];
+}
+
+function buildRealFunnelReplay(context: PatrolReplayContext): ReplayTelemetryResponse {
   const now = new Date();
   const ts = (offsetSec: number) =>
     new Date(now.getTime() + offsetSec * 1000).toISOString();
-  const isCrypto = market === "CRYPTO";
-  const primaryTicker = isCrypto ? "SOLUSDT" : "NVDA";
-  const secondaryTicker = isCrypto ? "ETHUSDT" : "AAPL";
-  const benchmark = isCrypto ? "BTCUSDT" : "SPY";
-  const runId = `replay-patrol-${market.toLowerCase()}-fallback`;
+
+  const {
+    agents,
+    latestRun,
+    funnel,
+    usDeskScan,
+    openDeskPosition,
+    macroRegime,
+    radarItems = [],
+    memoryRows = [],
+  } = context;
+
+  const hasRealData = Boolean(
+    funnel || usDeskScan || latestRun?.run_id || radarItems.length > 0 || memoryRows.length > 0
+  );
+  const byId = new Map<AgentId, AgentLiveStatus>(agents.map((a) => [a.agent_id, a]));
+  const sc = funnel?.stage_counts ?? {};
+
+  const screened = funnel?.universe_screened ?? usDeskScan?.universe_count ?? latestRun?.scanned ?? 0;
+  const loaded = funnel?.candles_loaded ?? usDeskScan?.eligible_count ?? Math.max(0, screened);
+  const strategistEval = sc.strategist_evaluated ?? loaded;
+  const qualified = sc.strategist_qualified ?? usDeskScan?.candidates_count ?? 0;
+
+  const spyClose = usDeskScan?.spy_close ?? macroRegime?.us?.close ?? null;
+  const spyEma20 = usDeskScan?.spy_ema20 ?? null;
+  const spyEma30 = usDeskScan?.spy_ema30 ?? macroRegime?.us?.ema30 ?? null;
+  const spyEma90 = usDeskScan?.spy_ema90 ?? macroRegime?.us?.ema90 ?? null;
+  const isCashLocked =
+    usDeskScan?.desk_status === "CASH" ||
+    String(macroRegime?.us?.regime ?? "").toUpperCase() === "BEAR" ||
+    (spyEma30 !== null && spyEma90 !== null && spyEma30 <= spyEma90);
+
+  const topRadar = radarItems[0] ?? null;
+  const nearMiss = funnel?.top_near_misses?.[0] ?? null;
+  const focusTicker =
+    openDeskPosition?.symbol ??
+    topRadar?.symbol ??
+    nearMiss?.symbol ??
+    byId.get("strategist")?.last_ticker ??
+    "SPY";
+
+  const mlAgent = byId.get("ml_oracle");
+  const mlProbRaw = mlAgent?.last_metrics?.meta_prob ?? mlAgent?.last_metrics?.win_prob;
+  const mlProb =
+    typeof mlProbRaw === "number" && Number.isFinite(mlProbRaw)
+      ? mlProbRaw
+      : typeof mlProbRaw === "string" && Number.isFinite(Number(mlProbRaw))
+        ? Number(mlProbRaw)
+        : null;
+
+  const dropEntries = Object.entries(funnel?.drop_off_reasons ?? {})
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1]);
+
+  const committeeAgent = byId.get("investment_committee");
+  const committeeVerdictRaw = String(committeeAgent?.last_metrics?.verdict ?? (isCashLocked ? "HOLD_CASH" : "APPROVE"));
+  const runId = latestRun?.run_id
+    ? `replay-${latestRun.run_id}`
+    : `replay-client-${usDeskScan?.scan_date ?? now.toISOString().slice(0, 10)}`;
 
   const events: AgentTelemetryEvent[] = [
     {
       run_id: runId,
       agent_id: "scout",
       state: "ACTIVE",
-      ticker: primaryTicker,
-      market,
-      formula: isCrypto
-        ? "binance_klines(1d, limit=180) -> watchlist[BTCUSDT, ETHUSDT, SOLUSDT, BNBUSDT]"
-        : "yfinance_ohlcv(1d, period=180d) -> watchlist[NVDA, AAPL, MSFT, META, AMZN]",
-      metrics: { watchlist_size: isCrypto ? 4 : 8, candles_loaded: 180 },
-      summary: `Loaded 180-day daily candles for ${market} watchlist.`,
+      ticker: focusTicker,
+      market: "US",
+      formula: `universe_screen(US) -> screened=${screened}, liquid_loaded=${loaded}`,
+      metrics: {
+        universe_screened: screened,
+        candles_loaded: loaded,
+        fetch_errors: funnel?.fetch_errors ?? 0,
+      },
+      summary:
+        screened > 0
+          ? `Screened ${screened} US symbols; loaded ${loaded} liquid daily series.`
+          : "US universe scan loaded from local telemetry snapshot.",
       timestamp: ts(0),
     },
     {
       run_id: runId,
       agent_id: "gatekeeper",
-      state: "PASS",
-      ticker: benchmark,
+      state: isCashLocked ? "REJECT" : "PASS",
+      ticker: "SPY",
       market: "MACRO",
-      formula: isCrypto
-        ? "close(90420) > EMA30(88150) AND EMA30(88150) > EMA90(82400) => BULL"
-        : "close(594.20) > EMA30(588.45) AND EMA30(588.45) > EMA90(574.10) => BULL",
-      metrics: isCrypto
-        ? { close: 90420, ema30: 88150, ema90: 82400, allow_longs: true }
-        : { close: 594.2, ema30: 588.45, ema90: 574.1, allow_longs: true },
-      summary: `${benchmark} Macro Regime BULL confirmed. Long entries permitted.`,
+      formula:
+        spyClose !== null && spyEma30 !== null && spyEma90 !== null
+          ? `Gate1: close(${spyClose.toFixed(2)}) > EMA20(${spyEma20?.toFixed(2) ?? "n/a"}) | Gate2: EMA30(${spyEma30.toFixed(2)}) > EMA90(${spyEma90.toFixed(2)})`
+          : `macro_regime(SPY) => ${isCashLocked ? "BEAR / CASH" : "BULL / ACTIVE"}`,
+      metrics: {
+        spy_close: spyClose,
+        spy_ema20: spyEma20,
+        spy_ema30: spyEma30,
+        spy_ema90: spyEma90,
+        desk_status: usDeskScan?.desk_status ?? (isCashLocked ? "CASH" : "ACTIVE"),
+        macro_regime_score: usDeskScan?.macro_regime_score ?? null,
+      },
+      summary: isCashLocked
+        ? "SPY Gate 2 locked (EMA30 <= EMA90). Desk holding capital in USD; shadow research continues."
+        : "SPY macro gates aligned. Long setups permitted to advance.",
+      timestamp: ts(1),
+    },
+    {
+      run_id: runId,
+      agent_id: "strategist",
+      state: qualified > 0 ? "PASS" : "ALERT",
+      ticker: topRadar?.symbol ?? focusTicker,
+      market: "US",
+      formula: `US_TREND_CONT: evaluated=${strategistEval} -> qualified=${qualified}`,
+      metrics: {
+        evaluated: strategistEval,
+        qualified,
+        top_radar: topRadar?.symbol ?? null,
+        distance_atr: topRadar?.distanceAtr ?? null,
+      },
+      summary:
+        qualified > 0
+          ? `${qualified} setup${qualified === 1 ? "" : "s"} qualified out of ${strategistEval} evaluated.`
+          : topRadar
+            ? `0 setups qualified from ${strategistEval}. Radar lead: ${topRadar.symbol} (${topRadar.distancePct >= 0 ? "+" : ""}${topRadar.distancePct.toFixed(2)}%).`
+            : `Evaluated ${strategistEval} symbols; awaiting pullback alignment.`,
       timestamp: ts(2),
     },
     {
       run_id: runId,
-      agent_id: "strategist",
-      state: "REJECT",
-      ticker: secondaryTicker,
-      market,
-      formula: "close > EMA20 AND RSI14(71.4) > 65.0 => OVEREXTENDED_SKIP",
-      metrics: { rsi14: 71.4, rr_ratio: 1.42, min_rr: 2.0 },
-      summary: `${secondaryTicker} rejected: RSI overextended and R:R below 2.0 floor.`,
-      timestamp: ts(4),
-    },
-    {
-      run_id: runId,
-      agent_id: "strategist",
-      state: "PASS",
-      ticker: primaryTicker,
-      market,
-      formula: isCrypto
-        ? "EMA20(182.4) > EMA50(169.1) AND pullback_dist(0.82%) <= 2.5% AND R:R(2.65) >= 2.0"
-        : "EMA20(134.8) > EMA50(126.2) AND pullback_dist(0.64%) <= 2.5% AND R:R(2.74) >= 2.0",
-      metrics: isCrypto
-        ? { entry: 183.9, stop_loss: 174.2, target: 209.6, rr_ratio: 2.65 }
-        : { entry: 135.6, stop_loss: 129.1, target: 153.4, rr_ratio: 2.74 },
-      summary: `${primaryTicker} EMA pullback setup qualified with R:R > 2.6.`,
-      timestamp: ts(6),
-    },
-    {
-      run_id: runId,
       agent_id: "gap_sentinel",
-      state: "PASS",
-      ticker: primaryTicker,
-      market,
-      formula: "abs(live_price - planned_entry) / ATR14 = 0.28 <= 0.75 => ACTIONABLE",
-      metrics: { gap_pct: 0.42, atr_ratio: 0.28, effective_rr: 2.61 },
-      summary: `${primaryTicker} gap within ATR guardrail; effective R:R preserved.`,
-      timestamp: ts(8),
+      state: openDeskPosition?.chase_warning ? "ALERT" : "PASS",
+      ticker: focusTicker,
+      market: "US",
+      formula: "abs(live_price - planned_entry) / ATR14 <= 0.75 => ACTIONABLE",
+      metrics: {
+        max_atr_gap: 0.75,
+        chase_warning: Boolean(openDeskPosition?.chase_warning),
+        open_symbol: openDeskPosition?.symbol ?? null,
+      },
+      summary: openDeskPosition
+        ? `Guarding ${openDeskPosition.symbol} entry gap (${openDeskPosition.entry_gap_pct >= 0 ? "+" : ""}${openDeskPosition.entry_gap_pct.toFixed(2)}%).`
+        : "No chase warnings across active US watchlist. SL -2.0 / TP +5.0 ATR armed.",
+      timestamp: ts(3),
     },
     {
       run_id: runId,
       agent_id: "ml_oracle",
-      state: "PASS",
-      ticker: primaryTicker,
-      market,
-      formula: "LightGBM_pooled(features=14) => p_win = 0.684 >= threshold(0.55) [HIGH]",
-      metrics: { meta_prob: 0.684, threshold: 0.55, tier: "HIGH" },
-      summary: `${primaryTicker} meta-label probability 68.4% cleared HIGH tier.`,
-      timestamp: ts(10),
+      state: mlProb !== null ? (mlProb >= 0.55 ? "PASS" : "ALERT") : "IDLE",
+      ticker: focusTicker,
+      market: "US",
+      formula:
+        mlProb !== null
+          ? `LightGBM_meta(p_win=${mlProb.toFixed(3)}) vs threshold(0.55)`
+          : "LightGBM meta-filter ready (standby when 0 active triggers).",
+      metrics: {
+        meta_prob: mlProb,
+        top_drop_reason: dropEntries[0]?.[0] ?? "none",
+        top_drop_count: dropEntries[0]?.[1] ?? 0,
+      },
+      summary:
+        mlProb !== null
+          ? `Latest meta-label win probability ${(mlProb <= 1 ? mlProb * 100 : mlProb).toFixed(1)}%.`
+          : dropEntries.length > 0
+            ? `Top funnel drop-off: ${dropEntries[0][0].replace(/_/g, " ")} (${dropEntries[0][1]}).`
+            : "Meta-labeling gate calibrated and standing by.",
+      timestamp: ts(4),
     },
     {
       run_id: runId,
       agent_id: "catalyst",
-      state: "ALERT",
-      ticker: primaryTicker,
-      market,
-      formula: "conviction(8.4/10) AND risk_flags(0) => EMIT_PICK + LINE_FLEX_ALERT",
-      metrics: { conviction_score: 8.4, risk_flags: 0, picks_created: 1 },
-      summary: `${primaryTicker} cleared catalyst review; trade pick logged and dispatched.`,
-      timestamp: ts(12),
+      state: nearMiss ? "ALERT" : "PASS",
+      ticker: nearMiss?.symbol ?? focusTicker,
+      market: "US",
+      formula: nearMiss
+        ? `near_miss(${nearMiss.symbol}): gate=${nearMiss.failed_gate}, delta=${nearMiss.delta_pct.toFixed(2)}%`
+        : "earnings_blackout_guard == false => CLEAR",
+      metrics: {
+        picks_created: latestRun?.picks_created ?? 0,
+        near_miss_symbol: nearMiss?.symbol ?? null,
+        near_miss_gate: nearMiss?.failed_gate ?? null,
+      },
+      summary: nearMiss
+        ? `Closest near-miss ${nearMiss.symbol} missed ${nearMiss.failed_gate} (${nearMiss.delta_pct >= 0 ? "+" : ""}${nearMiss.delta_pct.toFixed(2)}%).`
+        : `Earnings guard active. ${latestRun?.picks_created ?? 0} live signals emitted in latest run.`,
+      timestamp: ts(5),
     },
     {
       run_id: runId,
       agent_id: "investment_committee",
-      state: "PASS",
-      ticker: primaryTicker,
-      market,
-      formula: "verdict in (APPROVE, REDUCE_SIZE)",
-      metrics: { verdict: "APPROVE", size_multiplier: 1.0, confidence: 84 },
-      summary: `${primaryTicker} approved by Investment Committee (1.0x size, confidence 84/100).`,
-      timestamp: ts(14),
+      state:
+        committeeVerdictRaw === "REJECT"
+          ? "REJECT"
+          : committeeVerdictRaw === "HOLD_CASH"
+            ? "ALERT"
+            : "PASS",
+      ticker: focusTicker,
+      market: "US",
+      formula: "Bull_Advocate vs Bear_Advocate -> Chair_Judge(verdict, size_mult)",
+      metrics: {
+        verdict: committeeVerdictRaw,
+        memory_lessons_count: memoryRows.length,
+        size_multiplier:
+          typeof committeeAgent?.last_metrics?.size_multiplier === "number"
+            ? committeeAgent.last_metrics.size_multiplier
+            : isCashLocked
+              ? 0
+              : 1,
+      },
+      summary: `Bull/Bear debate resolved to ${committeeVerdictRaw} with ${memoryRows.length} memory lessons indexed.`,
+      timestamp: ts(6),
     },
     {
       run_id: runId,
       agent_id: "risk_coach",
-      state: "PASS",
-      ticker: primaryTicker,
-      market,
-      formula: "projected_heat_pct <= 3.50 AND correlated_positions < 2",
+      state: openDeskPosition ? "ACTIVE" : "PASS",
+      ticker: openDeskPosition?.symbol ?? "USD",
+      market: "US",
+      formula: "1_slot_max AND risk_cap_pct <= 6.0% AND slot_usd = 184",
       metrics: {
-        action: "APPROVE",
-        current_heat_pct: 0.0,
-        projected_heat_pct: 1.0,
-        max_heat_pct: 3.5,
-        recent_lessons_count: 1,
+        action: openDeskPosition ? "GUARD_OPEN" : isCashLocked ? "HOLD_USD" : "READY",
+        slot_mode: openDeskPosition ? "OPEN" : "FLAT",
+        open_symbol: openDeskPosition?.symbol ?? null,
+        recent_lessons_count: memoryRows.length,
+        max_risk_cap_pct: 6.0,
       },
-      summary: `${primaryTicker} cleared CRO Portfolio Guard (heat 1.00% / 3.50%).`,
-      timestamp: ts(16),
+      summary: openDeskPosition
+        ? `Active 1-slot guard on ${openDeskPosition.symbol} (SL $${openDeskPosition.stop_loss.toFixed(2)} -> TP $${openDeskPosition.target_price.toFixed(2)}).`
+        : isCashLocked
+          ? "1-slot flat in USD FCD. Capital preserved while macro Gate 2 remains locked."
+          : "1-slot flat and armed ($184 FCD budget, 6% max risk cap).",
+      timestamp: ts(7),
     },
   ];
 
   return {
     status: "ok",
-    source: "local_fallback",
+    source: hasRealData ? "database" : "local_fallback",
     run_id: runId,
-    market,
-    started_at: ts(0),
+    market: "US",
+    started_at: usDeskScan?.created_at ?? latestRun?.started_at ?? ts(0),
     total_events: events.length,
     events,
   };
@@ -205,110 +326,54 @@ function deriveAgentsSnapshot(
   return DEFAULT_AGENTS.map((a) => map.get(a.agent_id)!);
 }
 
-export function usePatrolReplay() {
+export function usePatrolReplay(context?: PatrolReplayContext) {
   const [isReplayActive, setIsReplayActive] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [selectedMarket, setSelectedMarket] = useState<Market>("US");
-  const [speedMs, setSpeedMs] = useState<ReplaySpeedMs>(1200);
+  const [speedMs, setSpeedMs] = useState<ReplaySpeedMs>(850);
   const [currentStepIndex, setCurrentStepIndex] = useState<number>(-1);
   const [events, setEvents] = useState<AgentTelemetryEvent[]>([]);
   const [source, setSource] = useState<ReplaySource | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState<string | null>(null);
 
-  const abortRef = useRef<AbortController | null>(null);
+  const contextRef = useRef<PatrolReplayContext>(
+    context ?? { agents: DEFAULT_AGENTS }
+  );
+  contextRef.current = context ?? { agents: DEFAULT_AGENTS };
 
-  const loadReplay = useCallback(async (market: Market) => {
-    if (abortRef.current) {
-      abortRef.current.abort();
-    }
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setIsLoading(true);
-    setIsPlaying(false);
-    setCurrentStepIndex(-1);
-
-    const timeoutId = setTimeout(() => controller.abort(), 15_000);
-
-    try {
-      const res = await fetch(
-        `${getApiBaseUrl()}/api/telemetry/replay?market=${encodeURIComponent(market)}`,
-        {
-          method: "GET",
-          headers: { Accept: "application/json" },
-          cache: "no-store",
-          signal: controller.signal,
-        }
-      );
-
-      if (!res.ok) {
-        throw new Error(`Replay HTTP ${res.status}`);
-      }
-
-      const payload = (await res.json()) as ReplayTelemetryResponse;
-      if (controller.signal.aborted) return;
-
-      const loadedEvents = Array.isArray(payload.events) ? payload.events : [];
-      if (loadedEvents.length === 0) {
-        const fallback = buildLocalFallbackReplay(market);
-        setEvents(fallback.events);
-        setSource(fallback.source);
-        setRunId(fallback.run_id);
-        setStartedAt(fallback.started_at);
-        setCurrentStepIndex(0);
-        setIsPlaying(true);
-        return;
-      }
-
-      setEvents(loadedEvents);
-      setSource(payload.source);
-      setRunId(payload.run_id);
-      setStartedAt(payload.started_at);
-      setCurrentStepIndex(0);
-      setIsPlaying(true);
-    } catch {
-      if (controller.signal.aborted) return;
-      const fallback = buildLocalFallbackReplay(market);
-      setEvents(fallback.events);
-      setSource(fallback.source);
-      setRunId(fallback.run_id);
-      setStartedAt(fallback.started_at);
-      setCurrentStepIndex(0);
-      setIsPlaying(true);
-    } finally {
-      clearTimeout(timeoutId);
-      if (!controller.signal.aborted) {
-        setIsLoading(false);
-      }
-    }
+  const startClientReplay = useCallback(() => {
+    const built = buildRealFunnelReplay(contextRef.current);
+    setEvents(built.events);
+    setSource(built.source);
+    setRunId(built.run_id);
+    setStartedAt(built.started_at);
+    setCurrentStepIndex(0);
+    setIsLoading(false);
+    setIsPlaying(true);
   }, []);
 
   const enterReplay = useCallback(
     (market: Market = "US") => {
       setSelectedMarket(market);
       setIsReplayActive(true);
-      void loadReplay(market);
+      startClientReplay();
     },
-    [loadReplay]
+    [startClientReplay]
   );
 
   const switchMarket = useCallback(
     (market: Market) => {
       setSelectedMarket(market);
       if (isReplayActive) {
-        void loadReplay(market);
+        startClientReplay();
       }
     },
-    [isReplayActive, loadReplay]
+    [isReplayActive, startClientReplay]
   );
 
   const exitReplay = useCallback(() => {
-    if (abortRef.current) {
-      abortRef.current.abort();
-      abortRef.current = null;
-    }
     setIsPlaying(false);
     setIsReplayActive(false);
     setIsLoading(false);
@@ -367,14 +432,6 @@ export function usePatrolReplay() {
 
     return () => clearTimeout(timer);
   }, [isReplayActive, isPlaying, currentStepIndex, events.length, speedMs]);
-
-  useEffect(() => {
-    return () => {
-      if (abortRef.current) {
-        abortRef.current.abort();
-      }
-    };
-  }, []);
 
   const totalSteps = events.length;
 

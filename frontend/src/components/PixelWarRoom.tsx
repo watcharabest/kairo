@@ -1,19 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTerminalAudio } from "@/components/audio";
 import {
-  AnimatedNumber,
   SNAPPY_SPRING,
   STAGGER_CONTAINER,
   STAGGER_ITEM,
 } from "@/components/motion";
+import { useTheme } from "@/components/theme";
+import {
+  deriveFloorState,
+  getFloorCanvasPalette,
+  type FloorCanvasPalette,
+  type FloorDerivedState,
+  type FloorMode,
+} from "@/components/warroom/floorState";
 import {
   ALL_WIRE_SEGMENTS,
   CONDUIT_SEGMENTS,
   INTAKE_SEGMENT,
   STANDBY_HEARTBEAT_MS,
+  spawnFunnelCascadePulses,
   spawnWirePulse,
   stepAndDrawWirePulses,
   type WirePulseParticle,
@@ -32,14 +40,21 @@ import type { ProximityRadarItem } from "@/lib/proximityRadar";
 import type {
   AgentId,
   AgentLiveStatus,
+  AgentMemoryRow,
   AgentState,
   AgentTelemetryEvent,
   LatestRunTelemetry,
   MacroRegimeTelemetry,
   Market,
   MarketScope,
+  ScanFunnelTelemetry,
   TradePick,
 } from "@/lib/types";
+import type {
+  USDeskPositionRow,
+  USDeskScanRow,
+  UsMarketSessionInfo,
+} from "@/lib/usDeskMath";
 
 interface PixelWarRoomProps {
   agents: AgentLiveStatus[];
@@ -63,6 +78,11 @@ interface PixelWarRoomProps {
   scanningKey: string | null;
   openPositionsCount?: number;
   replayStepIndex?: number;
+  funnel?: ScanFunnelTelemetry | null;
+  usDeskScan?: USDeskScanRow | null;
+  openDeskPosition?: USDeskPositionRow | null;
+  memoryRows?: AgentMemoryRow[];
+  marketSession?: UsMarketSessionInfo | null;
   onSelectAgent: (agent: AgentLiveStatus) => void;
   onDispatchPatrol: (market: Market) => void;
   onEnterReplay: (market: Market) => void;
@@ -88,10 +108,6 @@ interface StationDef {
   x: number;
   y: number;
   hitBox: HitBox;
-  accent: string;
-  visor: string;
-  body: string;
-  trim: string;
 }
 
 const STATIONS: StationDef[] = [
@@ -105,10 +121,6 @@ const STATIONS: StationDef[] = [
     x: 122,
     y: 114,
     hitBox: { x: 48, y: 68, w: 148, h: 92 },
-    accent: "#06B6D4",
-    visor: "#22D3EE",
-    body: "#1E293B",
-    trim: "#0891B2",
   },
   {
     id: "gatekeeper",
@@ -120,10 +132,6 @@ const STATIONS: StationDef[] = [
     x: 330,
     y: 114,
     hitBox: { x: 256, y: 68, w: 148, h: 92 },
-    accent: "#10B981",
-    visor: "#34D399",
-    body: "#1C2420",
-    trim: "#059669",
   },
   {
     id: "strategist",
@@ -135,10 +143,6 @@ const STATIONS: StationDef[] = [
     x: 538,
     y: 114,
     hitBox: { x: 464, y: 68, w: 148, h: 92 },
-    accent: "#38BDF8",
-    visor: "#7DD3FC",
-    body: "#1E2430",
-    trim: "#0284C7",
   },
   {
     id: "gap_sentinel",
@@ -150,10 +154,6 @@ const STATIONS: StationDef[] = [
     x: 122,
     y: 260,
     hitBox: { x: 48, y: 214, w: 148, h: 92 },
-    accent: "#F59E0B",
-    visor: "#FBBF24",
-    body: "#272017",
-    trim: "#D97706",
   },
   {
     id: "ml_oracle",
@@ -165,10 +165,6 @@ const STATIONS: StationDef[] = [
     x: 330,
     y: 260,
     hitBox: { x: 256, y: 214, w: 148, h: 92 },
-    accent: "#06B6D4",
-    visor: "#67E8F9",
-    body: "#17252A",
-    trim: "#0E7490",
   },
   {
     id: "catalyst",
@@ -180,10 +176,6 @@ const STATIONS: StationDef[] = [
     x: 538,
     y: 260,
     hitBox: { x: 464, y: 214, w: 148, h: 92 },
-    accent: "#10B981",
-    visor: "#6EE7B7",
-    body: "#182421",
-    trim: "#047857",
   },
   {
     id: "investment_committee",
@@ -195,25 +187,17 @@ const STATIONS: StationDef[] = [
     x: 810,
     y: 108,
     hitBox: { x: 690, y: 44, w: 240, h: 128 },
-    accent: "#A855F7",
-    visor: "#C084FC",
-    body: "#221A2E",
-    trim: "#7E22CE",
   },
   {
     id: "risk_coach",
     stage: "08",
-    label: "RISK & COACH",
+    label: "RISK & ORDER",
     mobileLabel: "RISK",
-    shortName: "Risk & Coach",
+    shortName: "Risk & Order",
     zone: "governance",
     x: 810,
     y: 262,
     hitBox: { x: 690, y: 196, w: 240, h: 132 },
-    accent: "#22D3EE",
-    visor: "#67E8F9",
-    body: "#181C24",
-    trim: "#0E7490",
   },
 ];
 
@@ -221,15 +205,43 @@ const STATION_BY_ID = new Map<AgentId, StationDef>(
   STATIONS.map((s) => [s.id, s])
 );
 
-const STATION_IDLE_PHASES = [0, 11, 23, 37, 49, 61, 73, 85] as const;
+const STATION_IDLE_PHASES = [0, 170, 340, 510, 680, 850, 1020, 1190] as const;
 
 const BUBBLE_TONE_CLASSES: Record<BubbleTone, string> = {
-  positive: "border-kairo-positive/35 text-kairo-positive",
-  negative: "border-kairo-negative/35 text-kairo-negative",
-  info: "border-sky-500/60 text-kairo-info",
-  caution: "border-kairo-caution/35 text-kairo-caution",
+  positive: "border-kairo-positive/45 text-kairo-positive",
+  negative: "border-kairo-negative/45 text-kairo-negative",
+  info: "border-kairo-info/45 text-kairo-info",
+  caution: "border-kairo-caution/45 text-kairo-caution",
   neutral: "border-kairo-border-strong text-kairo-ink",
 };
+
+function floorModePillClass(mode: FloorMode): string {
+  switch (mode) {
+    case "SCAN_BURST":
+    case "CASH_DEFENSE":
+      return "kairo-tone-caution";
+    case "LIVE_POSITION_GUARD":
+    case "LIVE_PATROL":
+      return "kairo-tone-positive";
+    case "NIGHT_WATCH":
+    default:
+      return "kairo-gold-pill";
+  }
+}
+
+function floorModeDotClass(mode: FloorMode): string {
+  switch (mode) {
+    case "SCAN_BURST":
+    case "CASH_DEFENSE":
+      return "bg-kairo-caution";
+    case "LIVE_POSITION_GUARD":
+    case "LIVE_PATROL":
+      return "bg-kairo-positive";
+    case "NIGHT_WATCH":
+    default:
+      return "bg-kairo-gold";
+  }
+}
 
 function getBubbleAnchorStyle(agentId: AgentId): {
   left: string;
@@ -241,8 +253,8 @@ function getBubbleAnchorStyle(agentId: AgentId): {
     return { left: "50%", top: "10%", transform: "translateX(-50%)" };
   }
   const rawLeftPct = (st.x / LOGICAL_W) * 100;
-  const clampedLeftPct = Math.max(11, Math.min(89, rawLeftPct));
-  const topPct = Math.max(2, ((st.hitBox.y - 6) / LOGICAL_H) * 100);
+  const clampedLeftPct = Math.max(13, Math.min(87, rawLeftPct));
+  const topPct = Math.max(3, ((st.hitBox.y - 6) / LOGICAL_H) * 100);
   return {
     left: `${clampedLeftPct}%`,
     top: `${topPct}%`,
@@ -250,7 +262,7 @@ function getBubbleAnchorStyle(agentId: AgentId): {
   };
 }
 
-// 10x10 pixel character matrices (2 animation frames)
+// 10x10 pixel character matrices (idle0, idle1, active/work posture)
 const SPRITE_FRAME_0 = [
   "...TTTT...",
   "..TTTTTT..",
@@ -277,19 +289,32 @@ const SPRITE_FRAME_1 = [
   "..BB..BB..",
 ];
 
-function stateHex(state: AgentState): string {
+const SPRITE_FRAME_WORK = [
+  ".V.TTTT.V.",
+  "..TTTTTT..",
+  "..TVVVVT..",
+  "..TTTTTT..",
+  ".T.BBBB.T.",
+  "..BBBBBB..",
+  "...BBBB...",
+  "...BBBB...",
+  "...B..B...",
+  "..BB..BB..",
+];
+
+function stateColor(state: AgentState, palette: FloorCanvasPalette): string {
   switch (state) {
     case "ACTIVE":
-      return "#06B6D4";
+      return palette.info;
     case "PASS":
-      return "#10B981";
+      return palette.positive;
     case "ALERT":
-      return "#F59E0B";
+      return palette.caution;
     case "REJECT":
     case "ERROR":
-      return "#F43F5E";
+      return palette.negative;
     default:
-      return "#52525B";
+      return palette.neutral;
   }
 }
 
@@ -312,14 +337,14 @@ function stateDotClass(state: AgentState): string {
 function stateBadgeClass(state: AgentState): string {
   switch (state) {
     case "ACTIVE":
-      return "border-kairo-info/35 bg-cyan-500/10 text-kairo-info";
+      return "kairo-tone-info";
     case "PASS":
-      return "border-kairo-positive/35 bg-emerald-500/10 text-kairo-positive";
+      return "kairo-tone-positive";
     case "ALERT":
-      return "border-kairo-caution/35 bg-amber-500/10 text-kairo-caution";
+      return "kairo-tone-caution";
     case "REJECT":
     case "ERROR":
-      return "border-kairo-negative/35 bg-rose-500/10 text-kairo-negative";
+      return "kairo-tone-negative";
     default:
       return "border-kairo-border bg-kairo-elevated text-kairo-ink-secondary";
   }
@@ -331,6 +356,7 @@ function drawSprite(
   ox: number,
   oy: number,
   colors: { T: string; V: string; B: string },
+  roleId?: AgentId,
   scale = 2
 ) {
   for (let r = 0; r < matrix.length; r += 1) {
@@ -338,11 +364,41 @@ function drawSprite(
     for (let c = 0; c < row.length; c += 1) {
       const ch = row[c];
       if (ch === ".") continue;
-      const fill =
-        ch === "T" ? colors.T : ch === "V" ? colors.V : colors.B;
-      ctx.fillStyle = fill;
+      ctx.fillStyle = ch === "T" ? colors.T : ch === "V" ? colors.V : colors.B;
       ctx.fillRect(ox + c * scale, oy + r * scale, scale, scale);
     }
+  }
+  // Subtle role-specific pixel cue so all 8 agents are distinct silhouettes
+  if (!roleId) return;
+  ctx.fillStyle = colors.V;
+  switch (roleId) {
+    case "scout":
+      ctx.fillRect(ox + 9 * scale, oy - 2, scale, scale);
+      ctx.fillRect(ox + 9 * scale, oy - 4, 1, 2);
+      break;
+    case "gatekeeper":
+      ctx.fillRect(ox + 4 * scale, oy - 2, 2 * scale, scale);
+      break;
+    case "strategist":
+      ctx.fillRect(ox + 2 * scale, oy + 2 * scale, 6 * scale, 1);
+      break;
+    case "gap_sentinel":
+      ctx.fillRect(ox + 1 * scale, oy - 2, scale, scale);
+      ctx.fillRect(ox + 8 * scale, oy - 2, scale, scale);
+      break;
+    case "ml_oracle":
+      ctx.fillRect(ox + 3 * scale, oy - 2, scale, scale);
+      ctx.fillRect(ox + 6 * scale, oy - 2, scale, scale);
+      break;
+    case "catalyst":
+      ctx.fillRect(ox + 4 * scale, oy - 3, 2, 3);
+      ctx.fillRect(ox + 3 * scale, oy - 3, 4, 1);
+      break;
+    case "risk_coach":
+      ctx.fillRect(ox + 4 * scale, oy + 5 * scale, 2 * scale, scale);
+      break;
+    default:
+      break;
   }
 }
 
@@ -379,8 +435,10 @@ function interpolatePolyline(
 function drawOpsWorkstation(
   ctx: CanvasRenderingContext2D,
   station: StationDef,
-  tick: number,
-  state: AgentState
+  elapsedSec: number,
+  state: AgentState,
+  palette: FloorCanvasPalette,
+  floorState: FloorDerivedState
 ) {
   const { x, y } = station;
   const deskX = x - 56;
@@ -389,42 +447,42 @@ function drawOpsWorkstation(
   const deskH = 38;
 
   // Architectural L-desk surface
-  ctx.fillStyle = "#131722";
+  ctx.fillStyle = palette.deskFill;
   ctx.fillRect(deskX, deskY, deskW, deskH);
   ctx.fillRect(deskX, deskY + deskH, 16, 12);
-  ctx.strokeStyle = "#273043";
+  ctx.strokeStyle = palette.deskStroke;
   ctx.lineWidth = 1;
   ctx.strokeRect(deskX + 0.5, deskY + 0.5, deskW - 1, deskH - 1);
 
-  // Desk lamp glow on left wing
-  ctx.fillStyle = "#1E293B";
+  // Desk lamp accent on left wing
+  ctx.fillStyle = palette.lampBg;
   ctx.fillRect(deskX + 4, deskY + 4, 8, 4);
-  ctx.fillStyle = "rgba(34, 211, 238, 0.22)";
+  ctx.fillStyle = palette.lampGlow;
   ctx.fillRect(deskX + 3, deskY + 8, 10, 6);
 
-  // Dual glowing monitor bay
+  // High-contrast recessed pixel monitor bay
   const bayX = deskX + 16;
   const bayY = deskY + 4;
   const bayW = 90;
   const bayH = 22;
-  ctx.fillStyle = "#080B12";
+  ctx.fillStyle = palette.screenBg;
   ctx.fillRect(bayX, bayY, bayW, bayH);
-  ctx.strokeStyle = "#1E293B";
+  ctx.strokeStyle = palette.screenBorder;
   ctx.strokeRect(bayX + 0.5, bayY + 0.5, bayW - 1, bayH - 1);
 
-  const ledOn = Math.floor(tick / 18) % 2 === 0;
-  const statusColor = stateHex(state);
+  const ledOn = Math.floor(elapsedSec * 2.1) % 2 === 0;
+  const statusColor = stateColor(state, palette);
 
   switch (station.id) {
     case "scout": {
-      // Radar scope + sweeping beam
+      // Radar scope + continuous gentle sweep (always alive, including NIGHT_WATCH)
       const cx = bayX + 16;
       const cy = bayY + 11;
-      ctx.strokeStyle = "#0891B2";
+      ctx.strokeStyle = "#0E7490";
       ctx.beginPath();
       ctx.arc(cx, cy, 7, 0, Math.PI * 2);
       ctx.stroke();
-      const angle = (tick * 0.07) % (Math.PI * 2);
+      const angle = (elapsedSec * 1.45) % (Math.PI * 2);
       ctx.strokeStyle = "#22D3EE";
       ctx.beginPath();
       ctx.moveTo(cx, cy);
@@ -436,29 +494,40 @@ function drawOpsWorkstation(
       // Watchlist ticker bars
       ctx.fillStyle = "#10B981";
       ctx.fillRect(bayX + 32, bayY + 5, 22, 3);
-      ctx.fillStyle = "#06B6D4";
+      ctx.fillStyle = "#22D3EE";
       ctx.fillRect(bayX + 32, bayY + 10, 38, 3);
-      ctx.fillStyle = ledOn ? "#F59E0B" : "#3F3F46";
+      ctx.fillStyle = ledOn ? "#C8A45D" : palette.screenMutedBar;
       ctx.fillRect(bayX + 32, bayY + 15, 28, 3);
       break;
     }
     case "gatekeeper": {
-      // Macro Regime Wall Board (US SPY + CRYPTO BTC)
-      ctx.fillStyle = "#10B981";
+      // SPY 2-Gate Macro Wall Board
+      const g1Color =
+        floorState.spyGate1Pass === true
+          ? "#10B981"
+          : floorState.spyGate1Pass === false
+            ? "#F59E0B"
+            : "#64748B";
+      const g2Color =
+        floorState.spyGate2Pass === true
+          ? "#10B981"
+          : floorState.spyGate2Pass === false
+            ? "#F43F5E"
+            : "#64748B";
+      ctx.fillStyle = g1Color;
       ctx.fillRect(bayX + 6, bayY + 5, 26, 4);
-      ctx.fillStyle = "#06B6D4";
+      ctx.fillStyle = g2Color;
       ctx.fillRect(bayX + 6, bayY + 12, 26, 4);
-      // Gate pillars + bar
-      ctx.fillStyle = "#334155";
+      // Gate pillars + lock bar
+      ctx.fillStyle = "#475569";
       ctx.fillRect(bayX + 42, bayY + 4, 5, 14);
       ctx.fillRect(bayX + 76, bayY + 4, 5, 14);
-      ctx.fillStyle = state === "REJECT" ? "#F43F5E" : "#10B981";
+      ctx.fillStyle = floorState.isMacroCashLocked ? "#F43F5E" : "#10B981";
       ctx.fillRect(bayX + 47, bayY + 10, 29, 3);
       break;
     }
     case "strategist": {
-      // Dual-Chart Quant Monitors
-      ctx.fillStyle = "#111827";
+      ctx.fillStyle = palette.screenSubPanel;
       ctx.fillRect(bayX + 4, bayY + 3, 38, 16);
       ctx.fillRect(bayX + 46, bayY + 3, 40, 16);
       const pts = [14, 11, 13, 9, 8, 10, 6, 8];
@@ -473,60 +542,52 @@ function drawOpsWorkstation(
       break;
     }
     case "gap_sentinel": {
-      // Laser Security Checkpoint Gate
-      ctx.fillStyle = "#475569";
+      ctx.fillStyle = "#64748B";
       ctx.fillRect(bayX + 8, bayY + 3, 6, 16);
       ctx.fillRect(bayX + 76, bayY + 3, 6, 16);
-      const beamColor =
-        state === "REJECT"
-          ? "#F43F5E"
-          : ledOn
-            ? "#F59E0B"
-            : "#B45309";
-      ctx.fillStyle = beamColor;
+      ctx.fillStyle =
+        state === "REJECT" ? "#F43F5E" : ledOn ? "#F59E0B" : "#B45309";
       ctx.fillRect(bayX + 14, bayY + 7, 62, 2);
       ctx.fillRect(bayX + 14, bayY + 13, 62, 2);
-      const scanX = bayX + 16 + Math.floor((tick * 1.6) % 56);
+      const scanX = bayX + 16 + Math.floor((elapsedSec * 28) % 56);
       ctx.fillStyle = "#FAFAFA";
       ctx.fillRect(scanX, bayY + 6, 3, 4);
       break;
     }
     case "ml_oracle": {
-      // 3-Bay Blinking LightGBM Server Rack
       for (let bay = 0; bay < 3; bay += 1) {
         const bx = bayX + 6 + bay * 27;
-        ctx.fillStyle = "#111827";
+        ctx.fillStyle = palette.screenSubPanel;
         ctx.fillRect(bx, bayY + 3, 22, 16);
         for (let row = 0; row < 3; row += 1) {
-          const activeLed = ((Math.floor(tick / 10) + bay + row) % 3) === 0;
+          const activeLed = (Math.floor(elapsedSec * 3.5) + bay + row) % 3 === 0;
           ctx.fillStyle = activeLed
             ? row === 1
-              ? "#06B6D4"
+              ? "#22D3EE"
               : "#10B981"
-            : "#27272A";
+            : palette.screenMutedBar;
           ctx.fillRect(bx + 3, bayY + 5 + row * 4, 4, 2);
-          ctx.fillStyle = "#334155";
+          ctx.fillStyle = "#475569";
           ctx.fillRect(bx + 9, bayY + 5 + row * 4, 10, 2);
         }
       }
       break;
     }
     case "catalyst": {
-      // Broadcast Uplink Antenna + expanding signal arcs
       const ax = bayX + 20;
-      ctx.fillStyle = "#64748B";
+      ctx.fillStyle = "#94A3B8";
       ctx.fillRect(ax - 1, bayY + 7, 2, 12);
-      ctx.fillStyle = "#10B981";
+      ctx.fillStyle = "#C8A45D";
       ctx.fillRect(ax - 4, bayY + 5, 8, 2);
-      const pulsePhase = Math.floor(tick / 14) % 3;
+      const pulsePhase = Math.floor(elapsedSec * 2.5) % 3;
       ctx.strokeStyle =
-        pulsePhase === 0 ? "#10B981" : pulsePhase === 1 ? "#06B6D4" : "#334155";
+        pulsePhase === 0 ? "#10B981" : pulsePhase === 1 ? "#C8A45D" : "#475569";
       ctx.beginPath();
       ctx.arc(ax, bayY + 5, 5 + pulsePhase * 3, Math.PI * 1.15, Math.PI * 1.85);
       ctx.stroke();
       ctx.fillStyle = statusColor;
       ctx.fillRect(bayX + 40, bayY + 5, 42, 3);
-      ctx.fillStyle = "#334155";
+      ctx.fillStyle = "#475569";
       ctx.fillRect(bayX + 40, bayY + 10, 32, 3);
       ctx.fillRect(bayX + 40, bayY + 15, 24, 2);
       break;
@@ -536,54 +597,107 @@ function drawOpsWorkstation(
   // Front desk status LED bar
   ctx.fillStyle = statusColor;
   ctx.fillRect(deskX + 16, deskY + 30, 12, 3);
-  ctx.fillStyle = "#1E293B";
+  ctx.fillStyle = palette.ledRailBg;
   ctx.fillRect(deskX + 32, deskY + 30, 74, 3);
 
-  // Ergonomic chair silhouette behind seated pixel engineer
-  ctx.fillStyle = "#1E293B";
+  // Chair silhouette
+  ctx.fillStyle = palette.chairFill;
   ctx.fillRect(x - 12, y + 2, 24, 14);
-  ctx.fillStyle = "#0F172A";
+  ctx.fillStyle = palette.chairInner;
   ctx.fillRect(x - 9, y + 4, 18, 10);
+}
+
+function drawMacroBarrierGate(
+  ctx: CanvasRenderingContext2D,
+  elapsedSec: number,
+  palette: FloorCanvasPalette,
+  isPrimaryFocus: boolean
+) {
+  // Positioned directly on conduit 02 -> 03 ([404, 114] -> [464, 114])
+  const gx = 434;
+  const gyTop = 92;
+  const gyBot = 136;
+
+  // Pillars
+  ctx.fillStyle = isPrimaryFocus ? palette.caution : palette.negative;
+  ctx.fillRect(gx - 5, gyTop, 10, 6);
+  ctx.fillRect(gx - 5, gyBot - 6, 10, 6);
+
+  // Vertical lock bars (subtle breathing pulse)
+  const pulse = Math.floor(elapsedSec * 2.5) % 2 === 0;
+  ctx.fillStyle = pulse ? palette.caution : palette.negative;
+  ctx.fillRect(gx - 2, gyTop + 6, 4, 32);
+
+  // Shield diamond centerpiece
+  ctx.fillStyle = palette.floorBg;
+  ctx.fillRect(gx - 5, 109, 10, 10);
+  ctx.strokeStyle = isPrimaryFocus ? palette.caution : palette.negative;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(gx - 5.5, 108.5, 11, 11);
+  ctx.fillStyle = pulse ? palette.negative : palette.caution;
+  ctx.fillRect(gx - 2, 112, 4, 4);
 }
 
 function drawCommitteeSuite(
   ctx: CanvasRenderingContext2D,
   station: StationDef,
-  tick: number,
+  elapsedSec: number,
   state: AgentState,
-  reducedMotion: boolean
+  palette: FloorCanvasPalette,
+  floorState: FloorDerivedState,
+  reducedMotion: boolean,
+  isWorking: boolean
 ) {
   const { x, y } = station;
-  const statusColor = stateHex(state);
+  const statusColor = stateColor(state, palette);
 
   // Conference table
-  ctx.fillStyle = "#141824";
+  ctx.fillStyle = palette.tableFill;
   ctx.fillRect(x - 54, y - 10, 108, 28);
-  ctx.strokeStyle = "#334155";
+  ctx.strokeStyle = palette.tableStroke;
   ctx.lineWidth = 1;
   ctx.strokeRect(x - 53.5, y - 9.5, 107, 27);
 
   // Centerpiece holo-verdict bar
-  ctx.fillStyle = "#090D16";
+  ctx.fillStyle = palette.screenBg;
   ctx.fillRect(x - 32, y - 4, 64, 16);
-  ctx.fillStyle = statusColor;
+  const verdictBarColor =
+    floorState.mode === "NIGHT_WATCH"
+      ? palette.neutral
+      : isWorking
+        ? palette.gold
+        : statusColor;
+  ctx.fillStyle = verdictBarColor;
   ctx.fillRect(x - 24, y + 2, 48, 3);
 
-  const animSpeed = state === "ACTIVE" ? 10 : 28;
+  const isDebating =
+    !reducedMotion &&
+    (floorState.mode === "SCAN_BURST" ||
+      (floorState.mode === "LIVE_PATROL" && isWorking));
+
+  // Bull vs Bear alternating debate sparks toward Chair verdict table
+  if (isDebating) {
+    const phase = (elapsedSec * 2.2) % 1;
+    const bullX = Math.round(x - 62 + phase * 30);
+    const bearX = Math.round(x + 62 - phase * 30);
+    ctx.fillStyle = palette.positive;
+    ctx.fillRect(bullX, y + 2, 5, 3);
+    ctx.fillStyle = palette.negative;
+    ctx.fillRect(bearX, y + 2, 5, 3);
+  }
+
+  const stepPeriod = isDebating || isWorking ? 0.22 : floorState.mode === "NIGHT_WATCH" ? 0.85 : 0.52;
+  const frameIdx = Math.floor(elapsedSec / stepPeriod) % 2;
   const frameMatrix =
-    Math.floor(tick / animSpeed) % 2 === 0 ? SPRITE_FRAME_0 : SPRITE_FRAME_1;
-  const bob =
-    !reducedMotion && Math.floor(tick / 34) % 2 === 0 ? 0 : 1;
+    isDebating && frameIdx === 0
+      ? SPRITE_FRAME_WORK
+      : frameIdx === 0
+        ? SPRITE_FRAME_0
+        : SPRITE_FRAME_1;
+  const bob = !reducedMotion && floorState.mode !== "NIGHT_WATCH" && frameIdx === 0 ? 0 : 1;
 
   // Bull advocate (left)
-  drawSprite(
-    ctx,
-    frameMatrix,
-    x - 84,
-    y - 4 + bob,
-    { T: "#059669", V: "#34D399", B: "#14261E" },
-    2
-  );
+  drawSprite(ctx, frameMatrix, x - 84, y - 4 + bob, palette.bullSprite, undefined, 2);
 
   // Bear advocate (right)
   drawSprite(
@@ -591,83 +705,142 @@ function drawCommitteeSuite(
     frameMatrix,
     x + 64,
     y - 4 + (bob === 0 ? 1 : 0),
-    { T: "#E11D48", V: "#FB7185", B: "#2A151D" },
+    palette.bearSprite,
+    undefined,
     2
   );
 
-  // Judge podium + Judge sprite (top center)
-  ctx.fillStyle = "#1E1B2E";
+  // Judge podium + Chair sprite (top center)
+  ctx.fillStyle = palette.podiumFill;
   ctx.fillRect(x - 18, y - 34, 36, 12);
-  ctx.strokeStyle = "#7E22CE";
+  ctx.strokeStyle = palette.podiumStroke;
   ctx.strokeRect(x - 17.5, y - 33.5, 35, 11);
   drawSprite(
     ctx,
-    frameMatrix,
+    isWorking ? SPRITE_FRAME_WORK : frameMatrix,
     x - 10,
     y - 52 + bob,
-    { T: station.trim, V: station.visor, B: station.body },
+    palette.sprites.investment_committee,
+    "investment_committee",
     2
   );
+
+  // Calm dim ambience over Committee room during NIGHT_WATCH
+  if (floorState.mode === "NIGHT_WATCH") {
+    ctx.fillStyle = palette.committeeDimWash;
+    ctx.fillRect(
+      station.hitBox.x + 1,
+      station.hitBox.y + 1,
+      station.hitBox.w - 2,
+      station.hitBox.h - 2
+    );
+  }
 }
 
 function drawRiskCoachSuite(
   ctx: CanvasRenderingContext2D,
   station: StationDef,
-  tick: number,
+  elapsedSec: number,
   state: AgentState,
-  reducedMotion: boolean
+  palette: FloorCanvasPalette,
+  floorState: FloorDerivedState,
+  reducedMotion: boolean,
+  isWorking: boolean
 ) {
   const { x, y } = station;
-  const statusColor = stateHex(state);
+  const statusColor = stateColor(state, palette);
+  const guard = floorState.positionGuard;
 
-  // Left-center Risk Telemetry Console
+  // Left-center Risk & Order Console
   const conX = x - 96;
   const conY = y - 32;
-  ctx.fillStyle = "#131722";
+  ctx.fillStyle = palette.deskFill;
   ctx.fillRect(conX, conY, 124, 36);
-  ctx.strokeStyle = "#273043";
+  ctx.strokeStyle = guard ? palette.padBorderGuardFocus : palette.deskStroke;
   ctx.lineWidth = 1;
   ctx.strokeRect(conX + 0.5, conY + 0.5, 123, 35);
 
-  // Heat gauge & drawdown bars
-  ctx.fillStyle = "#080B12";
+  // Screen well
+  ctx.fillStyle = palette.screenBg;
   ctx.fillRect(conX + 6, conY + 5, 112, 20);
-  ctx.fillStyle = "#10B981";
-  ctx.fillRect(conX + 10, conY + 9, 44, 4);
-  ctx.fillStyle = "#22D3EE";
-  ctx.fillRect(conX + 10, conY + 16, 68, 4);
-  ctx.fillStyle = statusColor;
-  ctx.fillRect(conX + 94, conY + 9, 18, 11);
+
+  if (guard) {
+    // Live SL -> Entry -> Live -> TP progress track directly on console display
+    const trackX = conX + 12;
+    const trackY = conY + 13;
+    const trackW = 80;
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(trackX, trackY, trackW, 4);
+
+    const fillColor =
+      guard.healthTone === "positive"
+        ? "#10B981"
+        : guard.healthTone === "negative"
+          ? "#F43F5E"
+          : "#F59E0B";
+    const fillW = Math.max(4, Math.round(trackW * guard.progress01));
+    ctx.fillStyle = fillColor;
+    ctx.fillRect(trackX, trackY, fillW, 4);
+
+    // SL & TP ticks
+    ctx.fillStyle = "#F43F5E";
+    ctx.fillRect(trackX - 1, trackY - 3, 2, 10);
+    ctx.fillStyle = "#10B981";
+    ctx.fillRect(trackX + trackW - 1, trackY - 3, 2, 10);
+
+    // Live cursor marker
+    ctx.fillStyle = "#FAFAFA";
+    ctx.fillRect(trackX + Math.min(trackW - 2, Math.max(0, fillW - 1)), trackY - 2, 3, 8);
+
+    // Guard beacon
+    ctx.fillStyle = fillColor;
+    ctx.fillRect(conX + 99, conY + 9, 13, 12);
+  } else {
+    // Standard flat 1-slot heat & risk cap bars
+    ctx.fillStyle = "#10B981";
+    ctx.fillRect(conX + 10, conY + 9, 44, 4);
+    ctx.fillStyle = "#C8A45D";
+    ctx.fillRect(conX + 10, conY + 16, 68, 4);
+    ctx.fillStyle = statusColor;
+    ctx.fillRect(conX + 94, conY + 9, 18, 11);
+  }
 
   // Right-side Memory Archive Terminal Rack
   const rackX = x + 42;
   const rackY = y - 38;
-  ctx.fillStyle = "#111827";
+  ctx.fillStyle = palette.rackFill;
   ctx.fillRect(rackX, rackY, 54, 48);
-  ctx.strokeStyle = "#1E293B";
+  ctx.strokeStyle = palette.rackStroke;
   ctx.strokeRect(rackX + 0.5, rackY + 0.5, 53, 47);
 
   for (let row = 0; row < 4; row += 1) {
-    const activeLed = ((Math.floor(tick / 12) + row) % 4) === 0;
-    ctx.fillStyle = activeLed ? "#22D3EE" : "#1E293B";
+    const activeLed = (Math.floor(elapsedSec * 2.5) + row) % 4 === 0;
+    ctx.fillStyle = activeLed ? (guard ? "#10B981" : palette.gold) : palette.screenMutedBar;
     ctx.fillRect(rackX + 6, rackY + 7 + row * 10, 6, 4);
-    ctx.fillStyle = "#334155";
+    ctx.fillStyle = palette.rackBar;
     ctx.fillRect(rackX + 16, rackY + 8 + row * 10, 32, 2);
   }
 
-  // Chief Risk & Coach sprite seated at console
-  const animSpeed = state === "ACTIVE" ? 10 : 28;
+  // Chief Risk & Order sprite
+  const stepPeriod = guard || isWorking ? 0.24 : floorState.mode === "NIGHT_WATCH" ? 0.85 : 0.55;
+  const frameIdx = Math.floor(elapsedSec / stepPeriod) % 2;
   const frameMatrix =
-    Math.floor(tick / animSpeed) % 2 === 0 ? SPRITE_FRAME_0 : SPRITE_FRAME_1;
-  const bob =
-    !reducedMotion && Math.floor(tick / 36) % 2 === 0 ? 0 : 1;
+    guard && frameIdx === 0
+      ? SPRITE_FRAME_WORK
+      : isWorking
+        ? SPRITE_FRAME_WORK
+        : frameIdx === 0
+          ? SPRITE_FRAME_0
+          : SPRITE_FRAME_1;
+  const bob = !reducedMotion && floorState.mode !== "NIGHT_WATCH" && frameIdx === 0 ? 0 : 1;
 
   drawSprite(
     ctx,
     frameMatrix,
     x - 44,
     y + 8 + bob,
-    { T: station.trim, V: station.visor, B: station.body },
+    palette.sprites.risk_coach,
+    "risk_coach",
     2
   );
 }
@@ -675,12 +848,9 @@ function drawRiskCoachSuite(
 export function PixelWarRoom({
   agents,
   latestRun,
-  latestRunsByMarket,
-  marketScope = "ALL",
-  onChangeMarketScope,
   macroRegime,
   cryptoTickers,
-  wsState = "connecting",
+  wsState = "offline",
   radarItems = [],
   activePicks = [],
   livePricesBySymbol = {},
@@ -691,19 +861,91 @@ export function PixelWarRoom({
   scanningKey,
   openPositionsCount = 0,
   replayStepIndex = -1,
+  funnel = null,
+  usDeskScan = null,
+  openDeskPosition = null,
+  memoryRows = [],
+  marketSession = null,
   onSelectAgent,
   onDispatchPatrol,
   onEnterReplay,
 }: PixelWarRoomProps) {
+  const { theme } = useTheme();
   const { playClick, playAlert, playPulse } = useTerminalAudio();
   const playPulseRef = useRef(playPulse);
   playPulseRef.current = playPulse;
+
+  const sectionRef = useRef<HTMLElement | null>(null);
   const canvasBoxRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const renderOnceRef = useRef<(() => void) | null>(null);
+
   const [hoveredId, setHoveredId] = useState<AgentId | null>(null);
-  const [dispatchMenuOpen, setDispatchMenuOpen] = useState(false);
   const [bubbleCycleTick, setBubbleCycleTick] = useState(0);
   const [isDesktop, setIsDesktop] = useState(false);
+  const [scanBurstActive, setScanBurstActive] = useState(false);
+  const [loopRunning, setLoopRunning] = useState(true);
+
+  const isTabVisibleRef = useRef(true);
+  const isInViewportRef = useRef(true);
+  const reducedMotionRef = useRef(false);
+  const prevRunIdRef = useRef<string | null | undefined>(undefined);
+  const scanBurstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const floorState = useMemo(
+    () =>
+      deriveFloorState({
+        marketSession,
+        isReplayMode,
+        scanningKey,
+        scanBurstActive,
+        usDeskScan,
+        openDeskPosition,
+        openPositionsCount,
+        livePricesBySymbol,
+        macroRegime,
+        funnel,
+        agents,
+      }),
+    [
+      marketSession,
+      isReplayMode,
+      scanningKey,
+      scanBurstActive,
+      usDeskScan,
+      openDeskPosition,
+      openPositionsCount,
+      livePricesBySymbol,
+      macroRegime,
+      funnel,
+      agents,
+    ]
+  );
+
+  // Trigger SCAN_BURST only when a subsequent non-null run_id replaces a previous non-null run_id
+  useEffect(() => {
+    const curRunId = latestRun?.run_id ?? null;
+    if (!curRunId) return;
+    if (!prevRunIdRef.current) {
+      prevRunIdRef.current = curRunId;
+      return;
+    }
+    if (curRunId !== prevRunIdRef.current && !isReplayMode) {
+      prevRunIdRef.current = curRunId;
+      setScanBurstActive(true);
+      if (scanBurstTimerRef.current !== null) {
+        clearTimeout(scanBurstTimerRef.current);
+      }
+      scanBurstTimerRef.current = setTimeout(() => {
+        setScanBurstActive(false);
+      }, 7000);
+    }
+    return () => {
+      if (scanBurstTimerRef.current !== null) {
+        clearTimeout(scanBurstTimerRef.current);
+      }
+    };
+  }, [latestRun?.run_id, isReplayMode]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -714,8 +956,10 @@ export function PixelWarRoom({
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
+  // Rotate real-data callouts only while visible & in viewport
   useEffect(() => {
     const id = window.setInterval(() => {
+      if (!isTabVisibleRef.current || !isInViewportRef.current) return;
       setBubbleCycleTick((t) => t + 1);
     }, 4000);
     return () => window.clearInterval(id);
@@ -736,6 +980,7 @@ export function PixelWarRoom({
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;
+        renderOnceRef.current?.();
       }
     };
 
@@ -749,11 +994,11 @@ export function PixelWarRoom({
     };
   }, []);
 
-  // Refs to feed latest React props into 60fps loop without restarting RAF
+  // Refs feeding latest props into RAF loop without tearing down canvas state
   const propsRef = useRef({
     agents,
-    macroRegime,
-    cryptoTickers,
+    floorState,
+    theme,
     selectedAgentId,
     hoveredId,
     isReplayMode,
@@ -762,8 +1007,8 @@ export function PixelWarRoom({
   });
   propsRef.current = {
     agents,
-    macroRegime,
-    cryptoTickers,
+    floorState,
+    theme,
     selectedAgentId,
     hoveredId,
     isReplayMode,
@@ -771,24 +1016,30 @@ export function PixelWarRoom({
     scanningKey,
   };
 
-  // Track replay/live event burst & packet animation
+  // Track replay/live event burst & per-station work timers
   const animStateRef = useRef<{
     lastEventKey: string | null;
     packetProgress: number;
     packetTargetIdx: number;
-    burstTicks: number;
+    burstTime: number;
     burstColor: string;
     burstX: number;
     burstY: number;
+    stationWorkUntil: number[];
+    elapsedSec: number;
   }>({
     lastEventKey: null,
     packetProgress: 1,
     packetTargetIdx: 0,
-    burstTicks: 0,
+    burstTime: 0,
     burstColor: "#10B981",
     burstX: 122,
     burstY: 114,
+    stationWorkUntil: new Array(STATIONS.length).fill(0),
+    elapsedSec: 0,
   });
+
+  const pulsePoolRef = useRef<WirePulseParticle[]>([]);
 
   useEffect(() => {
     if (!activeEvent) return;
@@ -798,323 +1049,513 @@ export function PixelWarRoom({
     const idx = STATIONS.findIndex((s) => s.id === activeEvent.agent_id);
     if (idx < 0) return;
 
-    animStateRef.current = {
-      lastEventKey: key,
-      packetProgress: 0,
-      packetTargetIdx: idx,
-      burstTicks: 28,
-      burstColor: stateHex(activeEvent.state),
-      burstX: STATIONS[idx].x,
-      burstY: STATIONS[idx].y - 16,
-    };
-  }, [activeEvent]);
+    const palette = getFloorCanvasPalette(theme);
+    animStateRef.current.lastEventKey = key;
+    animStateRef.current.packetProgress = 0;
+    animStateRef.current.packetTargetIdx = idx;
+    animStateRef.current.burstTime = 0.45;
+    animStateRef.current.burstColor = stateColor(activeEvent.state, palette);
+    animStateRef.current.burstX = STATIONS[idx].x;
+    animStateRef.current.burstY = STATIONS[idx].y - 16;
+    animStateRef.current.stationWorkUntil[idx] = animStateRef.current.elapsedSec + 1.0;
+    renderOnceRef.current?.();
+  }, [activeEvent, theme]);
 
+  // Burst cascade on SCAN_BURST activation
   useEffect(() => {
+    if (floorState.mode === "SCAN_BURST") {
+      const palette = getFloorCanvasPalette(theme);
+      spawnFunnelCascadePulses(
+        pulsePoolRef.current,
+        floorState.segmentDensities,
+        {
+          primary: palette.gold,
+          shadow: palette.info,
+          caution: palette.caution,
+        },
+        floorState.isMacroCashLocked
+      );
+    }
+  }, [floorState.mode, floorState.segmentDensities, floorState.isMacroCashLocked, theme]);
+
+  const drawFrame = useCallback((dtSec: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const p = propsRef.current;
+    const palette = getFloorCanvasPalette(p.theme);
+    const fs = p.floorState;
+    const agentById = new Map(p.agents.map((a) => [a.agent_id, a]));
+    const anim = animStateRef.current;
+    const reducedMotion = reducedMotionRef.current;
+    const elapsedSec = anim.elapsedSec;
+
+    ctx.setTransform(
+      canvas.width / LOGICAL_W,
+      0,
+      0,
+      canvas.height / LOGICAL_H,
+      0,
+      0
+    );
+    ctx.imageSmoothingEnabled = false;
+
+    // 1. Theme-matched Architectural Floor Base
+    ctx.fillStyle = palette.floorBg;
+    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+    // Subtle 24px architectural drafting grid
+    ctx.strokeStyle = palette.gridLine;
+    ctx.lineWidth = 1;
+    for (let gx = 0; gx <= LOGICAL_W; gx += 24) {
+      ctx.beginPath();
+      ctx.moveTo(gx + 0.5, 0);
+      ctx.lineTo(gx + 0.5, LOGICAL_H);
+      ctx.stroke();
+    }
+    for (let gy = 0; gy <= LOGICAL_H; gy += 24) {
+      ctx.beginPath();
+      ctx.moveTo(0, gy + 0.5);
+      ctx.lineTo(LOGICAL_W, gy + 0.5);
+      ctx.stroke();
+    }
+
+    // Left Zone: OPERATIONS TRADING FLOOR
+    ctx.fillStyle = palette.opsZoneBg;
+    ctx.fillRect(16, 16, 630, 328);
+    ctx.strokeStyle = palette.opsZoneBorder;
+    ctx.strokeRect(16.5, 16.5, 629, 327);
+
+    // Right Zone: GOVERNANCE SUITE
+    ctx.fillStyle = palette.govZoneBg;
+    ctx.fillRect(676, 16, 268, 328);
+    ctx.strokeStyle = palette.govZoneBorder;
+    ctx.strokeRect(676.5, 16.5, 267, 327);
+
+    // Horizontal divider between Room 07 and Room 08
+    ctx.strokeStyle = palette.govDivider;
+    ctx.beginPath();
+    ctx.moveTo(684, 184.5);
+    ctx.lineTo(936, 184.5);
+    ctx.stroke();
+
+    // Champagne Gold Glass Partition Wall (pass-through at y=104..124)
+    ctx.fillStyle = palette.glassFill;
+    ctx.fillRect(656, 16, 12, 88);
+    ctx.fillRect(656, 124, 12, 220);
+    ctx.strokeStyle = palette.glassStroke;
+    ctx.strokeRect(656.5, 16.5, 11, 87);
+    ctx.strokeRect(656.5, 124.5, 11, 219);
+    ctx.fillStyle = palette.glassPost;
+    ctx.fillRect(655, 16, 14, 4);
+    ctx.fillRect(655, 100, 14, 4);
+    ctx.fillRect(655, 124, 14, 4);
+    ctx.fillRect(655, 340, 14, 4);
+
+    // 2. Left Data Intake Node & Floor Conduits
+    ctx.fillStyle = palette.intakeNodeBg;
+    ctx.fillRect(8, 110, 8, 8);
+    ctx.fillStyle = palette.intakeNodeDot;
+    ctx.fillRect(11, 113, 2, 2);
+
+    ctx.strokeStyle = palette.conduitOuter;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(INTAKE_SEGMENT[0][0], INTAKE_SEGMENT[0][1]);
+    ctx.lineTo(INTAKE_SEGMENT[1][0], INTAKE_SEGMENT[1][1]);
+    ctx.stroke();
+    ctx.strokeStyle = palette.conduitActive;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const activeIdx = p.activeEvent
+      ? STATIONS.findIndex((s) => s.id === p.activeEvent?.agent_id)
+      : -1;
+
+    const liveActiveIdx = (() => {
+      if (p.isReplayMode) return activeIdx;
+      let highest = -1;
+      for (let i = 0; i < STATIONS.length; i += 1) {
+        if (agentById.get(STATIONS[i].id)?.state === "ACTIVE") {
+          highest = i;
+        }
+      }
+      if (highest >= 0) return highest;
+      if (p.scanningKey !== null) {
+        return Math.floor(elapsedSec * 1.4) % STATIONS.length;
+      }
+      return -1;
+    })();
+
+    for (let sIdx = 0; sIdx < CONDUIT_SEGMENTS.length; sIdx += 1) {
+      const seg = CONDUIT_SEGMENTS[sIdx];
+      const isIncomingActive = liveActiveIdx > 0 && liveActiveIdx === sIdx + 1;
+      const isTraversed = liveActiveIdx > sIdx + 1;
+      const isBarrierSegment = fs.isMacroCashLocked && sIdx === 1;
+
+      ctx.strokeStyle = palette.conduitOuter;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(seg[0][0], seg[0][1]);
+      for (let i = 1; i < seg.length; i += 1) {
+        ctx.lineTo(seg[i][0], seg[i][1]);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = isBarrierSegment
+        ? palette.conduitBlocked
+        : isIncomingActive
+          ? p.isReplayMode
+            ? palette.conduitReplay
+            : palette.conduitActive
+          : isTraversed
+            ? palette.conduitTraversed
+            : palette.conduitIdle;
+      ctx.lineWidth = isBarrierSegment ? 1.5 : 1;
+      ctx.stroke();
+    }
+
+    // Draw wire pulse packets (time-based 60fps movement)
+    stepAndDrawWirePulses(
+      ctx,
+      pulsePoolRef.current,
+      ALL_WIRE_SEGMENTS,
+      interpolatePolyline,
+      {
+        dtSec,
+        reducedMotion,
+        packetCoreColor: palette.packetCore,
+        isMacroCashLocked: fs.isMacroCashLocked && !p.isReplayMode,
+        blockedColor: palette.caution,
+        idleDotColor: palette.conduitActive,
+        onStationHit: (stationIdx) => {
+          if (stationIdx >= 0 && stationIdx < STATIONS.length) {
+            anim.stationWorkUntil[stationIdx] = elapsedSec + 0.6;
+          }
+        },
+      }
+    );
+
+    // Replay / Active Event Data Packet travelling into active station
+    if (anim.packetProgress < 1 && anim.packetTargetIdx > 0) {
+      const seg = CONDUIT_SEGMENTS[anim.packetTargetIdx - 1];
+      if (seg) {
+        const eased = 1 - Math.pow(1 - anim.packetProgress, 3);
+        const trailT = Math.max(0, eased - 0.09);
+        const [tx, ty] = interpolatePolyline(seg, trailT);
+        ctx.fillStyle = palette.gold;
+        ctx.fillRect(Math.round(tx) - 2, Math.round(ty) - 2, 4, 4);
+
+        const [px, py] = interpolatePolyline(seg, eased);
+        ctx.fillStyle = p.isReplayMode ? palette.caution : palette.info;
+        ctx.fillRect(Math.round(px) - 3, Math.round(py) - 3, 6, 6);
+        ctx.fillStyle = palette.packetCore;
+        ctx.fillRect(Math.round(px) - 1, Math.round(py) - 1, 2, 2);
+      }
+      if (!reducedMotion) {
+        anim.packetProgress = Math.min(1, anim.packetProgress + dtSec * 2.4);
+      } else {
+        anim.packetProgress = 1;
+      }
+    }
+
+    // 3. Draw 8 Workstations & Governance Rooms
+    for (let i = 0; i < STATIONS.length; i += 1) {
+      const st = STATIONS[i];
+      const agent = agentById.get(st.id);
+      const state: AgentState = agent?.state ?? "IDLE";
+      const isSelected = p.selectedAgentId === st.id;
+      const isHovered = p.hoveredId === st.id;
+      const isFiring = p.isReplayMode && p.activeEvent?.agent_id === st.id;
+      const isGateFocus = st.id === "gatekeeper" && fs.mode === "CASH_DEFENSE";
+      const isGuardFocus = st.id === "risk_coach" && fs.mode === "LIVE_POSITION_GUARD";
+      const isWorking = isFiring || Boolean(p.scanningKey) || anim.stationWorkUntil[i] > elapsedSec;
+
+      const { x: padX, y: padY, w: padW, h: padH } = st.hitBox;
+
+      ctx.fillStyle = isFiring
+        ? palette.padBgFiring
+        : isSelected
+          ? palette.padBgSelected
+          : isGateFocus
+            ? palette.padBgGateFocus
+            : isGuardFocus
+              ? palette.padBgGuardFocus
+              : isHovered
+                ? palette.padBgHover
+                : st.zone === "governance"
+                  ? palette.padBgGov
+                  : palette.padBgOps;
+      ctx.fillRect(padX, padY, padW, padH);
+
+      ctx.strokeStyle = isFiring
+        ? palette.padBorderFiring
+        : isSelected
+          ? palette.padBorderSelected
+          : isGateFocus
+            ? palette.padBorderGateFocus
+            : isGuardFocus
+              ? palette.padBorderGuardFocus
+              : isHovered
+                ? palette.padBorderHover
+                : st.zone === "governance"
+                  ? palette.padBorderGov
+                  : palette.padBorderOps;
+      ctx.lineWidth = isSelected || isFiring || isGateFocus || isGuardFocus ? 1.5 : 1;
+      ctx.strokeRect(padX + 0.5, padY + 0.5, padW - 1, padH - 1);
+
+      // Gentle perimeter radar ring on 01 SCOUT during NIGHT_WATCH
+      if (st.id === "scout" && fs.mode === "NIGHT_WATCH" && !reducedMotion) {
+        const ringT = (elapsedSec * 0.45) % 1;
+        const rSize = Math.round(14 + ringT * 28);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, (1 - ringT) * 0.5);
+        ctx.strokeStyle = palette.info;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(st.x - rSize, st.y - Math.round(rSize * 0.65), rSize * 2, Math.round(rSize * 1.3));
+        ctx.restore();
+      }
+
+      if (st.id === "investment_committee") {
+        drawCommitteeSuite(ctx, st, elapsedSec, state, palette, fs, reducedMotion, isWorking);
+      } else if (st.id === "risk_coach") {
+        drawRiskCoachSuite(ctx, st, elapsedSec, state, palette, fs, reducedMotion, isWorking);
+      } else {
+        drawOpsWorkstation(ctx, st, elapsedSec, state, palette, fs);
+
+        const phaseSec = (STATION_IDLE_PHASES[i] ?? 0) / 1000;
+        const stepPeriod = isWorking
+          ? 0.2
+          : fs.mode === "NIGHT_WATCH" && st.id !== "scout"
+            ? 0.85
+            : 0.5;
+        const frameIdx = Math.floor((elapsedSec + phaseSec) / stepPeriod) % 2;
+        const frameMatrix = isWorking && frameIdx === 0
+          ? SPRITE_FRAME_WORK
+          : frameIdx === 0
+            ? SPRITE_FRAME_0
+            : SPRITE_FRAME_1;
+        const idleBobY =
+          !isWorking && !reducedMotion && fs.mode !== "NIGHT_WATCH" && frameIdx === 0
+            ? 1
+            : 0;
+
+        drawSprite(
+          ctx,
+          frameMatrix,
+          st.x - 10,
+          st.y + 8 + idleBobY,
+          palette.sprites[st.id],
+          st.id,
+          2
+        );
+      }
+
+      // Crisp blinking console LED
+      const ledPeriod = fs.mode === "NIGHT_WATCH" ? 1.1 : 0.55;
+      if (!reducedMotion && Math.floor((elapsedSec + i * 0.2) / ledPeriod) % 2 === 0) {
+        ctx.fillStyle = stateColor(state, palette);
+        ctx.fillRect(padX + padW - 8, padY + 5, 3, 3);
+      }
+
+      // Hover inspect corner brackets
+      if (isHovered && !isFiring) {
+        ctx.fillStyle = palette.bracketColor;
+        ctx.fillRect(padX, padY, 6, 1);
+        ctx.fillRect(padX, padY, 1, 6);
+        ctx.fillRect(padX + padW - 6, padY, 6, 1);
+        ctx.fillRect(padX + padW - 1, padY, 1, 6);
+      }
+    }
+
+    // 4. Macro Barrier Gate on conduit 02 -> 03 whenever Gate 2 is locked
+    if (fs.isMacroCashLocked) {
+      drawMacroBarrierGate(ctx, elapsedSec, palette, fs.mode === "CASH_DEFENSE");
+    }
+
+    // 5. Pixel Particle Burst on Active Event Verdict
+    if (anim.burstTime > 0 && !reducedMotion) {
+      const progress = 1 - anim.burstTime / 0.45;
+      const spread = progress * 28;
+      ctx.fillStyle = anim.burstColor;
+      const dirs = [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+        [0, -1.3],
+        [1.3, 0],
+        [-1.3, 0],
+      ];
+      for (const [dx, dy] of dirs) {
+        ctx.fillRect(
+          Math.round(anim.burstX + dx * spread),
+          Math.round(anim.burstY + dy * spread),
+          3,
+          3
+        );
+      }
+      anim.burstTime = Math.max(0, anim.burstTime - dtSec);
+    }
+  }, []);
+
+  renderOnceRef.current = () => drawFrame(0.016);
+
+  // Instant static redraw when theme/selection/hover/mode updates while paused or reduced-motion
+  useEffect(() => {
+    renderOnceRef.current?.();
+  }, [theme, selectedAgentId, hoveredId, floorState]);
+
+  // 60fps Battery-Disciplined RAF Loop (visibilityState + IntersectionObserver + prefers-reduced-motion)
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (typeof window === "undefined") return;
+
+    const motionMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    reducedMotionRef.current = motionMq.matches;
+    isTabVisibleRef.current = document.visibilityState === "visible";
 
     let rafId = 0;
-    let tick = 0;
-    const pulsePool: WirePulseParticle[] = [];
-    let lastPulseAt = Date.now();
+    let lastFrameMs = 0;
+    let lastHeartbeatMs = Date.now();
+    let isRunning = false;
 
     const unsubscribeTicks = subscribeLiveTick((ev) => {
-      lastPulseAt = Date.now();
-      spawnWirePulse(pulsePool, ev.direction, false);
+      lastHeartbeatMs = Date.now();
+      const pal = getFloorCanvasPalette(propsRef.current.theme);
+      spawnWirePulse(pulsePoolRef.current, ev.direction, false, {
+        colorOverride:
+          ev.direction === "up"
+            ? pal.positive
+            : ev.direction === "down"
+              ? pal.negative
+              : pal.gold,
+      });
       playPulseRef.current();
     });
 
-    const render = () => {
-      const p = propsRef.current;
-      const agentById = new Map(p.agents.map((a) => [a.agent_id, a]));
-
-      ctx.setTransform(
-        canvas.width / LOGICAL_W,
-        0,
-        0,
-        canvas.height / LOGICAL_H,
-        0,
-        0
-      );
-      ctx.imageSmoothingEnabled = false;
-
-      // 1. Dark Obsidian Command Floor
-      ctx.fillStyle = "#070B14";
-      ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
-
-      // Subtle 24px architectural floor tile grid
-      ctx.strokeStyle = "#0E1525";
-      ctx.lineWidth = 1;
-      for (let gx = 0; gx <= LOGICAL_W; gx += 24) {
-        ctx.beginPath();
-        ctx.moveTo(gx + 0.5, 0);
-        ctx.lineTo(gx + 0.5, LOGICAL_H);
-        ctx.stroke();
+    const stopLoop = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
       }
-      for (let gy = 0; gy <= LOGICAL_H; gy += 24) {
-        ctx.beginPath();
-        ctx.moveTo(0, gy + 0.5);
-        ctx.lineTo(LOGICAL_W, gy + 0.5);
-        ctx.stroke();
-      }
-
-      // Left Zone: OPERATIONS TRADING FLOOR boundary
-      ctx.fillStyle = "rgba(15, 23, 42, 0.25)";
-      ctx.fillRect(16, 16, 630, 328);
-      ctx.strokeStyle = "#1E293B";
-      ctx.strokeRect(16.5, 16.5, 629, 327);
-
-      // Right Zone: GOVERNANCE GLASS SUITE floor
-      ctx.fillStyle = "#08121E";
-      ctx.fillRect(676, 16, 268, 328);
-      ctx.strokeStyle = "rgba(34, 211, 238, 0.22)";
-      ctx.strokeRect(676.5, 16.5, 267, 327);
-
-      // Horizontal glass divider between Room 07 and Room 08
-      ctx.strokeStyle = "rgba(34, 211, 238, 0.16)";
-      ctx.beginPath();
-      ctx.moveTo(684, 184.5);
-      ctx.lineTo(936, 184.5);
-      ctx.stroke();
-
-      // Translucent Teal Glass Partition Wall (with conduit pass-through at y=104..124)
-      ctx.fillStyle = "rgba(34, 211, 238, 0.10)";
-      ctx.fillRect(656, 16, 12, 88);
-      ctx.fillRect(656, 124, 12, 220);
-      ctx.strokeStyle = "rgba(34, 211, 238, 0.35)";
-      ctx.strokeRect(656.5, 16.5, 11, 87);
-      ctx.strokeRect(656.5, 124.5, 11, 219);
-      // Aluminum structural posts
-      ctx.fillStyle = "#334155";
-      ctx.fillRect(655, 16, 14, 4);
-      ctx.fillRect(655, 100, 14, 4);
-      ctx.fillRect(655, 124, 14, 4);
-      ctx.fillRect(655, 340, 14, 4);
-
-      // 2. Left Data Intake Node & Floor Conduits
-      ctx.fillStyle = "#164E63";
-      ctx.fillRect(8, 110, 8, 8);
-      ctx.fillStyle = "#38BDF8";
-      ctx.fillRect(11, 113, 2, 2);
-
-      ctx.strokeStyle = "#1F222B";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(INTAKE_SEGMENT[0][0], INTAKE_SEGMENT[0][1]);
-      ctx.lineTo(INTAKE_SEGMENT[1][0], INTAKE_SEGMENT[1][1]);
-      ctx.stroke();
-      ctx.strokeStyle = "#164E63";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      const activeIdx = p.activeEvent
-        ? STATIONS.findIndex((s) => s.id === p.activeEvent?.agent_id)
-        : -1;
-
-      const liveActiveIdx = (() => {
-        if (p.isReplayMode) return activeIdx;
-        let highest = -1;
-        for (let i = 0; i < STATIONS.length; i += 1) {
-          if (agentById.get(STATIONS[i].id)?.state === "ACTIVE") {
-            highest = i;
-          }
-        }
-        if (highest >= 0) return highest;
-        if (p.scanningKey !== null) {
-          return Math.floor(tick / 45) % STATIONS.length;
-        }
-        return -1;
-      })();
-
-      for (let sIdx = 0; sIdx < CONDUIT_SEGMENTS.length; sIdx += 1) {
-        const seg = CONDUIT_SEGMENTS[sIdx];
-        const isIncomingActive =
-          liveActiveIdx > 0 && liveActiveIdx === sIdx + 1;
-        const isTraversed = liveActiveIdx > sIdx + 1;
-
-        ctx.strokeStyle = isIncomingActive
-          ? p.isReplayMode
-            ? "#78350F"
-            : "#164E63"
-          : "#1F222B";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(seg[0][0], seg[0][1]);
-        for (let i = 1; i < seg.length; i += 1) {
-          ctx.lineTo(seg[i][0], seg[i][1]);
-        }
-        ctx.stroke();
-
-        ctx.strokeStyle = isIncomingActive
-          ? p.isReplayMode
-            ? "#F59E0B"
-            : "#22D3EE"
-          : isTraversed
-            ? "#0E7490"
-            : "#164E63";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-
-      if (!reducedMotion && Date.now() - lastPulseAt >= STANDBY_HEARTBEAT_MS) {
-        lastPulseAt = Date.now();
-        spawnWirePulse(pulsePool, "flat", true);
-      }
-      stepAndDrawWirePulses(
-        ctx,
-        pulsePool,
-        ALL_WIRE_SEGMENTS,
-        interpolatePolyline,
-        reducedMotion
-      );
-
-      // Replay / Active Event Data Packet travelling into active station
-      const anim = animStateRef.current;
-      if (anim.packetProgress < 1 && anim.packetTargetIdx > 0) {
-        const seg = CONDUIT_SEGMENTS[anim.packetTargetIdx - 1];
-        if (seg) {
-          const eased = 1 - Math.pow(1 - anim.packetProgress, 3);
-          const trailT = Math.max(0, eased - 0.08);
-          const [tx, ty] = interpolatePolyline(seg, trailT);
-          ctx.fillStyle = "rgba(34, 211, 238, 0.45)";
-          ctx.fillRect(Math.round(tx) - 2, Math.round(ty) - 2, 4, 4);
-
-          const [px, py] = interpolatePolyline(seg, eased);
-          ctx.fillStyle = p.isReplayMode ? "#F59E0B" : "#22D3EE";
-          ctx.fillRect(Math.round(px) - 3, Math.round(py) - 3, 6, 6);
-          ctx.fillStyle = "#FAFAFA";
-          ctx.fillRect(Math.round(px) - 1, Math.round(py) - 1, 2, 2);
-        }
-        if (!reducedMotion) {
-          anim.packetProgress = Math.min(1, anim.packetProgress + 0.045);
-        } else {
-          anim.packetProgress = 1;
-        }
-      }
-
-      // 3. Draw 8 Workstations & Executive Rooms
-      for (let i = 0; i < STATIONS.length; i += 1) {
-        const st = STATIONS[i];
-        const agent = agentById.get(st.id);
-        const state: AgentState = agent?.state ?? "IDLE";
-        const isSelected = p.selectedAgentId === st.id;
-        const isHovered = p.hoveredId === st.id;
-        const isFiring = p.isReplayMode && p.activeEvent?.agent_id === st.id;
-
-        const { x: padX, y: padY, w: padW, h: padH } = st.hitBox;
-
-        ctx.fillStyle = isFiring
-          ? "rgba(245, 158, 11, 0.12)"
-          : isSelected
-            ? "rgba(6, 182, 212, 0.10)"
-            : isHovered
-              ? "rgba(255, 255, 255, 0.04)"
-              : st.zone === "governance"
-                ? "#0A1424"
-                : "#0D111A";
-        ctx.fillRect(padX, padY, padW, padH);
-
-        ctx.strokeStyle = isFiring
-          ? "#F59E0B"
-          : isSelected
-            ? "#06B6D4"
-            : isHovered
-              ? "#64748B"
-              : st.zone === "governance"
-                ? "rgba(34, 211, 238, 0.25)"
-                : "#1E293B";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(padX + 0.5, padY + 0.5, padW - 1, padH - 1);
-
-        if (st.id === "investment_committee") {
-          drawCommitteeSuite(ctx, st, tick + i * 7, state, reducedMotion);
-        } else if (st.id === "risk_coach") {
-          drawRiskCoachSuite(ctx, st, tick + i * 7, state, reducedMotion);
-        } else {
-          drawOpsWorkstation(ctx, st, tick + i * 7, state);
-
-          const phase = STATION_IDLE_PHASES[i] ?? 0;
-          const animSpeed = isFiring || p.scanningKey ? 10 : 28;
-          const frameMatrix =
-            Math.floor((tick + phase) / animSpeed) % 2 === 0
-              ? SPRITE_FRAME_0
-              : SPRITE_FRAME_1;
-          const idleBobY =
-            !isFiring && !p.scanningKey && !reducedMotion
-              ? Math.floor((tick + phase) / 36) % 2 === 0
-                ? 0
-                : 1
-              : 0;
-
-          drawSprite(
-            ctx,
-            frameMatrix,
-            st.x - 10,
-            st.y + 8 + idleBobY,
-            { T: st.trim, V: st.visor, B: st.body },
-            2
-          );
-        }
-
-        // Crisp blinking console LED
-        if (!reducedMotion && Math.floor((tick + (STATION_IDLE_PHASES[i] ?? 0)) / 24) % 2 === 0) {
-          ctx.fillStyle = st.visor;
-          ctx.fillRect(padX + padW - 8, padY + 5, 3, 3);
-        }
-
-        // Hover inspect corner brackets
-        if (isHovered && !isFiring) {
-          ctx.fillStyle = "#22D3EE";
-          ctx.fillRect(padX, padY, 6, 1);
-          ctx.fillRect(padX, padY, 1, 6);
-          ctx.fillRect(padX + padW - 6, padY, 6, 1);
-          ctx.fillRect(padX + padW - 1, padY, 1, 6);
-        }
-      }
-
-      // 4. Pixel Particle Burst on Active Event Verdict
-      if (anim.burstTicks > 0 && !reducedMotion) {
-        const spread = (28 - anim.burstTicks) * 1.1;
-        ctx.fillStyle = anim.burstColor;
-        const dirs = [
-          [-1, -1],
-          [1, -1],
-          [-1, 1],
-          [1, 1],
-          [0, -1.3],
-          [1.3, 0],
-          [-1.3, 0],
-        ];
-        for (const [dx, dy] of dirs) {
-          ctx.fillRect(
-            Math.round(anim.burstX + dx * spread),
-            Math.round(anim.burstY + dy * spread),
-            3,
-            3
-          );
-        }
-        anim.burstTicks -= 1;
-      }
-
-      tick += 1;
-      if (!reducedMotion) {
-        rafId = window.requestAnimationFrame(render);
+      if (isRunning) {
+        isRunning = false;
+        setLoopRunning(false);
       }
     };
 
-    render();
+    const tick = (nowMs: number) => {
+      if (!isTabVisibleRef.current || !isInViewportRef.current || reducedMotionRef.current) {
+        stopLoop();
+        return;
+      }
+      const dtSec = lastFrameMs > 0 ? Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000)) : 1 / 60;
+      lastFrameMs = nowMs;
+      animStateRef.current.elapsedSec += dtSec;
+
+      const fs = propsRef.current.floorState;
+      const pal = getFloorCanvasPalette(propsRef.current.theme);
+      const heartbeatMs =
+        fs.mode === "SCAN_BURST"
+          ? 700
+          : fs.mode === "LIVE_PATROL" || fs.mode === "LIVE_POSITION_GUARD"
+            ? 1500
+            : fs.mode === "CASH_DEFENSE"
+              ? 2200
+              : STANDBY_HEARTBEAT_MS;
+
+      const nowEpoch = Date.now();
+      if (nowEpoch - lastHeartbeatMs >= heartbeatMs) {
+        lastHeartbeatMs = nowEpoch;
+        if (fs.mode === "SCAN_BURST") {
+          spawnFunnelCascadePulses(
+            pulsePoolRef.current,
+            fs.segmentDensities,
+            { primary: pal.gold, shadow: pal.info, caution: pal.caution },
+            fs.isMacroCashLocked && !propsRef.current.isReplayMode
+          );
+        } else if (fs.mode === "NIGHT_WATCH") {
+          // Calm low-energy Scout pulse only
+          spawnWirePulse(pulsePoolRef.current, "flat", true, {
+            colorOverride: pal.info,
+            segmentIndex: 0,
+            maxSegment: 1,
+            speedScale: 0.7,
+            isShadow: true,
+          });
+        } else {
+          // Standard flow + occasional subtle research/shadow trickle past macro barrier
+          const isShadowTrickle = fs.isMacroCashLocked && Math.random() < 0.35;
+          spawnWirePulse(pulsePoolRef.current, "flat", true, {
+            colorOverride: isShadowTrickle ? pal.info : pal.gold,
+            isShadow: isShadowTrickle,
+            speedScale: isShadowTrickle ? 0.75 : 1.0,
+          });
+        }
+      }
+
+      drawFrame(dtSec);
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const syncLoop = () => {
+      const shouldRun =
+        isTabVisibleRef.current &&
+        isInViewportRef.current &&
+        !reducedMotionRef.current;
+
+      if (shouldRun && !isRunning) {
+        isRunning = true;
+        lastFrameMs = 0;
+        setLoopRunning(true);
+        rafId = window.requestAnimationFrame(tick);
+      } else if (!shouldRun) {
+        stopLoop();
+        drawFrame(0.016);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      isTabVisibleRef.current = document.visibilityState === "visible";
+      syncLoop();
+    };
+
+    const onMotionChange = (e: MediaQueryListEvent) => {
+      reducedMotionRef.current = e.matches;
+      syncLoop();
+    };
+
+    let io: IntersectionObserver | null = null;
+    if (section && "IntersectionObserver" in window) {
+      io = new IntersectionObserver(
+        (entries) => {
+          const visible = entries.some((entry) => entry.isIntersecting);
+          isInViewportRef.current = visible;
+          syncLoop();
+        },
+        { threshold: 0.05 }
+      );
+      io.observe(section);
+    }
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    motionMq.addEventListener("change", onMotionChange);
+
+    // Initial paint & loop start
+    drawFrame(0.016);
+    syncLoop();
 
     return () => {
       unsubscribeTicks();
-      if (rafId) window.cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      motionMq.removeEventListener("change", onMotionChange);
+      io?.disconnect();
+      stopLoop();
     };
-  }, []);
+  }, [drawFrame]);
 
   function getStationAtPointer(
     clientX: number,
@@ -1183,112 +1624,121 @@ export function PixelWarRoom({
     return best;
   }, [approvedWatches, livePricesBySymbol]);
 
-  const liveTickTotal = useMemo(
-    () => cryptoTickers.reduce((sum, t) => sum + (t.tickSeq || 0), 0),
-    [cryptoTickers]
-  );
-
-  const btcTicker = useMemo(
-    () => cryptoTickers.find((t) => t.symbol === "BTC"),
-    [cryptoTickers]
-  );
-
   const topRadar = radarItems[0]
     ? {
         symbol: radarItems[0].symbol,
         distancePct: radarItems[0].distancePct,
         strategy: radarItems[0].strategy,
+        distanceAtr: radarItems[0].distanceAtr,
       }
     : null;
 
   const bubbleCtx = {
     agents,
+    floorState,
     macroRegime,
     latestRun,
+    usDeskScan,
+    funnel,
+    memoryRows,
     cryptoTickers,
     killSwitchActive,
     openPositionsCount,
     isReplayMode,
     activeEvent,
     replayStepIndex,
+    cycleTick: bubbleCycleTick,
     closestWatch,
     topRadar,
   };
 
+  const guard = floorState.positionGuard;
+
   return (
     <section
-      aria-label="24/7 Living Pixel-Art War Room"
-      className={`overflow-hidden rounded-lg border bg-[#070D19]/80 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-colors ${
-        isReplayMode ? "border-kairo-caution/35" : "border-slate-400/15"
+      ref={sectionRef}
+      aria-label="24/7 Living Pixel-Art Operations Floor"
+      data-testid="operations-floor-section"
+      data-floor-mode={floorState.mode}
+      data-theme-canvas={theme}
+      className={`kairo-bento-card overflow-hidden rounded-xl transition-[border-color] duration-200 ${
+        isReplayMode
+          ? "border-kairo-caution/50"
+          : floorState.mode === "LIVE_POSITION_GUARD"
+            ? "border-kairo-gold/55"
+            : ""
       }`}
     >
-      {/* War Room Header Bar + Boss Authority Controls */}
-      <div className="flex flex-col gap-3 border-b border-kairo-border px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+      {/* Header Bar + Controls */}
+      <div className="flex flex-col gap-3 border-b border-kairo-border bg-kairo-card px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            {isReplayMode ? (
-              <span className="inline-flex items-center gap-1.5 rounded border border-kairo-caution/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-caution">
-                <span className="h-1.5 w-1.5 rounded-full bg-kairo-caution kairo-heartbeat" />
-                REPLAY CHOREOGRAPHY
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 rounded border border-kairo-positive/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-positive">
-                <span className="h-1.5 w-1.5 rounded-full bg-kairo-positive kairo-heartbeat" />
-                24/7 WAR ROOM LIVE
+            <span
+              data-testid="warroom-floor-mode"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${floorModePillClass(floorState.mode)}`}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full ${floorModeDotClass(floorState.mode)} ${
+                  floorState.mode === "NIGHT_WATCH" ? "" : "kairo-heartbeat"
+                }`}
+              />
+              {floorState.label}
+            </span>
+
+            {floorState.isMacroCashLocked && floorState.mode !== "CASH_DEFENSE" && (
+              <span className="inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider kairo-tone-caution">
+                SPY G2 LOCKED
               </span>
             )}
+
             <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-kairo-ink-muted">
               You sleep, they never do.
             </span>
           </div>
-          <h1 className="mt-1 text-lg font-semibold tracking-tight text-kairo-ink">
+          <h1 className="mt-1 text-balance text-lg font-semibold tracking-tight text-kairo-ink">
             Autonomous Operations Floor
           </h1>
+          <p className="mt-0.5 font-mono text-[11px] text-kairo-ink-secondary">
+            {floorState.shortDescription}
+          </p>
         </div>
 
-        {/* Boss Controls & Status Readout */}
+        {/* Status Readout & Action Controls */}
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
           {!isReplayMode && (
             <div
               data-testid="warroom-market-scope"
-              className="inline-flex items-center gap-1.5 rounded-md border border-kairo-border bg-kairo-canvas px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-kairo-info"
+              className="inline-flex items-center gap-1.5 rounded-md border border-kairo-border bg-kairo-elevated px-2.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-kairo-info"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-kairo-positive" aria-hidden="true" />
               US EQUITIES
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3 rounded border border-kairo-border bg-kairo-canvas px-3 py-1.5 font-mono text-[11px] tabular-nums sm:justify-start">
-            <span>
+          <div className="flex items-center justify-between gap-3 whitespace-nowrap rounded-md border border-kairo-border bg-kairo-elevated px-3 py-1.5 font-mono text-[11px] tabular-nums sm:justify-start">
+            <span className="shrink-0 whitespace-nowrap">
               <span className="text-kairo-ink-muted">UNITS </span>
               <strong className="text-kairo-ink">
-                <AnimatedNumber
-                  value={reportingCount}
-                  format={{ maximumFractionDigits: 0 }}
-                  flashOnChange={false}
-                />
+                <span className="inline-block min-w-[0.75rem] text-center">{reportingCount}</span>
                 /8 (6+2)
               </strong>
             </span>
-            <span className="h-3 w-px bg-kairo-border" aria-hidden="true" />
-            <span>
+            <span className="h-3 w-px shrink-0 bg-kairo-border" aria-hidden="true" />
+            <span className="shrink-0 whitespace-nowrap">
               <span className="text-kairo-ink-muted">SIGNALS </span>
-              <strong className="text-kairo-positive">
-                <AnimatedNumber
-                  value={Math.max(
-                    latestRun?.active_pending_picks ?? 0,
-                    latestRun?.picks_created ?? 0
-                  )}
-                  format={{ maximumFractionDigits: 0 }}
-                  flashOnChange={false}
-                />
+              <strong className="inline-block min-w-[1.25rem] text-kairo-positive">
+                {Math.max(
+                  latestRun?.active_pending_picks ?? 0,
+                  latestRun?.picks_created ?? 0
+                )}
               </strong>
             </span>
-            <span className="h-3 w-px bg-kairo-border" aria-hidden="true" />
+            <span className="h-3 w-px shrink-0 bg-kairo-border" aria-hidden="true" />
             <span
-              className={
+              className={`shrink-0 whitespace-nowrap ${
                 killSwitchActive ? "font-semibold text-kairo-negative" : "text-kairo-positive"
-              }
+              }`}
             >
               {killSwitchActive ? "KILL HALT" : "GUARD OK"}
             </span>
@@ -1304,7 +1754,7 @@ export function PixelWarRoom({
               }}
               whileTap={{ scale: 0.97 }}
               transition={SNAPPY_SPRING}
-              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md bg-kairo-btn-primary px-3 py-2 font-mono text-[11px] font-semibold text-kairo-btn-primary-ink transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px] sm:w-auto sm:py-1.5"
+              className="kairo-btn-primary inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md px-3 py-2 font-mono text-[11px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[32px] sm:w-auto sm:py-1.5"
             >
               <svg
                 viewBox="0 0 16 16"
@@ -1317,17 +1767,21 @@ export function PixelWarRoom({
                 <polygon points="4,3 13,8 4,13" fill="currentColor" stroke="none" />
               </svg>
               <span className="truncate">
-                {scanningKey ? "PATROL RUNNING..." : "DISPATCH US PATROL"}
+                {scanningKey ? "PATROL RUNNING…" : "DISPATCH US PATROL"}
               </span>
             </motion.button>
 
             {!isReplayMode && (
               <motion.button
                 type="button"
-                onClick={() => onEnterReplay("US")}
+                data-testid="patrol-replay-btn"
+                onClick={() => {
+                  playClick();
+                  onEnterReplay("US");
+                }}
                 whileTap={{ scale: 0.97 }}
                 transition={SNAPPY_SPRING}
-                className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md border border-kairo-info/35 bg-cyan-500/10 px-3 py-2 font-mono text-[11px] font-semibold text-kairo-info transition-colors hover:border-cyan-400/60 hover:bg-cyan-500/20 sm:min-h-[32px] sm:w-auto sm:py-1.5"
+                className="kairo-gold-pill inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-md border px-3 py-2 font-mono text-[11px] font-semibold transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold sm:min-h-[32px] sm:w-auto sm:py-1.5"
               >
                 <svg
                   viewBox="0 0 16 16"
@@ -1351,11 +1805,15 @@ export function PixelWarRoom({
         </div>
       </div>
 
-      {/* HiDPI 2-Zone Quant Office Canvas + Crisp HTML Overlay Badges */}
-      <div className="bg-[#070B14] p-2 sm:p-3">
+      {/* HiDPI Dual-Theme Floorplan Canvas + Crisp Semantic HTML Overlays */}
+      <div className="bg-kairo-elevated/70 p-2 sm:p-3">
         <div
           ref={canvasBoxRef}
-          className="relative aspect-[960/360] w-full overflow-hidden rounded border border-[#1E293B]"
+          data-testid="operations-floor-canvas-frame"
+          data-loop-running={loopRunning ? "true" : "false"}
+          data-floor-mode={floorState.mode}
+          data-theme-canvas={theme}
+          className="relative aspect-[960/360] w-full overflow-hidden rounded-lg border border-kairo-border"
         >
           <canvas
             ref={canvasRef}
@@ -1382,18 +1840,18 @@ export function PixelWarRoom({
           />
 
           {/* Crisp Zone Headers */}
-          <div className="pointer-events-none absolute left-[2.4%] top-[2.5%] flex items-center gap-1.5 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-[#94A3B8] sm:gap-2 sm:text-[10px] sm:tracking-[0.14em]">
+          <div className="pointer-events-none absolute left-[2.4%] top-[2.5%] flex items-center gap-1.5 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-kairo-ink-secondary sm:gap-2 sm:text-[10px] sm:tracking-[0.14em]">
             <span className="sm:hidden">OPS</span>
             <span className="hidden sm:inline">OPERATIONS TRADING FLOOR</span>
-            <span className="rounded border border-slate-700/80 bg-[#0B1221]/90 px-1 py-0.5 text-[7px] text-[#64748B] sm:px-1.5 sm:text-[8px]">
+            <span className="rounded border border-kairo-border bg-kairo-card/90 px-1 py-0.5 text-[7px] text-kairo-ink-muted sm:px-1.5 sm:text-[8px]">
               01-06
             </span>
           </div>
 
-          <div className="pointer-events-none absolute right-[2.4%] top-[2.5%] flex items-center gap-1.5 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-kairo-info sm:right-auto sm:left-[71.5%] sm:gap-2 sm:text-[10px] sm:tracking-[0.14em]">
+          <div className="pointer-events-none absolute right-[2.4%] top-[2.5%] flex items-center gap-1.5 font-mono text-[8px] font-semibold uppercase tracking-[0.12em] text-kairo-gold sm:right-auto sm:left-[71.5%] sm:gap-2 sm:text-[10px] sm:tracking-[0.14em]">
             <span className="sm:hidden">GOV</span>
-            <span className="hidden sm:inline">GOVERNANCE GLASS SUITE</span>
-            <span className="rounded border border-kairo-info/35 bg-kairo-info/10 px-1 py-0.5 text-[7px] text-kairo-info sm:px-1.5 sm:text-[8px]">
+            <span className="hidden sm:inline">GOVERNANCE SUITE</span>
+            <span className="kairo-gold-pill rounded border px-1 py-0.5 text-[7px] sm:px-1.5 sm:text-[8px]">
               07-08
             </span>
           </div>
@@ -1413,23 +1871,23 @@ export function PixelWarRoom({
                   left: `${(st.x / LOGICAL_W) * 100}%`,
                   top: `${((st.hitBox.y + st.hitBox.h - 2) / LOGICAL_H) * 100}%`,
                 }}
-                className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded border px-1 py-0.5 font-mono text-[7px] font-semibold uppercase tracking-normal whitespace-nowrap sm:px-1.5 sm:text-[9px] sm:tracking-wider ${
+                className={`pointer-events-none absolute inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 whitespace-nowrap rounded border px-1 py-0.5 font-mono text-[7px] font-semibold uppercase tracking-normal shadow-xs sm:px-1.5 sm:text-[9px] sm:tracking-wider ${
                   isFiring
-                    ? "border-kairo-caution/35 bg-kairo-canvas/95 text-kairo-caution"
+                    ? "border-kairo-caution bg-kairo-card text-kairo-caution"
                     : isSelected || isHovered
-                      ? "border-kairo-info/35 bg-kairo-canvas/95 text-kairo-ink"
-                      : "border-[#1E293B] bg-[#070B14]/90 text-kairo-ink-secondary"
+                      ? "border-kairo-gold bg-kairo-card text-kairo-ink"
+                      : "border-kairo-border bg-kairo-card/95 text-kairo-ink"
                 }`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${stateDotClass(state)}`} />
-                <span className="text-[#64748B]">{st.stage}</span>
+                <span className="text-kairo-ink-muted">{st.stage}</span>
                 <span className="sm:hidden">{st.mobileLabel}</span>
                 <span className="hidden sm:inline">{st.label}</span>
               </div>
             );
           })}
 
-          {/* Speech Bubbles */}
+          {/* Rotating Real-Data Speech Bubbles (Zero Emojis) */}
           <AnimatePresence mode="popLayout">
             {visibleBubbleIds.map((agentId) => {
               const bubble = buildRealUnitBubbleText(agentId, bubbleCtx);
@@ -1442,7 +1900,7 @@ export function PixelWarRoom({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
                   transition={SNAPPY_SPRING}
-                  className={`pointer-events-none absolute z-10 max-w-[44%] truncate rounded border bg-kairo-canvas/95 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider whitespace-nowrap sm:max-w-none sm:text-[10px] ${BUBBLE_TONE_CLASSES[bubble.tone]}`}
+                  className={`pointer-events-none absolute z-10 max-w-[46%] truncate whitespace-nowrap rounded border bg-kairo-card/95 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider shadow-sm sm:max-w-none sm:text-[10px] ${BUBBLE_TONE_CLASSES[bubble.tone]}`}
                 >
                   {bubble.text}
                 </motion.div>
@@ -1451,16 +1909,21 @@ export function PixelWarRoom({
           </AnimatePresence>
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-kairo-border bg-kairo-canvas px-2.5 py-1.5 font-mono text-[10px] tabular-nums">
-          <div data-testid="warroom-ws-pulse" className="flex items-center gap-2">
+        {/* Status Strip */}
+        <div
+          data-testid="warroom-status-strip"
+          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-kairo-border bg-kairo-card px-3 py-1.5 font-mono text-[10px] tabular-nums"
+        >
+          <div data-testid="warroom-ws-pulse" className="flex flex-wrap items-center gap-2">
             {wsState === "offline" && cryptoTickers.length === 0 ? (
               <>
                 <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-kairo-positive" />
                 <span className="font-semibold text-kairo-positive">SUPABASE LIVE</span>
                 <span className="text-kairo-ink-muted">ZERO-WAKEUP</span>
-                {macroRegime?.us?.close != null && (
-                  <span className="text-kairo-ink-secondary">
-                    SPY {macroRegime.us.regime} ${macroRegime.us.close.toFixed(2)}
+                {(usDeskScan?.spy_close ?? macroRegime?.us?.close) != null && (
+                  <span translate="no" className="text-kairo-ink-secondary">
+                    SPY {usDeskScan?.desk_status ?? macroRegime?.us?.regime ?? "SYNC"} $
+                    {(usDeskScan?.spy_close ?? macroRegime?.us?.close ?? 0).toFixed(2)}
                   </span>
                 )}
               </>
@@ -1468,28 +1931,27 @@ export function PixelWarRoom({
               <>
                 <span
                   aria-hidden="true"
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    wsState === "live"
-                      ? "bg-kairo-positive kairo-heartbeat"
-                      : wsState === "offline"
-                        ? "bg-kairo-negative"
-                        : "bg-kairo-caution"
-                  }`}
+                  className="h-1.5 w-1.5 rounded-full bg-kairo-positive"
                 />
-                <span className="font-semibold text-kairo-ink">
-                  {wsState === "live" ? "WS LIVE" : wsState === "offline" ? "WS OFFLINE" : "WS SYNC"}
-                </span>
-                <span className="text-kairo-ink-muted">TICKS {liveTickTotal}</span>
-                {btcTicker?.price != null && (
-                  <span className="text-kairo-positive">
-                    BTC ${btcTicker.price.toLocaleString("en-US", { maximumFractionDigits: 0 })}
-                  </span>
-                )}
+                <span className="font-semibold text-kairo-ink">SYNCED</span>
               </>
             )}
           </div>
           <div data-testid="warroom-watch-readout" className="flex items-center gap-2 text-kairo-ink-secondary">
-            {approvedWatches.length > 0 ? (
+            {guard ? (
+              <span className="font-semibold text-kairo-ink">
+                GUARDING <span translate="no">{guard.symbol}</span>{" "}
+                <span
+                  className={
+                    guard.pnlPct >= 0 ? "text-kairo-positive" : "text-kairo-negative"
+                  }
+                >
+                  {guard.pnlPct >= 0 ? "+" : ""}
+                  {guard.pnlPct.toFixed(2)}%
+                </span>{" "}
+                ({Math.round(guard.progress01 * 100)}% SL-TP)
+              </span>
+            ) : approvedWatches.length > 0 ? (
               <span>
                 WATCHING {approvedWatches.length}
                 {closestWatch
@@ -1498,19 +1960,20 @@ export function PixelWarRoom({
               </span>
             ) : topRadar ? (
               <span>
-                RADAR LEAD {topRadar.symbol} (
-                {topRadar.strategy === "EMA_PULLBACK_SHORT" ? "SHORT" : "LONG"}){" "}
-                {topRadar.distancePct > 0 ? "+" : ""}
-                {topRadar.distancePct.toFixed(2)}%
+                RADAR LEAD <span translate="no">{topRadar.symbol}</span>{" "}
+                {typeof topRadar.distanceAtr === "number"
+                  ? `${topRadar.distanceAtr.toFixed(2)} ATR`
+                  : `${topRadar.distancePct > 0 ? "+" : ""}${topRadar.distancePct.toFixed(2)}%`}
               </span>
             ) : (
-              <span>0 ACTIVE WATCHES</span>
+              <span>1-SLOT FLAT | $184 FCD</span>
             )}
           </div>
         </div>
+
         <div className="pointer-events-none mt-1.5 flex items-center justify-between px-1 font-mono text-[10px] text-kairo-ink-muted">
           <span>
-            CLICK ANY WORKSTATION TO OPEN GLASS-BOX FORMULA INSPECTOR
+            CLICK ANY WORKSTATION TO OPEN GLASS-BOX INSPECTOR
           </span>
           <span className="hidden sm:inline" data-testid="pipeline-footer-legend">
             6+2 AUTONOMOUS PIPELINE: OPS FLOOR (01-06) -&gt; GOVERNANCE SUITE (07-08)
@@ -1518,9 +1981,10 @@ export function PixelWarRoom({
         </div>
       </div>
 
-      {/* Compact 8-Unit (4x2) Status Strip */}
+      {/* Compact 8-Unit (4x2) Status Summary Cards */}
       <motion.div
         aria-label="Unit Status Strip"
+        data-testid="warroom-agent-strip"
         variants={STAGGER_CONTAINER}
         initial="hidden"
         animate="visible"
@@ -1548,10 +2012,10 @@ export function PixelWarRoom({
               aria-pressed={isSelected}
               className={`relative flex min-h-[56px] min-w-0 flex-col justify-between gap-1.5 px-2.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kairo-gold sm:px-3 ${
                 isFiring
-                  ? "bg-amber-500/10"
+                  ? "bg-kairo-elevated"
                   : isSelected
                     ? "bg-kairo-elevated"
-                    : "bg-[#0D0E12] hover:bg-[#14161D]"
+                    : "bg-kairo-card hover:bg-kairo-elevated"
               }`}
             >
               {(isSelected || isFiring) && (
@@ -1559,7 +2023,7 @@ export function PixelWarRoom({
                   layoutId="warroom-active-unit"
                   transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
                   className={`absolute inset-x-0 top-0 h-0.5 ${
-                    isFiring ? "bg-kairo-caution" : "bg-kairo-info"
+                    isFiring ? "bg-kairo-caution" : "bg-kairo-gold"
                   }`}
                   aria-hidden="true"
                 />
@@ -1583,7 +2047,7 @@ export function PixelWarRoom({
               </div>
 
               <div className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
-                <span className="truncate font-semibold text-kairo-ink-secondary">
+                <span translate="no" className="truncate font-semibold text-kairo-ink-secondary">
                   {agent.last_ticker ?? "WATCH"}
                 </span>
                 {agent.state === "IDLE" &&

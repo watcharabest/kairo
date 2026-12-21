@@ -118,15 +118,23 @@ async function fetchFinnhubQuote(symbol: string, apiKey: string): Promise<LiveQu
       return cached?.value ?? null;
     }
     const tsSec = toPositiveNumber(payload.t);
+    const prevClose = toPositiveNumber(payload.pc);
+    const rawChangePct = toFiniteNumber(payload.dp);
+    const changePct =
+      rawChangePct !== null
+        ? rawChangePct
+        : prevClose !== null
+          ? Number((((price - prevClose) / prevClose) * 100).toFixed(2))
+          : null;
     const entry: LiveQuoteEntry = {
       symbol,
       price: Number(price.toFixed(4)),
       change: toFiniteNumber(payload.d),
-      changePct: toFiniteNumber(payload.dp),
+      changePct,
       open: toPositiveNumber(payload.o),
       high: toPositiveNumber(payload.h),
       low: toPositiveNumber(payload.l),
-      prevClose: toPositiveNumber(payload.pc),
+      prevClose,
       quoteTimeUtc: tsSec ? new Date(tsSec * 1000).toISOString() : null,
       source: "finnhub",
     };

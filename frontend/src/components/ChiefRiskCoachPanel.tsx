@@ -46,7 +46,7 @@ export function ChiefRiskCoachPanel({
       : "border-kairo-positive/35 bg-kairo-positive/10 text-kairo-positive";
 
   return (
-    <div className="rounded-lg border border-slate-400/15 bg-[#090D16]/90 p-3.5 font-mono text-xs">
+    <div className="rounded-lg border border-kairo-border bg-kairo-canvas p-3.5 font-mono text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kairo-border pb-2.5">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-ink-muted">
@@ -85,7 +85,7 @@ export function ChiefRiskCoachPanel({
           </span>
         </div>
         {summary && (
-          <p className="mt-2 border-t border-kairo-border pt-2 text-[11px] leading-relaxed text-[#D4D4D8]">
+          <p className="mt-2 border-t border-kairo-border pt-2 text-[11px] leading-relaxed text-kairo-ink">
             {summary}
           </p>
         )}
@@ -101,7 +101,7 @@ export function ChiefRiskCoachPanel({
             No closed-trade lessons recorded yet.
           </p>
         ) : (
-          <ul className="mt-2 space-y-1.5 text-[11px] text-[#D4D4D8]">
+          <ul className="mt-2 space-y-1.5 text-[11px] text-kairo-ink">
             {lessons.map((lesson, idx) => (
               <li key={idx} className="flex items-start gap-1.5">
                 <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-kairo-info" />
