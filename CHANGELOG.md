@@ -2,6 +2,18 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [0.9.4] - 2026-12-21
+
+US Conviction Desk ranker repair (`R5_CALM_PULLBACK_COMPOSITE` with deterministic `(-dist_ema20_atr, symbol)` tie-break), `09 Earnings Shield (K=5 US trading days)` via 1-call Finnhub Bulk + `yfinance` fallback on `U1_BASELINE`, Supabase migration `013_kairo_v094_earnings_shield.sql`, and `/desk` Earnings Shield transparency UI.
+
+### US Conviction Desk Ranker & Earnings Shield
+- Replaced `V2_REGIME_VOL_ONLY` + `tie_breaker_score` inside `backend/app/engine/us_conviction_desk.py` with `R5_CALM_PULLBACK_COMPOSITE`: equal-weight daily cross-sectional normalized rank (`0.5 * pct_rank_asc(atr_pct) + 0.5 * pct_rank_asc(dist_ema20_atr)`) with secondary deterministic tie-break `(-dist_ema20_atr, symbol)` (`0.00%` Rank #1 tie rate, `6/6` Wave 3b Hard Promotion Gates, Full PF `1.739`, IS `1.810` / OOS `1.507`, `98.5th` MC percentile, Jackknife Drop-2 PF `1.492`).
+- Added `09 Earnings Shield (K=5 US trading days)` (`is_blocked_by_earnings_shield`) applied strictly before ranking across `U1_BASELINE` (35 curated leaders). Same-day BMO announcements are allowed; same-day AMC/UNKNOWN and upcoming `1..5` NYSE trading days are blocked.
+- Added `get_bulk_upcoming_earnings()` (1-call Finnhub Bulk `/api/v1/calendar/earnings`, 6h cache) and `backend/app/services/earnings_shield.py` (`fetch_us_desk_earnings_map` with bounded `yfinance` `Ticker.calendar` fallback, `0` LLM calls, `0` extra Railway wakeups).
+- Strictly preserved `V0_BASELINE`, `kairo_paper_ledger`, and `SHADOW_CORE` isolation, and enforced `DEFAULT_US_WATCHLIST` (`U1_BASELINE`) in `jobs.py` when scanning the US Conviction Desk.
+- Added idempotent migration `supabase/migrations/013_kairo_v094_earnings_shield.sql` adding `ranker_code`, `earnings_shield_enabled`, `earnings_shield_window_td`, `earnings_shield_source`, `earnings_shield_blocked_count`, and `earnings_shield_blocked` to `kairo_us_desk_scans`.
+- Added `/desk` `09 EARNINGS SHIELD: ACTIVE (K=5 TD)` status pill and shielded-qualifiers banner with full Ivory & Champagne Gold Light and Obsidian Dark theme parity (zero emojis, zero passive Railway requests).
+
 ## [0.9.3] - 2026-12-21
 
 `/monitor` Ivory & Champagne Gold full theme parity, Market Tape EOD delta fix (removing broken dashed sparkline fallback), and Living 4-State Pixel Operations Floor (Agents 01-08).

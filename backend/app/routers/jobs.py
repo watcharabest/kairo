@@ -74,7 +74,11 @@ from app.services.model_cache import (
 )
 from app.services.proximity_store import persist_proximity_radar
 from app.services.settlement import SettlementSummary, settle_open_paper_trades
-from app.engine.us_conviction_desk import evaluate_us_desk_universe
+from app.engine.us_conviction_desk import (
+    evaluate_us_desk_cash_gate,
+    evaluate_us_desk_universe,
+)
+from app.services.earnings_shield import fetch_us_desk_earnings_map
 from app.services.shadow_ledger import (
     get_open_shadow_positions,
     get_open_shadow_symbols,
@@ -1151,6 +1155,9 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                                     slot_usd=settings.us_desk_default_slot_usd,
                                     risk_cap_pct=settings.us_desk_risk_cap_pct,
                                     min_share_price=settings.us_desk_min_share_price,
+                                    earnings_shield_enabled=settings.enable_us_desk_earnings_shield,
+                                    earnings_shield_window_td=settings.us_desk_earnings_shield_trading_days,
+                                    earnings_shield_source="standby_cash",
                                 ),
                             ),
                             "exit_check": check_us_desk_exits(
@@ -2306,12 +2313,41 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             and settings.enable_us_conviction_desk
             and benchmark_candles
         ):
+            if body.symbols:
+                us_desk_universe = dict(universe)
+            else:
+                us_desk_universe = {
+                    sym: universe[sym]
+                    for sym in DEFAULT_US_WATCHLIST
+                    if sym in universe
+                }
+                missing_u1 = [s for s in DEFAULT_US_WATCHLIST if s not in us_desk_universe]
+                if missing_u1:
+                    extra_u1, _, _ = fetch_us_candles_batch(missing_u1, period="6mo", interval="1d")
+                    us_desk_universe.update(extra_u1)
+
+            desk_gate = evaluate_us_desk_cash_gate(benchmark_candles)
+            earnings_map: dict[str, dict[str, Any]] = {}
+            shield_source = "disabled"
+            if settings.enable_us_desk_earnings_shield:
+                if desk_gate.allow_entries:
+                    earnings_map, shield_source = fetch_us_desk_earnings_map(
+                        sorted(us_desk_universe.keys()),
+                        window_trading_days=settings.us_desk_earnings_shield_trading_days,
+                    )
+                else:
+                    shield_source = "standby_cash"
+
             desk_scan = evaluate_us_desk_universe(
-                universe,
+                us_desk_universe,
                 benchmark_candles,
                 slot_usd=settings.us_desk_default_slot_usd,
                 risk_cap_pct=settings.us_desk_risk_cap_pct,
                 min_share_price=settings.us_desk_min_share_price,
+                earnings_map=earnings_map,
+                earnings_shield_enabled=settings.enable_us_desk_earnings_shield,
+                earnings_shield_window_td=settings.us_desk_earnings_shield_trading_days,
+                earnings_shield_source=shield_source,
             )
             us_desk_summary = {
                 **persist_us_desk_scan(db, run_id=run_id, scan_result=desk_scan),
@@ -2320,7 +2356,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                     settings=settings,
                     live_prices={
                         sym: float(bars[-1]["close"])
-                        for sym, bars in universe.items()
+                        for sym, bars in {**universe, **us_desk_universe}.items()
                         if bars
                     },
                 ),

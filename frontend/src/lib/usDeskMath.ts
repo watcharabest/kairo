@@ -8,11 +8,21 @@ export const DEFAULT_SLOT_USD = 184.0;
 export const DEFAULT_RISK_CAP_PCT = 0.06;
 export const MAX_CHASE_WARN_PCT = 0.03;
 
+export interface USDeskBlockedCandidate {
+  symbol: string;
+  earnings_date: string;
+  trading_days_to_earnings: number;
+  session?: string | null;
+  source?: string | null;
+  reason: string;
+}
+
 export interface USDeskScanRow {
   id: string;
   run_id: string | null;
   scan_date: string;
   sleeve_code: string;
+  ranker_code?: string;
   desk_status: "ACTIVE" | "CASH";
   cash_gate_reason: string;
   spy_close: number | null;
@@ -24,6 +34,11 @@ export interface USDeskScanRow {
   universe_count: number;
   eligible_count: number;
   candidates_count: number;
+  earnings_shield_enabled?: boolean;
+  earnings_shield_window_td?: number;
+  earnings_shield_source?: string;
+  earnings_shield_blocked_count?: number;
+  earnings_shield_blocked?: USDeskBlockedCandidate[];
   created_at: string;
 }
 

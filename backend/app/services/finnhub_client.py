@@ -26,6 +26,7 @@ NEWS_CACHE_TTL_SECONDS = 30.0 * 60.0  # 30 minutes
 _CACHE_LOCK = threading.Lock()
 _QUOTE_CACHE: dict[str, tuple[float, float | None]] = {}
 _EARNINGS_CACHE: dict[tuple[str, int], tuple[float, dict[str, Any] | None]] = {}
+_BULK_EARNINGS_CACHE: dict[tuple[str, int], tuple[float, dict[str, dict[str, Any]]]] = {}
 _NEWS_CACHE: dict[tuple[str, int, int], tuple[float, list[dict[str, Any]]]] = {}
 
 _WARN_LOCK = threading.Lock()
@@ -101,6 +102,7 @@ def clear_finnhub_caches() -> None:
     with _CACHE_LOCK:
         _QUOTE_CACHE.clear()
         _EARNINGS_CACHE.clear()
+        _BULK_EARNINGS_CACHE.clear()
         _NEWS_CACHE.clear()
     with _WARN_LOCK:
         _WARNED_KEYS.clear()
@@ -314,6 +316,79 @@ def get_upcoming_earnings(
             dict(nearest) if nearest is not None else None,
         )
     return dict(nearest) if nearest is not None else None
+
+
+def get_bulk_upcoming_earnings(
+    lookahead_days: int = 14,
+    *,
+    api_key: str | None = None,
+    as_of_date: date | None = None,
+    timeout: float = FINNHUB_TIMEOUT_SECONDS,
+    transport: httpx.BaseTransport | None = None,
+) -> tuple[dict[str, dict[str, Any]], bool]:
+    """Fetch upcoming US earnings calendar across all tickers in 1 HTTP call (cached 6h).
+
+    Returns (earliest_by_symbol, fetch_ok). Never raises on errors or missing key.
+    """
+    key = _resolve_api_key(api_key)
+    if not key:
+        _warn_once(
+            "missing_api_key",
+            "FINNHUB_API_KEY is not configured; Finnhub quotes, earnings, and news disabled.",
+        )
+        return {}, False
+
+    today = as_of_date or datetime.now(timezone.utc).date()
+    clamped_days = max(1, min(60, int(lookahead_days)))
+    cache_key = (today.isoformat(), clamped_days)
+    now_mono = time.monotonic()
+    with _CACHE_LOCK:
+        cached = _BULK_EARNINGS_CACHE.get(cache_key)
+        if cached is not None and (now_mono - cached[0]) <= EARNINGS_CACHE_TTL_SECONDS:
+            return {sym: dict(val) for sym, val in cached[1].items()}, True
+
+    end_date = today + timedelta(days=clamped_days)
+    payload = _request_json(
+        "calendar/earnings",
+        {
+            "from": today.isoformat(),
+            "to": end_date.isoformat(),
+        },
+        api_key=key,
+        timeout=timeout,
+        transport=transport,
+    )
+    if not isinstance(payload, dict) or not isinstance(payload.get("earningsCalendar"), list):
+        return {}, False
+
+    by_symbol: dict[str, dict[str, Any]] = {}
+    for item in payload["earningsCalendar"]:
+        if not isinstance(item, dict):
+            continue
+        sym = str(item.get("symbol") or "").upper().strip()
+        if not sym:
+            continue
+        parsed_date = _parse_iso_date(item.get("date"))
+        if parsed_date is None or parsed_date < today:
+            continue
+        raw_hour = str(item.get("hour") or "").strip().lower()
+        hour_val = raw_hour if raw_hour in ("bmo", "amc", "dmh") else (raw_hour or None)
+        existing = by_symbol.get(sym)
+        if existing is None or parsed_date.isoformat() < str(existing["date"]):
+            by_symbol[sym] = {
+                "symbol": sym,
+                "date": parsed_date.isoformat(),
+                "hour": hour_val,
+                "eps_estimate": _finite_float_or_none(item.get("epsEstimate")),
+                "source": "finnhub_bulk",
+            }
+
+    with _CACHE_LOCK:
+        _BULK_EARNINGS_CACHE[cache_key] = (
+            time.monotonic(),
+            {sym: dict(val) for sym, val in by_symbol.items()},
+        )
+    return by_symbol, True
 
 
 def get_company_news(

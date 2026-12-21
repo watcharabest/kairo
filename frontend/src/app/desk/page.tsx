@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import { ClosePositionModal, ConfirmFillModal } from "@/components/desk/DeskModals";
 import { PositionTrackBar } from "@/components/desk/PositionTrackBar";
 import { SpyTrendSparkline } from "@/components/desk/SpyTrendSparkline";
@@ -111,6 +111,24 @@ function buildDemoFixtures(mode: "active" | "cash" | "open") {
     universe_count: 35,
     eligible_count: 35,
     candidates_count: mode === "cash" ? 0 : 3,
+    ranker_code: "R5_CALM_PULLBACK_COMPOSITE",
+    earnings_shield_enabled: true,
+    earnings_shield_window_td: 5,
+    earnings_shield_source: mode === "cash" ? "standby_cash" : "finnhub_bulk",
+    earnings_shield_blocked_count: mode === "cash" ? 0 : 1,
+    earnings_shield_blocked:
+      mode === "cash"
+        ? []
+        : [
+            {
+              symbol: "NVDA",
+              earnings_date: "2026-12-23",
+              trading_days_to_earnings: 3,
+              session: "amc",
+              source: "finnhub_bulk",
+              reason: "Earnings on 2026-12-23 (3 US trading days away <= K=5 shield)",
+            },
+          ],
     created_at: "2026-12-18T14:47:12Z",
   };
 
@@ -577,6 +595,13 @@ function USConvictionDeskContent() {
 
   const maxRiskUsd = slotUsd * DEFAULT_RISK_CAP_PCT;
   const sessionInfo = liveFeed.session;
+  const shieldEnabled = latestScan?.earnings_shield_enabled ?? true;
+  const shieldWindowTd = latestScan?.earnings_shield_window_td ?? 5;
+  const shieldBlockedList = Array.isArray(latestScan?.earnings_shield_blocked)
+    ? latestScan.earnings_shield_blocked
+    : [];
+  const shieldBlockedCount =
+    latestScan?.earnings_shield_blocked_count ?? shieldBlockedList.length;
   const quoteSourceBadge = demoMode
     ? "Demo Fixture"
     : liveFeed.source === "finnhub"
@@ -620,6 +645,27 @@ function USConvictionDeskContent() {
             </span>
             <span className="font-mono text-[10px] tabular-nums text-kairo-ink-muted">
               {sessionInfo.nyTimeLabel}
+            </span>
+            <span
+              data-testid="earnings-shield-badge"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                !shieldEnabled
+                  ? "border-kairo-border bg-kairo-elevated text-kairo-ink-muted"
+                  : shieldBlockedCount > 0
+                    ? "kairo-tone-caution"
+                    : "kairo-tone-positive"
+              }`}
+            >
+              {shieldBlockedCount > 0 ? (
+                <ShieldAlert aria-hidden="true" className="h-3 w-3 shrink-0" />
+              ) : (
+                <ShieldCheck aria-hidden="true" className="h-3 w-3 shrink-0" />
+              )}
+              {shieldEnabled
+                ? `09 EARNINGS SHIELD: ACTIVE (K=${shieldWindowTd} TD)${
+                    shieldBlockedCount > 0 ? ` · ${shieldBlockedCount} BLOCKED` : ""
+                  }`
+                : "09 EARNINGS SHIELD: OFF"}
             </span>
           </div>
           <h1 className="text-balance text-xl font-semibold tracking-tight text-kairo-ink sm:text-2xl">
@@ -1134,8 +1180,8 @@ function USConvictionDeskContent() {
               Ranked Conviction Board
             </h2>
             <p className="mt-0.5 text-xs text-kairo-ink-muted">
-              Regime + Volume ranker · 6% max risk cap on {formatUsd(slotUsd)} slot · Price &gt;=
-              $6.67 · Max 1 open position
+              R5 Calm Pullback ranker · 09 Earnings Shield (K={shieldWindowTd} td) · 6% max risk
+              cap on {formatUsd(slotUsd)} slot · Price &gt;= $6.67 · Max 1 open position
             </p>
           </div>
           {slotBusy && (
@@ -1144,6 +1190,36 @@ function USConvictionDeskContent() {
             </span>
           )}
         </div>
+
+        {shieldEnabled && shieldBlockedList.length > 0 && (
+          <div
+            data-testid="earnings-shield-blocked-panel"
+            className="kairo-tone-caution flex flex-col gap-2 border-b border-kairo-border px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:px-5"
+          >
+            <div className="flex items-start gap-2 sm:items-center">
+              <ShieldAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 sm:mt-0" />
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider">
+                Shielded from Ranking ({shieldBlockedList.length})
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
+              {shieldBlockedList.map((blk) => (
+                <span
+                  key={`${blk.symbol}-${blk.earnings_date}`}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-current/25 bg-kairo-card/70 px-2 py-0.5 text-kairo-ink"
+                  title={blk.reason}
+                >
+                  <span translate="no" className="font-semibold">
+                    {blk.symbol}
+                  </span>
+                  <span className="text-kairo-ink-secondary">
+                    Earnings {blk.earnings_date} ({blk.trading_days_to_earnings} td)
+                  </span>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         {candidates.length === 0 ? (
           <div className="px-4 py-10 text-center text-xs text-kairo-ink-secondary">

@@ -6,10 +6,12 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from app.engine.rules.ema_pullback import compute_atr, compute_ema, compute_rsi
-from app.engine.us_calendar import add_us_trading_days
+from app.engine.us_calendar import add_us_trading_days, count_us_trading_days_between
 
-# Frozen v0.9.0 Wave 1c specification constants (DO NOT ALTER MATH)
+# Frozen v0.9.4 US Conviction Desk constants (R5 Calm Pullback + 09 Earnings Shield K=5)
 US_DESK_SLEEVE_CODE = "US_DESK_U1_US_TREND_CONT"
+US_DESK_RANKER_CODE = "R5_CALM_PULLBACK_COMPOSITE"
+DEFAULT_EARNINGS_SHIELD_TRADING_DAYS = 5
 DIME_MIN_SHARE_PRICE_USD = 6.67
 DIME_FEE_RATE_PER_SIDE = 0.001605  # 0.15% + 7% VAT
 SL_ATR_MULT = 2.0
@@ -57,13 +59,27 @@ class USDeskCandidate(BaseModel):
     indicators: dict[str, Any] = Field(default_factory=dict)
 
 
+class USDeskBlockedCandidate(BaseModel):
+    symbol: str
+    earnings_date: str
+    trading_days_to_earnings: int
+    session: str | None = None
+    source: str = "finnhub_bulk"
+    reason: str
+
+
 class USDeskScanResult(BaseModel):
     sleeve_code: str = US_DESK_SLEEVE_CODE
+    ranker_code: str = US_DESK_RANKER_CODE
     scan_date: str
     desk_status: Literal["ACTIVE", "CASH"]
     cash_gate: USDeskCashGate
     universe_count: int = 0
     eligible_count: int = 0
+    earnings_shield_enabled: bool = True
+    earnings_shield_window_td: int = DEFAULT_EARNINGS_SHIELD_TRADING_DAYS
+    earnings_shield_source: str = "none"
+    earnings_shield_blocked: list[USDeskBlockedCandidate] = Field(default_factory=list)
     candidates: list[USDeskCandidate] = Field(default_factory=list)
 
 
@@ -208,6 +224,60 @@ def compute_cap_risk_sizing(
     }
 
 
+def compute_pct_ranks_asc(values: list[float]) -> list[float]:
+    """Normalized percentile rank in [0, 1] where SMALLEST value scores 1.0 (average rank on ties)."""
+    n = len(values)
+    if n <= 1:
+        return [1.0] * n
+    indexed = sorted(enumerate(values), key=lambda pair: pair[1])
+    out = [0.0] * n
+    i = 0
+    while i < n:
+        j = i
+        while j + 1 < n and indexed[j + 1][1] == indexed[i][1]:
+            j += 1
+        avg_pos = (i + j) / 2.0
+        score = 1.0 - (avg_pos / (n - 1))
+        for k in range(i, j + 1):
+            out[indexed[k][0]] = score
+        i = j + 1
+    return out
+
+
+def is_blocked_by_earnings_shield(
+    scan_date: date,
+    earnings_entry: dict[str, Any] | None,
+    *,
+    window_trading_days: int = DEFAULT_EARNINGS_SHIELD_TRADING_DAYS,
+) -> tuple[bool, int | None, str | None]:
+    """Strictly causal 09 Earnings Shield check (0 LLM calls).
+
+    Returns (blocked, trading_days_to_earnings, earnings_date_iso).
+    Same-day BMO announcements are allowed (already occurred before close).
+    Same-day AMC/UNKNOWN and upcoming 1..K NYSE trading days are blocked.
+    """
+    if not isinstance(earnings_entry, dict):
+        return False, None, None
+    raw_date = str(earnings_entry.get("date") or "").strip()[:10]
+    if not raw_date:
+        return False, None, None
+    try:
+        ed = date.fromisoformat(raw_date)
+    except ValueError:
+        return False, None, None
+    if ed < scan_date:
+        return False, None, None
+    if ed == scan_date:
+        session = str(earnings_entry.get("hour") or earnings_entry.get("session") or "").strip().lower()
+        if session == "bmo":
+            return False, 0, ed.isoformat()
+        return True, 0, ed.isoformat()
+    td = count_us_trading_days_between(scan_date, ed)
+    if 1 <= td <= max(0, int(window_trading_days)):
+        return True, td, ed.isoformat()
+    return False, td, ed.isoformat()
+
+
 def evaluate_us_desk_universe(
     universe: dict[str, list[dict[str, Any]]],
     spy_candles: list[dict[str, Any]],
@@ -216,12 +286,21 @@ def evaluate_us_desk_universe(
     slot_usd: float = DEFAULT_SLOT_USD,
     risk_cap_pct: float = DEFAULT_RISK_CAP_PCT,
     min_share_price: float = DIME_MIN_SHARE_PRICE_USD,
+    earnings_map: dict[str, dict[str, Any]] | None = None,
+    earnings_shield_enabled: bool = True,
+    earnings_shield_window_td: int = DEFAULT_EARNINGS_SHIELD_TRADING_DAYS,
+    earnings_shield_source: str = "none",
 ) -> USDeskScanResult:
-    """Evaluate frozen US_DESK_U1_US_TREND_CONT across a US daily OHLCV universe (0 LLM calls)."""
+    """Evaluate US_DESK_U1_US_TREND_CONT with R5 Calm Pullback Ranker & 09 Earnings Shield (0 LLM calls)."""
     gate = evaluate_us_desk_cash_gate(spy_candles)
     resolved_date = scan_date or (
         str(spy_candles[-1].get("timestamp") or "")[:10] if spy_candles else date.today().isoformat()
     )
+    try:
+        resolved_date_obj = date.fromisoformat(resolved_date[:10])
+    except ValueError:
+        resolved_date_obj = date.today()
+
     if not gate.allow_entries:
         return USDeskScanResult(
             scan_date=resolved_date,
@@ -229,11 +308,17 @@ def evaluate_us_desk_universe(
             cash_gate=gate,
             universe_count=len(universe),
             eligible_count=0,
+            ranker_code=US_DESK_RANKER_CODE,
+            earnings_shield_enabled=earnings_shield_enabled,
+            earnings_shield_window_td=earnings_shield_window_td,
+            earnings_shield_source=earnings_shield_source,
+            earnings_shield_blocked=[],
             candidates=[],
         )
 
     spy_roc60 = float(gate.spy_roc60 or 0.0)
     raw_candidates: list[dict[str, Any]] = []
+    blocked_candidates: list[USDeskBlockedCandidate] = []
     eligible_count = 0
 
     for sym, candles in sorted(universe.items()):
@@ -281,13 +366,36 @@ def evaluate_us_desk_universe(
         if planned_sl <= 0.0:
             continue
 
+        # 09 Earnings Shield (K=5 US trading days) applied BEFORE cross-sectional ranking
+        if earnings_shield_enabled and earnings_map:
+            ev_entry = earnings_map.get(clean_sym)
+            blocked, td_away, ev_date = is_blocked_by_earnings_shield(
+                resolved_date_obj,
+                ev_entry,
+                window_trading_days=earnings_shield_window_td,
+            )
+            if blocked and ev_date is not None and td_away is not None:
+                ev_session = str(
+                    (ev_entry or {}).get("hour") or (ev_entry or {}).get("session") or ""
+                ).strip().lower() or None
+                ev_src = str((ev_entry or {}).get("source") or earnings_shield_source or "finnhub_bulk")
+                blocked_candidates.append(
+                    USDeskBlockedCandidate(
+                        symbol=clean_sym,
+                        earnings_date=ev_date,
+                        trading_days_to_earnings=td_away,
+                        session=ev_session,
+                        source=ev_src,
+                        reason=f"Earnings on {ev_date} ({td_away} US trading day{'s' if td_away != 1 else ''} away <= K={earnings_shield_window_td} shield)",
+                    )
+                )
+                continue
+
         prior_vols = volumes[-21:-1] if len(volumes) >= 21 else volumes[:-1]
         vol_sma20 = (sum(prior_vols) / len(prior_vols)) if prior_vols else 0.0
         vol_ratio = (volumes[-1] / vol_sma20) if vol_sma20 > 0.0 else 1.0
 
         stock_vol_score = round(_compute_stock_volume_score(vol_ratio), 2)
-        conviction_score = round(((gate.macro_regime_score + stock_vol_score) / 30.0) * 100.0, 2)
-        tie_breaker = _compute_tie_breaker_score(vol_ratio, rs_60)
         sizing = compute_cap_risk_sizing(
             entry_price=close,
             stop_loss=planned_sl,
@@ -308,10 +416,10 @@ def evaluate_us_desk_universe(
                 "planned_sl": planned_sl,
                 "planned_tp": planned_tp,
                 "stop_dist_pct": sizing["stop_dist_pct"],
-                "conviction_score": conviction_score,
+                "conviction_score": 0.0,
                 "macro_regime_score": gate.macro_regime_score,
                 "stock_volume_score": stock_vol_score,
-                "tie_breaker_score": tie_breaker,
+                "tie_breaker_score": round(-dist_atr, 4),
                 "suggested_notional_usd": sizing["notional_usd"],
                 "suggested_shares": sizing["shares"],
                 "suggested_risk_usd": sizing["risk_usd"],
@@ -322,23 +430,49 @@ def evaluate_us_desk_universe(
                     "roc20": round(roc20, 4),
                     "roc60": round(roc60, 4),
                     "dist_ema20_atr": round(dist_atr, 3),
+                    "ranker_code": US_DESK_RANKER_CODE,
                 },
+                "_raw_atr_pct": atr_pct,
+                "_raw_dist_atr": dist_atr,
+                "_r5_composite": 0.0,
             }
         )
 
+    if raw_candidates:
+        calm_ranks = compute_pct_ranks_asc([c["_raw_atr_pct"] for c in raw_candidates])
+        pullback_ranks = compute_pct_ranks_asc([c["_raw_dist_atr"] for c in raw_candidates])
+        for idx, row in enumerate(raw_candidates):
+            r5_comp = 0.5 * calm_ranks[idx] + 0.5 * pullback_ranks[idx]
+            row["_r5_composite"] = r5_comp
+            row["conviction_score"] = round(r5_comp * 100.0, 2)
+            row["tie_breaker_score"] = round(-row["_raw_dist_atr"], 4)
+            row["indicators"]["r5_calm_rank"] = round(calm_ranks[idx], 4)
+            row["indicators"]["r5_pullback_rank"] = round(pullback_ranks[idx], 4)
+            row["indicators"]["r5_composite"] = round(r5_comp, 4)
+
+    # Pre-Flight-verified v0.9.4 sort: R5 composite desc, secondary (-dist_ema20_atr, symbol)
     raw_candidates.sort(
-        key=lambda c: (-c["conviction_score"], -c["tie_breaker_score"], c["symbol"])
+        key=lambda c: (-c["_r5_composite"], -c["_raw_dist_atr"], c["symbol"])
     )
     ranked = [
-        USDeskCandidate(rank=idx, **row)
+        USDeskCandidate(
+            rank=idx,
+            **{k: v for k, v in row.items() if not k.startswith("_")},
+        )
         for idx, row in enumerate(raw_candidates, start=1)
     ]
+    blocked_candidates.sort(key=lambda b: (b.trading_days_to_earnings, b.symbol))
     return USDeskScanResult(
         scan_date=resolved_date,
         desk_status="ACTIVE",
         cash_gate=gate,
         universe_count=len(universe),
         eligible_count=eligible_count,
+        ranker_code=US_DESK_RANKER_CODE,
+        earnings_shield_enabled=earnings_shield_enabled,
+        earnings_shield_window_td=earnings_shield_window_td,
+        earnings_shield_source=earnings_shield_source,
+        earnings_shield_blocked=blocked_candidates,
         candidates=ranked,
     )
 
@@ -488,6 +622,7 @@ def compute_dime_realized_pnl(
 
 
 __all__ = [
+    "DEFAULT_EARNINGS_SHIELD_TRADING_DAYS",
     "DEFAULT_MAX_CHASE_WARN_PCT",
     "DEFAULT_RISK_CAP_PCT",
     "DEFAULT_SLOT_USD",
@@ -496,16 +631,20 @@ __all__ = [
     "DIME_MIN_SHARE_PRICE_USD",
     "SL_ATR_MULT",
     "TP_ATR_MULT",
+    "USDeskBlockedCandidate",
     "USDeskCandidate",
     "USDeskCashGate",
     "USDeskEntryLevels",
     "USDeskExitDecision",
     "USDeskScanResult",
+    "US_DESK_RANKER_CODE",
     "US_DESK_SLEEVE_CODE",
     "compute_cap_risk_sizing",
     "compute_confirmed_entry_levels",
     "compute_dime_realized_pnl",
+    "compute_pct_ranks_asc",
     "evaluate_us_desk_cash_gate",
     "evaluate_us_desk_exit",
     "evaluate_us_desk_universe",
+    "is_blocked_by_earnings_shield",
 ]

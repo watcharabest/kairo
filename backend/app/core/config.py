@@ -130,6 +130,8 @@ class Settings(BaseSettings):
     us_desk_time_stop_trading_days: int = 25
     us_desk_min_share_price: float = 6.67
     us_desk_max_chase_warn_pct: float = 0.03
+    enable_us_desk_earnings_shield: bool = True
+    us_desk_earnings_shield_trading_days: int = 5
 
     @property
     def resolved_execution_mode(self) -> str:

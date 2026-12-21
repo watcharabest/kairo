@@ -61,6 +61,12 @@ def persist_us_desk_scan(
         "universe_count": scan_result.universe_count,
         "eligible_count": scan_result.eligible_count,
         "candidates_count": len(scan_result.candidates),
+        "ranker_code": scan_result.ranker_code,
+        "earnings_shield_enabled": scan_result.earnings_shield_enabled,
+        "earnings_shield_window_td": scan_result.earnings_shield_window_td,
+        "earnings_shield_source": scan_result.earnings_shield_source,
+        "earnings_shield_blocked_count": len(scan_result.earnings_shield_blocked),
+        "earnings_shield_blocked": [b.model_dump() for b in scan_result.earnings_shield_blocked],
     }
     if db is None:
         return {
@@ -119,6 +125,9 @@ def persist_us_desk_scan(
         "persisted": True,
         "scan_id": scan_id,
         "desk_status": scan_result.desk_status,
+        "ranker_code": scan_result.ranker_code,
+        "earnings_shield_source": scan_result.earnings_shield_source,
+        "earnings_shield_blocked_count": len(scan_result.earnings_shield_blocked),
         "candidates_saved": saved_count,
     }
 

@@ -118,17 +118,19 @@ def test_us_desk_cash_gate_and_frozen_u1_evaluation() -> None:
     uni = {
         "PENNY": _make_uptrend_bars(120, start=2.0, step=0.02, range_pct=0.03),   # filtered < $6.67
         "LOWATR": _make_uptrend_bars(120, start=100.0, step=0.45, range_pct=0.005),  # filtered ATR% < 1.5%
-        "AAA": _make_uptrend_bars(120, start=100.0, step=0.55, range_pct=0.028, last_vol_mult=1.4),  # sweet-spot vol
-        "ZZZ": _make_uptrend_bars(120, start=100.0, step=0.55, range_pct=0.028, last_vol_mult=0.6),  # low vol
+        "CALM": _make_uptrend_bars(120, start=100.0, step=0.55, range_pct=0.020, last_vol_mult=1.2),  # calmer ATR%
+        "NOISY": _make_uptrend_bars(120, start=100.0, step=0.55, range_pct=0.040, last_vol_mult=1.4),  # higher ATR%
     }
     res_bull = evaluate_us_desk_universe(uni, spy_bull, slot_usd=184.0, risk_cap_pct=0.06)
     assert res_bull.desk_status == "ACTIVE"
+    assert res_bull.ranker_code == "R5_CALM_PULLBACK_COMPOSITE"
     syms = [c.symbol for c in res_bull.candidates]
     assert "PENNY" not in syms
     assert "LOWATR" not in syms
-    assert syms[0] == "AAA"  # Higher stock_volume_score wins Rank #1
+    assert syms[0] == "CALM"  # Lower ATR% / calmer pullback wins Rank #1 under R5 tie-break
     assert res_bull.candidates[0].sleeve_code == US_DESK_SLEEVE_CODE
-    assert res_bull.candidates[0].conviction_score > res_bull.candidates[-1].conviction_score
+    assert res_bull.candidates[0].conviction_score == pytest.approx(50.0)
+    assert res_bull.candidates[0].tie_breaker_score < res_bull.candidates[-1].tie_breaker_score
 
 
 def test_cap_risk_6pct_sizing_and_confirmed_entry_levels() -> None:
