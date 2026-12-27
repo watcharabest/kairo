@@ -880,3 +880,255 @@ def test_cli_pull_outbox_prints_section_7(monkeypatch, capsys):
     assert rc == 0
     out = capsys.readouterr().out
     assert "Task OB-01 | Status: READY" in out
+
+
+def _pb_varint(n: int) -> bytes:
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        if n:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            break
+    return bytes(out)
+
+
+def _pb_tag_int(field_num: int, val: int) -> bytes:
+    return _pb_varint((field_num << 3) | 0) + _pb_varint(val)
+
+
+def _pb_tag_bytes(field_num: int, payload: bytes) -> bytes:
+    return _pb_varint((field_num << 3) | 2) + _pb_varint(len(payload)) + payload
+
+
+def _build_gen_metadata_pb(
+    *,
+    uncached: int,
+    output: int,
+    cache_write: int,
+    cache_read: int,
+    model: str,
+    response_id: str,
+    started_at_sec: int | None = None,
+    step_idx: int | None = None,
+    api_provider: int = 1,
+) -> bytes:
+    usage = (
+        _pb_tag_int(2, uncached)
+        + _pb_tag_int(3, output)
+        + _pb_tag_int(4, cache_write)
+        + _pb_tag_int(5, cache_read)
+        + _pb_tag_int(6, api_provider)
+        + _pb_tag_bytes(11, response_id.encode("utf-8"))
+    )
+    chat = _pb_tag_bytes(4, usage) + _pb_tag_bytes(21, model.encode("utf-8"))
+    if started_at_sec is not None:
+        stamp = _pb_tag_int(1, started_at_sec)
+        csm = _pb_tag_bytes(4, stamp)
+        chat += _pb_tag_bytes(9, csm)
+    top = _pb_tag_bytes(1, chat)
+    if step_idx is not None:
+        top += _pb_tag_int(2, step_idx)
+    return top
+
+
+def test_collect_ide_usage_stats_parses_quota_and_sqlite_dedup(tmp_path):
+    import os
+    import sqlite3
+
+    quota_file = tmp_path / "quota-history.json"
+    quota_file.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "accounts": {
+                    "acct_test": {
+                        "pools": {
+                            "Gemini Models": {
+                                "5h": {"last": {"at": 1798384330, "pct": 820}},
+                                "weekly": {"last": {"at": 1798384330, "pct": 858}},
+                            },
+                            "Claude and GPT models": {
+                                "5h": {"last": {"at": 1798384330, "pct": 1000}},
+                                "weekly": {"last": {"at": 1798384330, "pct": 945}},
+                            },
+                        }
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    conv_dir = tmp_path / "conversations"
+    conv_dir.mkdir()
+    now_dt = datetime(2026, 12, 27, 15, 0, 0, tzinfo=timezone.utc)
+    today_sec = int(now_dt.timestamp())
+    three_days_ago_sec = today_sec - 3 * 86400
+    twenty_days_ago_sec = today_sec - 20 * 86400
+
+    db1 = conv_dir / "conv_old.db"
+    c1 = sqlite3.connect(db1)
+    c1.execute("CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)")
+    c1.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB)")
+    # Older record dated via steps.metadata fallback
+    step_meta = _pb_tag_bytes(1, _pb_tag_int(1, twenty_days_ago_sec))
+    c1.execute("INSERT INTO steps (idx, metadata) VALUES (?, ?)", (1, step_meta))
+    c1.execute(
+        "INSERT INTO gen_metadata (idx, data) VALUES (?, ?)",
+        (
+            0,
+            _build_gen_metadata_pb(
+                uncached=1000,
+                output=500,
+                cache_write=0,
+                cache_read=2500,
+                model="Gemini 4 Neon",
+                response_id="resp-dup",
+                step_idx=1,
+            ),
+        ),
+    )
+    c1.execute(
+        "INSERT INTO gen_metadata (idx, data) VALUES (?, ?)",
+        (
+            1,
+            _build_gen_metadata_pb(
+                uncached=200,
+                output=300,
+                cache_write=100,
+                cache_read=400,
+                model="Claude Opus",
+                response_id="resp-old",
+                started_at_sec=twenty_days_ago_sec,
+            ),
+        ),
+    )
+    c1.commit()
+    c1.close()
+
+    db2 = conv_dir / "conv_new.db"
+    c2 = sqlite3.connect(db2)
+    c2.execute("CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)")
+    # Fuller duplicate of resp-dup (wins dedup: total 10000 > 4000)
+    c2.execute(
+        "INSERT INTO gen_metadata (idx, data) VALUES (?, ?)",
+        (
+            0,
+            _build_gen_metadata_pb(
+                uncached=2000,
+                output=1000,
+                cache_write=0,
+                cache_read=7000,
+                model="Gemini 4 Neon",
+                response_id="resp-dup",
+                started_at_sec=three_days_ago_sec,
+            ),
+        ),
+    )
+    c2.execute(
+        "INSERT INTO gen_metadata (idx, data) VALUES (?, ?)",
+        (
+            1,
+            _build_gen_metadata_pb(
+                uncached=500,
+                output=500,
+                cache_write=0,
+                cache_read=4000,
+                model="Gemini 4 Helium",
+                response_id="resp-today",
+                started_at_sec=today_sec,
+            ),
+        ),
+    )
+    c2.commit()
+    c2.close()
+    os.utime(db1, (today_sec - 1000, today_sec - 1000))
+    os.utime(db2, (today_sec, today_sec))
+
+    stats = bridge.collect_ide_usage_stats(
+        quota_path=quota_file,
+        conversations_dir=conv_dir,
+        now=now_dt,
+    )
+    assert stats is not None
+    m = stats["metrics"]
+    assert m["today_tokens"] == 5000
+    assert m["week_tokens"] == 15000
+    assert m["month_tokens"] == 16000
+    assert m["all_time_tokens"] == 16000
+    assert m["total_requests"] == 3
+    assert m["gemini_5h_pct"] == 82.0
+    assert m["gemini_weekly_pct"] == 85.8
+    assert m["claude_5h_pct"] == 100.0
+    assert m["claude_weekly_pct"] == 94.5
+    assert m["latest_chat_tokens"] == 15000
+    assert m["latest_chat_reqs"] == 2
+    assert m["conversations_scanned"] == 2
+    assert "Gemini 4 Neon (62.5%" in m["model_breakdown_summary"]
+    assert len(stats["row"]) == len(bridge.IDE_USAGE_STATS_HEADERS)
+
+
+def test_cli_ide_usage_skips_gracefully_when_missing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(bridge, "_load_dotenv_if_present", lambda: None)
+    monkeypatch.setenv("AGY_CAPSULE_QUOTA_PATH", str(tmp_path / "missing-quota.json"))
+    monkeypatch.setenv("AGY_CAPSULE_CONVERSATIONS_DIR", str(tmp_path / "missing-convs"))
+    rc = bridge.main(["--mode", "ide-usage"])
+    assert rc == 0
+    assert "skipped" in capsys.readouterr().out.lower()
+
+
+def test_sync_sheets_ide_usage_creates_tab_writes_headers_and_appends():
+    calls: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        calls.append((request.method, url))
+        if request.method == "GET" and "fields=sheets.properties.title" in url:
+            return httpx.Response(200, json={"sheets": [{"properties": {"title": "Overview_Daily"}}]})
+        if request.method == "POST" and url.endswith(":batchUpdate"):
+            return httpx.Response(200, json={"replies": [{}]})
+        if request.method == "GET" and "IDE_Usage_Stats!A1:N1" in url:
+            return httpx.Response(200, json={})
+        return httpx.Response(200, json={"updates": {"updatedRows": 1}})
+
+    row = ["2026-12-27T15:00:00+00:00", 5000, 15000, 16000, 16000, 3, 82.0, 85.8, 100.0, 94.5, "Gemini 4 Neon (62.5%, 0.01M)", 15000, 2, 2]
+    res = bridge.sync_sheets_ide_usage(
+        sheet_id="sheet-123",
+        access_token="tok-abc",
+        usage_row=row,
+        transport=httpx.MockTransport(handler),
+    )
+    assert res["status"] == "ok"
+    assert res["tab"] == "IDE_Usage_Stats"
+    assert res["created_tab"] is True
+    assert any(m == "POST" and u.endswith(":batchUpdate") for m, u in calls)
+    assert any(m == "PUT" and "IDE_Usage_Stats!A1:N1" in u for m, u in calls)
+    assert any(m == "POST" and "IDE_Usage_Stats!A1:N1:append" in u for m, u in calls)
+
+
+def test_cli_set_outbox_status_triggers_best_effort_ide_usage_hook(monkeypatch, capsys):
+    monkeypatch.setattr(bridge, "_load_dotenv_if_present", lambda: None)
+    monkeypatch.setenv("KEN_BRIDGE_DOC_ID", "doc-123")
+    monkeypatch.setenv("KEN_BRIDGE_SHEET_ID", "sheet-123")
+    monkeypatch.setattr(bridge, "load_service_account_info", lambda: {"type": "service_account"})
+    monkeypatch.setattr(bridge, "get_google_access_token", lambda sa: "tok-123")
+    monkeypatch.setattr(
+        bridge,
+        "update_outbox_task_status",
+        lambda **kw: {"status": "ok", "task_id": "OB-03", "new_status": "DONE", "changed": True},
+    )
+    hook_called = {"n": 0}
+
+    def _fake_hook(**kw):
+        hook_called["n"] += 1
+        return {"status": "ok", "tab": "IDE_Usage_Stats"}
+
+    monkeypatch.setattr(bridge, "_try_best_effort_ide_usage_sync", _fake_hook)
+    rc = bridge.main(["--set-outbox-status", "--task", "OB-03", "--status", "DONE"])
+    assert rc == 0
+    assert hook_called["n"] == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["ide_usage_sync"]["tab"] == "IDE_Usage_Stats"

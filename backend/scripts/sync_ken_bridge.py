@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import argparse
 import base64
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
 from pathlib import Path
 import re
+import shutil
+import sqlite3
 import sys
+import tempfile
 from typing import Any
 from urllib.parse import quote
 
@@ -105,6 +108,26 @@ RECENT_LESSONS_HEADERS: list[str] = [
     "mae_r",
     "lesson_summary",
 ]
+
+IDE_USAGE_STATS_HEADERS: list[str] = [
+    "synced_at_utc",
+    "today_tokens",
+    "week_tokens",
+    "month_tokens",
+    "all_time_tokens",
+    "total_requests",
+    "gemini_5h_pct",
+    "gemini_weekly_pct",
+    "claude_5h_pct",
+    "claude_weekly_pct",
+    "model_breakdown_summary",
+    "latest_chat_tokens",
+    "latest_chat_reqs",
+    "conversations_scanned",
+]
+
+_MIN_USAGE_EPOCH_S = 1577836800  # 2020-01-01T00:00:00Z
+_MAX_USAGE_EPOCH_S = 4_000_000_000
 
 
 def _load_dotenv_if_present() -> None:
@@ -1344,6 +1367,544 @@ def update_outbox_task_status(
     }
 
 
+def _default_agy_capsule_quota_path() -> Path:
+    raw = (os.getenv("AGY_CAPSULE_QUOTA_PATH") or "").strip()
+    if raw:
+        return Path(raw)
+    return Path.home() / ".gemini" / "config" / "agy-capsule" / "quota-history.json"
+
+
+def _default_agy_conversations_dir() -> Path:
+    raw = (os.getenv("AGY_CAPSULE_CONVERSATIONS_DIR") or "").strip()
+    if raw:
+        return Path(raw)
+    return Path.home() / ".gemini" / "antigravity" / "conversations"
+
+
+def _read_varint(buf: bytes, offset: int) -> tuple[int, int]:
+    val = 0
+    shift = 0
+    i = offset
+    length = len(buf)
+    while i < length and i - offset < 10:
+        b = buf[i]
+        i += 1
+        if i - offset == 10 and b > 1:
+            raise ValueError("Invalid 64-bit protobuf varint")
+        val |= (b & 0x7F) << shift
+        if (b & 0x80) == 0:
+            return val, i
+        shift += 7
+    raise ValueError("Truncated protobuf varint")
+
+
+def _parse_pb_map(buf: bytes) -> dict[int, list[int | bytes]]:
+    fields: dict[int, list[int | bytes]] = {}
+    i = 0
+    length = len(buf)
+    while i < length:
+        try:
+            tag, i = _read_varint(buf, i)
+            fn = tag >> 3
+            wt = tag & 7
+            if fn == 0:
+                break
+            if wt == 0:
+                val, i = _read_varint(buf, i)
+                fields.setdefault(fn, []).append(val)
+            elif wt == 2:
+                ln, i = _read_varint(buf, i)
+                if ln < 0 or i + ln > length:
+                    break
+                fields.setdefault(fn, []).append(buf[i : i + ln])
+                i += ln
+            elif wt == 5:
+                if i + 4 > length:
+                    break
+                fields.setdefault(fn, []).append(buf[i : i + 4])
+                i += 4
+            elif wt == 1:
+                if i + 8 > length:
+                    break
+                fields.setdefault(fn, []).append(buf[i : i + 8])
+                i += 8
+            else:
+                break
+        except ValueError:
+            break
+    return fields
+
+
+def _pb_bytes(val: Any) -> bytes:
+    return val if isinstance(val, (bytes, bytearray)) else b""
+
+
+def _pb_int(fields: dict[int, list[int | bytes]], field_num: int) -> int:
+    vals = fields.get(field_num)
+    if not vals:
+        return 0
+    first = vals[0]
+    return int(first) if isinstance(first, int) else 0
+
+
+def _pb_text(fields: dict[int, list[int | bytes]], field_num: int) -> str:
+    vals = fields.get(field_num)
+    if not vals:
+        return ""
+    first = vals[0]
+    if isinstance(first, (bytes, bytearray)):
+        return bytes(first).decode("utf-8", errors="ignore")
+    return ""
+
+
+def _parse_usage_row_pb(
+    data: bytes,
+    step_metadata_by_idx: dict[int, bytes],
+) -> dict[str, Any] | None:
+    """Decode one CortexStepGeneratorMetadata row into aggregated token counters only."""
+    top = _parse_pb_map(data)
+    chat_raw = top.get(1)
+    if not chat_raw:
+        return None
+    chat = _parse_pb_map(_pb_bytes(chat_raw[0]))
+    usage_raw = chat.get(4)
+    usage = _parse_pb_map(_pb_bytes(usage_raw[0])) if usage_raw else {}
+
+    uncached = max(0, _pb_int(usage, 2))
+    output = max(0, _pb_int(usage, 3))
+    cache_write = max(0, _pb_int(usage, 4))
+    cache_read = max(0, _pb_int(usage, 5))
+    total = uncached + cache_read + cache_write + output
+    if total <= 0:
+        return None
+
+    def _stamp_sec(raw_stamp: Any) -> int:
+        if not isinstance(raw_stamp, (bytes, bytearray)):
+            return 0
+        return _pb_int(_parse_pb_map(bytes(raw_stamp)), 1)
+
+    started_at: int | None = None
+    csm_raw = chat.get(9)
+    if csm_raw:
+        csm = _parse_pb_map(_pb_bytes(csm_raw[0]))
+        ts_raw = csm.get(4)
+        if ts_raw:
+            cand = _stamp_sec(ts_raw[0])
+            if _MIN_USAGE_EPOCH_S <= cand < _MAX_USAGE_EPOCH_S:
+                started_at = cand
+
+    if started_at is None:
+        for entry in top.get(2) or []:
+            if isinstance(entry, int):
+                meta = step_metadata_by_idx.get(entry)
+                if meta:
+                    ts_vals = _parse_pb_map(meta).get(1)
+                    if ts_vals:
+                        cand = _stamp_sec(ts_vals[0])
+                        if _MIN_USAGE_EPOCH_S <= cand < _MAX_USAGE_EPOCH_S:
+                            started_at = cand
+                            break
+            elif isinstance(entry, (bytes, bytearray)):
+                off = 0
+                raw_b = bytes(entry)
+                while off < len(raw_b):
+                    try:
+                        s_idx, off = _read_varint(raw_b, off)
+                    except ValueError:
+                        break
+                    meta = step_metadata_by_idx.get(s_idx)
+                    if meta:
+                        ts_vals = _parse_pb_map(meta).get(1)
+                        if ts_vals:
+                            cand = _stamp_sec(ts_vals[0])
+                            if _MIN_USAGE_EPOCH_S <= cand < _MAX_USAGE_EPOCH_S:
+                                started_at = cand
+                                break
+                if started_at is not None:
+                    break
+
+    api_provider = _pb_int(usage, 6)
+    response_id = _pb_text(usage, 11)
+    message_id = _pb_text(usage, 7)
+    dedup_id = f"r{api_provider}:{response_id}" if response_id else (f"m{api_provider}:{message_id}" if message_id else "")
+
+    model_name = (_pb_text(chat, 21) or _pb_text(chat, 19)).strip()[:80]
+    return {
+        "id": dedup_id,
+        "at": started_at,
+        "model": model_name or "unknown",
+        "uncached": uncached,
+        "cache_read": cache_read,
+        "cache_write": cache_write,
+        "output": output,
+        "total": total,
+    }
+
+
+def _read_conversation_usage_readonly(db_path: Path) -> list[dict[str, Any]]:
+    """Read aggregated token counters from one Antigravity conversation DB without locking it."""
+    wal_path = Path(f"{db_path}-wal")
+    shm_path = Path(f"{db_path}-shm")
+    has_active_wal = wal_path.is_file() and wal_path.stat().st_size > 0
+
+    def _query(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+        cur = conn.cursor()
+        has_gen = cur.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='gen_metadata'"
+        ).fetchone()
+        if not has_gen:
+            return []
+        has_steps = cur.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='steps'"
+        ).fetchone()
+        step_meta: dict[int, bytes] = {}
+        if has_steps:
+            # Strictly read idx and metadata timestamp only; NEVER read step_payload/prompts.
+            for s_idx, meta in cur.execute("SELECT idx, metadata FROM steps"):
+                if isinstance(s_idx, int) and isinstance(meta, (bytes, bytearray)):
+                    step_meta[s_idx] = bytes(meta)
+        rows: list[dict[str, Any]] = []
+        for (data,) in cur.execute("SELECT data FROM gen_metadata ORDER BY idx ASC"):
+            if not isinstance(data, (bytes, bytearray)):
+                continue
+            parsed = _parse_usage_row_pb(bytes(data), step_meta)
+            if parsed is not None:
+                rows.append(parsed)
+        return rows
+
+    if not has_active_wal:
+        uri = f"file:{db_path.as_posix()}?mode=ro&immutable=1"
+        conn = sqlite3.connect(uri, uri=True, timeout=0.5)
+        try:
+            return _query(conn)
+        finally:
+            conn.close()
+
+    with tempfile.TemporaryDirectory(prefix="kairo_agy_ro_") as tmp_dir:
+        tmp_db = Path(tmp_dir) / db_path.name
+        shutil.copy2(db_path, tmp_db)
+        if wal_path.is_file():
+            shutil.copy2(wal_path, Path(f"{tmp_db}-wal"))
+        if shm_path.is_file():
+            shutil.copy2(shm_path, Path(f"{tmp_db}-shm"))
+        uri = f"file:{tmp_db.as_posix()}?mode=ro"
+        conn = sqlite3.connect(uri, uri=True, timeout=0.5)
+        try:
+            return _query(conn)
+        finally:
+            conn.close()
+
+
+def _parse_agy_quota_history(quota_path: Path) -> dict[str, float | None]:
+    """Parse latest 5h/weekly remaining quota percentages from agy-capsule quota-history.json."""
+    result: dict[str, float | None] = {
+        "gemini_5h_pct": None,
+        "gemini_weekly_pct": None,
+        "claude_5h_pct": None,
+        "claude_weekly_pct": None,
+    }
+    if not quota_path.is_file():
+        return result
+    try:
+        raw = json.loads(quota_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return result
+
+    accounts = raw.get("accounts")
+    if not isinstance(accounts, dict) or not accounts:
+        return result
+
+    best_acct: dict[str, Any] | None = None
+    best_at = -1
+    for acct in accounts.values():
+        if not isinstance(acct, dict):
+            continue
+        pools = acct.get("pools")
+        if not isinstance(pools, dict):
+            continue
+        latest_at = -1
+        for pool in pools.values():
+            if not isinstance(pool, dict):
+                continue
+            for win_key in ("5h", "weekly"):
+                win = pool.get(win_key)
+                if isinstance(win, dict) and isinstance(win.get("last"), dict):
+                    at_val = int(win["last"].get("at") or 0)
+                    if at_val > latest_at:
+                        latest_at = at_val
+        if latest_at > best_at:
+            best_at = latest_at
+            best_acct = acct
+
+    if not isinstance(best_acct, dict):
+        return result
+    pools = best_acct.get("pools")
+    if not isinstance(pools, dict):
+        return result
+
+    def _pool_pct(pool_obj: dict[str, Any], win_key: str) -> float | None:
+        win = pool_obj.get(win_key)
+        if not isinstance(win, dict) or not isinstance(win.get("last"), dict):
+            return None
+        pct_raw = win["last"].get("pct")
+        if pct_raw is None:
+            return None
+        try:
+            return round(float(pct_raw) / 10.0, 1)
+        except (TypeError, ValueError):
+            return None
+
+    for pool_name, pool_obj in pools.items():
+        if not isinstance(pool_obj, dict):
+            continue
+        low = str(pool_name).lower()
+        if "gemini" in low:
+            result["gemini_5h_pct"] = _pool_pct(pool_obj, "5h")
+            result["gemini_weekly_pct"] = _pool_pct(pool_obj, "weekly")
+        elif "claude" in low or "gpt" in low:
+            result["claude_5h_pct"] = _pool_pct(pool_obj, "5h")
+            result["claude_weekly_pct"] = _pool_pct(pool_obj, "weekly")
+    return result
+
+
+def collect_ide_usage_stats(
+    *,
+    quota_path: Path | None = None,
+    conversations_dir: Path | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """Collect aggregated local agy-capsule IDE usage stats (zero raw prompts/transcripts).
+
+    Returns None when neither quota-history.json nor conversations/*.db exists on disk (CI-safe).
+    """
+    q_path = quota_path if quota_path is not None else _default_agy_capsule_quota_path()
+    c_dir = conversations_dir if conversations_dir is not None else _default_agy_conversations_dir()
+
+    db_files: list[Path] = []
+    if c_dir.is_dir():
+        try:
+            db_files = sorted(p for p in c_dir.iterdir() if p.is_file() and p.suffix == ".db")
+        except OSError:
+            db_files = []
+
+    if not q_path.is_file() and not db_files:
+        return None
+
+    ref_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    synced_iso = ref_now.isoformat()
+    local_today = ref_now.astimezone().date()
+    week_cutoff = local_today - timedelta(days=6)
+    month_cutoff = local_today - timedelta(days=29)
+
+    quota = _parse_agy_quota_history(q_path)
+
+    identified: dict[str, dict[str, Any]] = {}
+    unidentified: list[dict[str, Any]] = []
+    conversations_scanned = 0
+    latest_db_mtime = -1.0
+    latest_chat_tokens = 0
+    latest_chat_reqs = 0
+
+    for db_file in db_files:
+        try:
+            wal_file = Path(f"{db_file}-wal")
+            mtime = db_file.stat().st_mtime
+            if wal_file.is_file() and wal_file.stat().st_size > 0:
+                mtime = max(mtime, wal_file.stat().st_mtime)
+            rows = _read_conversation_usage_readonly(db_file)
+            conversations_scanned += 1
+        except (OSError, sqlite3.Error):
+            continue
+
+        file_seen: set[str] = set()
+        file_tokens = 0
+        file_reqs = 0
+        for row in rows:
+            rid = str(row.get("id") or "")
+            if rid:
+                if rid not in file_seen:
+                    file_seen.add(rid)
+                    file_tokens += int(row["total"])
+                    file_reqs += 1
+                known = identified.get(rid)
+                if known is None:
+                    identified[rid] = row
+                else:
+                    # Prefer fuller token record, then dated over undated, then earlier timestamp
+                    cand_key = (
+                        int(row["total"]),
+                        1 if row["at"] is not None else 0,
+                        -(int(row["at"]) if row["at"] is not None else 0),
+                        1 if row["model"] and row["model"] != "unknown" else 0,
+                    )
+                    known_key = (
+                        int(known["total"]),
+                        1 if known["at"] is not None else 0,
+                        -(int(known["at"]) if known["at"] is not None else 0),
+                        1 if known["model"] and known["model"] != "unknown" else 0,
+                    )
+                    if cand_key > known_key:
+                        identified[rid] = row
+            else:
+                file_tokens += int(row["total"])
+                file_reqs += 1
+                unidentified.append(row)
+
+        if mtime >= latest_db_mtime:
+            latest_db_mtime = mtime
+            latest_chat_tokens = file_tokens
+            latest_chat_reqs = file_reqs
+
+    all_rows = list(identified.values()) + unidentified
+    today_tokens = 0
+    week_tokens = 0
+    month_tokens = 0
+    all_time_tokens = 0
+    model_totals: dict[str, int] = {}
+
+    for row in all_rows:
+        tok = int(row["total"])
+        all_time_tokens += tok
+        m_name = str(row.get("model") or "unknown")
+        model_totals[m_name] = model_totals.get(m_name, 0) + tok
+        ts = row.get("at")
+        if ts is not None:
+            r_date = datetime.fromtimestamp(int(ts), tz=timezone.utc).astimezone().date()
+            if r_date == local_today:
+                today_tokens += tok
+            if week_cutoff <= r_date <= local_today:
+                week_tokens += tok
+            if month_cutoff <= r_date <= local_today:
+                month_tokens += tok
+
+    ranked_models = sorted(model_totals.items(), key=lambda kv: (-kv[1], kv[0]))[:6]
+    breakdown_parts: list[str] = []
+    for m_name, m_tok in ranked_models:
+        share_pct = (m_tok / all_time_tokens * 100.0) if all_time_tokens > 0 else 0.0
+        breakdown_parts.append(f"{m_name} ({share_pct:.1f}%, {m_tok / 1_000_000.0:.2f}M)")
+    model_breakdown_summary = " | ".join(breakdown_parts)
+
+    usage_row: list[Any] = [
+        synced_iso,
+        today_tokens,
+        week_tokens,
+        month_tokens,
+        all_time_tokens,
+        len(all_rows),
+        quota["gemini_5h_pct"] if quota["gemini_5h_pct"] is not None else "",
+        quota["gemini_weekly_pct"] if quota["gemini_weekly_pct"] is not None else "",
+        quota["claude_5h_pct"] if quota["claude_5h_pct"] is not None else "",
+        quota["claude_weekly_pct"] if quota["claude_weekly_pct"] is not None else "",
+        model_breakdown_summary,
+        latest_chat_tokens,
+        latest_chat_reqs,
+        conversations_scanned,
+    ]
+    return {
+        "headers": IDE_USAGE_STATS_HEADERS,
+        "row": usage_row,
+        "metrics": {
+            "synced_at_utc": synced_iso,
+            "today_tokens": today_tokens,
+            "week_tokens": week_tokens,
+            "month_tokens": month_tokens,
+            "all_time_tokens": all_time_tokens,
+            "total_requests": len(all_rows),
+            "gemini_5h_pct": quota["gemini_5h_pct"],
+            "gemini_weekly_pct": quota["gemini_weekly_pct"],
+            "claude_5h_pct": quota["claude_5h_pct"],
+            "claude_weekly_pct": quota["claude_weekly_pct"],
+            "model_breakdown_summary": model_breakdown_summary,
+            "latest_chat_tokens": latest_chat_tokens,
+            "latest_chat_reqs": latest_chat_reqs,
+            "conversations_scanned": conversations_scanned,
+        },
+    }
+
+
+def sync_sheets_ide_usage(
+    *,
+    sheet_id: str,
+    access_token: str,
+    usage_row: list[Any],
+    transport: httpx.BaseTransport | None = None,
+    timeout: float = 20.0,
+) -> dict[str, Any]:
+    """Ensure IDE_Usage_Stats tab exists with headers and append one usage snapshot row."""
+    headers = {"Authorization": f"Bearer {access_token}"}
+    tab_name = "IDE_Usage_Stats"
+    with httpx.Client(headers=headers, timeout=timeout, transport=transport) as client:
+        meta_resp = client.get(
+            f"{SHEETS_API_BASE}/{sheet_id}",
+            params={"fields": "sheets.properties.title"},
+        )
+        meta_resp.raise_for_status()
+        titles = {
+            str(((s.get("properties") or {}).get("title") or ""))
+            for s in (meta_resp.json().get("sheets") or [])
+        }
+        created_tab = False
+        if tab_name not in titles:
+            add_resp = client.post(
+                f"{SHEETS_API_BASE}/{sheet_id}:batchUpdate",
+                json={"requests": [{"addSheet": {"properties": {"title": tab_name}}}]},
+            )
+            add_resp.raise_for_status()
+            created_tab = True
+
+        enc_hdr = quote(f"{tab_name}!A1:N1", safe="!:")
+        hdr_resp = client.get(f"{SHEETS_API_BASE}/{sheet_id}/values/{enc_hdr}")
+        hdr_resp.raise_for_status()
+        if not (hdr_resp.json().get("values") or []):
+            _sheets_put(client, sheet_id, f"{tab_name}!A1:N1", [IDE_USAGE_STATS_HEADERS])
+
+        app_resp = client.post(
+            f"{SHEETS_API_BASE}/{sheet_id}/values/{enc_hdr}:append",
+            params={
+                "valueInputOption": "USER_ENTERED",
+                "insertDataOption": "INSERT_ROWS",
+            },
+            json={"values": [usage_row]},
+        )
+        app_resp.raise_for_status()
+
+    return {
+        "status": "ok",
+        "tab": tab_name,
+        "created_tab": created_tab,
+        "action": "appended_row",
+    }
+
+
+def _try_best_effort_ide_usage_sync(
+    *,
+    access_token: str,
+    transport: httpx.BaseTransport | None = None,
+) -> dict[str, Any]:
+    """Best-effort IDE usage sync triggered after local --set-outbox-status updates."""
+    sheet_id = (os.getenv("KEN_BRIDGE_SHEET_ID") or "").strip()
+    if not sheet_id:
+        return {"status": "skipped", "reason": "KEN_BRIDGE_SHEET_ID not configured"}
+    try:
+        stats = collect_ide_usage_stats()
+        if stats is None:
+            return {"status": "skipped", "reason": "local agy-capsule storage not found"}
+        res = sync_sheets_ide_usage(
+            sheet_id=sheet_id,
+            access_token=access_token,
+            usage_row=stats["row"],
+            transport=transport,
+        )
+        return {
+            **res,
+            "today_tokens": stats["metrics"]["today_tokens"],
+            "all_time_tokens": stats["metrics"]["all_time_tokens"],
+        }
+    except Exception as exc:
+        print(f"WARNING: Best-effort IDE usage sync failed: {exc}", file=sys.stderr)
+        return {"status": "error", "error": str(exc)}
+
+
 def main(argv: list[str] | None = None) -> int:
     _load_dotenv_if_present()
     parser = argparse.ArgumentParser(
@@ -1351,9 +1912,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--mode",
-        choices=("telemetry", "doc-log"),
+        choices=("telemetry", "doc-log", "ide-usage"),
         default=None,
-        help="Bridge target mode: 'telemetry' (Google Sheets) or 'doc-log' (Google Docs).",
+        help="Bridge target mode: 'telemetry' (Google Sheets), 'doc-log' (Google Docs), or 'ide-usage' (IDE_Usage_Stats).",
     )
     parser.add_argument(
         "--pull-outbox",
@@ -1462,11 +2023,38 @@ def main(argv: list[str] | None = None) -> int:
             new_status=args.status,
             note=args.note,
         )
+        res["ide_usage_sync"] = _try_best_effort_ide_usage_sync(access_token=token)
         print(json.dumps(res, indent=2))
         return 0
 
     if not args.mode:
         parser.error("one of --mode, --pull-outbox, or --set-outbox-status is required")
+
+    if args.mode == "ide-usage":
+        stats = collect_ide_usage_stats()
+        if stats is None:
+            print("Ken Bridge ide-usage skipped: local agy-capsule storage not found.")
+            return 0
+        if args.dry_run:
+            print(json.dumps({"mode": "ide-usage", "dry_run": True, **stats}, indent=2))
+            return 0
+        sheet_id = (os.getenv("KEN_BRIDGE_SHEET_ID") or "").strip()
+        sa_info = load_service_account_info()
+        if not sheet_id or sa_info is None:
+            if args.skip_if_unconfigured:
+                print("Ken Bridge ide-usage skipped: KEN_BRIDGE_SHEET_ID or Service Account not configured.")
+                return 0
+            print("ERROR: KEN_BRIDGE_SHEET_ID and Service Account credentials are required.", file=sys.stderr)
+            return 1
+        token = get_google_access_token(sa_info)
+        res = sync_sheets_ide_usage(
+            sheet_id=sheet_id,
+            access_token=token,
+            usage_row=stats["row"],
+        )
+        res["metrics"] = stats["metrics"]
+        print(json.dumps(res, indent=2))
+        return 0
 
     if args.mode == "doc-log":
         if not args.milestone.strip() or not args.summary.strip():
