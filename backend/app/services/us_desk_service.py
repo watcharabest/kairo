@@ -1,28 +1,44 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+import gc
 import logging
-from typing import Any
+import time
+from typing import Any, Callable
 
 import httpx
+import pandas as pd
+import yfinance as yf
 
 from app.core.config import Settings, get_settings
+from app.engine.universe_data import get_u2_expanded_universe
 from app.engine.us_calendar import current_us_eastern_date
 from app.engine.us_conviction_desk import (
     DEFAULT_MAX_CHASE_WARN_PCT,
     DEFAULT_RISK_CAP_PCT,
     DEFAULT_SLOT_USD,
     DEFAULT_TIME_STOP_TRADING_DAYS,
+    DIME_MIN_SHARE_PRICE_USD,
     US_DESK_SLEEVE_CODE,
+    US_DESK_UNIVERSE_MODE_U1,
+    US_DESK_UNIVERSE_MODE_U2,
     USDeskExitDecision,
     USDeskScanResult,
     compute_cap_risk_sizing,
     compute_confirmed_entry_levels,
     compute_dime_realized_pnl,
+    evaluate_us_desk_cash_gate,
     evaluate_us_desk_exit,
+    evaluate_us_desk_symbol,
+    rank_and_shield_us_desk_candidates,
 )
+from app.services.earnings_shield import fetch_us_desk_earnings_map
 from app.services.line_client import LinePushClient
-from app.services.market_data import fetch_latest_prices_batch
+from app.services.market_data import (
+    DEFAULT_US_WATCHLIST,
+    _df_to_candles,
+    fetch_latest_prices_batch,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -544,6 +560,218 @@ def check_us_desk_exits(
     }
 
 
+def resolve_us_desk_universe_config(
+    settings: Settings,
+) -> tuple[str, list[str], float, float, float]:
+    """Resolve active US Conviction Desk universe mode and liquidity/volatility floors.
+
+    Returns (mode_label, symbols, min_share_price, min_adv50_usd, min_atr_pct).
+    """
+    mode = str(settings.us_desk_universe_mode or US_DESK_UNIVERSE_MODE_U2).upper().strip()
+    if mode == US_DESK_UNIVERSE_MODE_U1:
+        return (
+            US_DESK_UNIVERSE_MODE_U1,
+            list(DEFAULT_US_WATCHLIST),
+            DIME_MIN_SHARE_PRICE_USD,
+            0.0,
+            1.5,
+        )
+    return (
+        US_DESK_UNIVERSE_MODE_U2,
+        get_u2_expanded_universe(),
+        float(settings.us_desk_min_share_price),
+        float(settings.us_desk_min_adv50_usd),
+        float(settings.us_desk_min_atr_pct),
+    )
+
+
+def _download_us_desk_chunk(
+    chunk: list[str],
+    *,
+    period: str = "6mo",
+    interval: str = "1d",
+    timeout: float = 20.0,
+) -> dict[str, list[dict[str, Any]]]:
+    """Download one bounded chunk of US OHLCV candles and drop the DataFrame immediately."""
+    if not chunk:
+        return {}
+    df_chunk: pd.DataFrame | None = None
+    for attempt in range(2):
+        try:
+            df_chunk = yf.download(
+                tickers=" ".join(chunk),
+                period=period,
+                interval=interval,
+                auto_adjust=True,
+                group_by="ticker",
+                threads=True,
+                progress=False,
+                timeout=timeout,
+            )
+            if df_chunk is not None and not getattr(df_chunk, "empty", True):
+                break
+        except Exception as exc:
+            logger.warning("US Desk chunk download attempt %d failed (%d syms): %s", attempt + 1, len(chunk), exc)
+            if attempt == 0:
+                time.sleep(0.5)
+
+    out: dict[str, list[dict[str, Any]]] = {}
+    if df_chunk is not None and not getattr(df_chunk, "empty", True):
+        is_multi = isinstance(df_chunk.columns, pd.MultiIndex)
+        lvl0 = set(df_chunk.columns.get_level_values(0)) if is_multi else set()
+        for sym in chunk:
+            try:
+                if is_multi and sym in lvl0:
+                    rows = _df_to_candles(df_chunk[sym].dropna(how="all"))
+                elif len(chunk) == 1 and not is_multi:
+                    rows = _df_to_candles(df_chunk)
+                else:
+                    rows = []
+                if rows:
+                    out[sym] = rows
+            except Exception:
+                continue
+    del df_chunk
+    return out
+
+
+def scan_us_desk_chunked(
+    *,
+    symbols: list[str],
+    spy_candles: list[dict[str, Any]],
+    settings: Settings,
+    scan_date: str | None = None,
+    preloaded_universe: dict[str, list[dict[str, Any]]] | None = None,
+    chunk_fetcher: Callable[[list[str]], dict[str, list[dict[str, Any]]]] | None = None,
+    earnings_fetcher: Callable[..., tuple[dict[str, dict[str, Any]], str]] | None = None,
+) -> USDeskScanResult:
+    """Memory-bounded chunked US Conviction Desk scan (Railway 512MB RAM / 300s safe).
+
+    - CASH Fast-Path: skips all chunk downloads when SPY fails Gate 1 or Gate 2.
+    - ACTIVE Mode: streams chunks of `us_desk_chunk_size`, discards raw OHLCV per chunk + gc.collect().
+    - Candidate-Only Earnings Shield: queries 09 Earnings Shield strictly for top shortlisted candidates.
+    """
+    clean_symbols = list(dict.fromkeys(s.upper().strip() for s in symbols if s and s.strip()))
+    gate = evaluate_us_desk_cash_gate(spy_candles)
+    resolved_date = scan_date or (
+        str(spy_candles[-1].get("timestamp") or "")[:10] if spy_candles else date.today().isoformat()
+    )
+    if not gate.allow_entries:
+        return USDeskScanResult(
+            scan_date=resolved_date,
+            desk_status="CASH",
+            cash_gate=gate,
+            universe_count=len(clean_symbols),
+            eligible_count=0,
+            earnings_shield_enabled=settings.enable_us_desk_earnings_shield,
+            earnings_shield_window_td=settings.us_desk_earnings_shield_trading_days,
+            earnings_shield_source="standby_cash",
+            earnings_shield_blocked=[],
+            candidates=[],
+        )
+
+    _mode, _default_syms, min_price, min_adv50, min_atr_pct = resolve_us_desk_universe_config(settings)
+    spy_roc60 = float(gate.spy_roc60 or 0.0)
+    preloaded = {k.upper().strip(): v for k, v in (preloaded_universe or {}).items() if v}
+    raw_candidates: list[dict[str, Any]] = []
+    eligible_count = 0
+    seen_syms: set[str] = set()
+
+    # 1. Reuse any already-fetched symbols from the main scan
+    remaining: list[str] = []
+    for sym in clean_symbols:
+        bars = preloaded.get(sym)
+        if bars:
+            seen_syms.add(sym)
+            is_elig, cand = evaluate_us_desk_symbol(
+                sym,
+                bars,
+                spy_roc60=spy_roc60,
+                macro_regime_score=gate.macro_regime_score,
+                slot_usd=settings.us_desk_default_slot_usd,
+                risk_cap_pct=settings.us_desk_risk_cap_pct,
+                min_share_price=min_price,
+                min_adv50_usd=min_adv50,
+                min_atr_pct=min_atr_pct,
+            )
+            if is_elig:
+                eligible_count += 1
+            if cand is not None:
+                raw_candidates.append(cand)
+        else:
+            remaining.append(sym)
+
+    # 2. Stream remaining tickers in bounded chunks, discarding raw OHLCV immediately per chunk
+    chunk_step = max(1, int(settings.us_desk_chunk_size))
+    fetcher = chunk_fetcher or _download_us_desk_chunk
+    for i in range(0, len(remaining), chunk_step):
+        chunk = remaining[i : i + chunk_step]
+        chunk_data = fetcher(chunk)
+        for sym in chunk:
+            if sym in seen_syms:
+                continue
+            bars = chunk_data.get(sym)
+            if not bars:
+                continue
+            seen_syms.add(sym)
+            is_elig, cand = evaluate_us_desk_symbol(
+                sym,
+                bars,
+                spy_roc60=spy_roc60,
+                macro_regime_score=gate.macro_regime_score,
+                slot_usd=settings.us_desk_default_slot_usd,
+                risk_cap_pct=settings.us_desk_risk_cap_pct,
+                min_share_price=min_price,
+                min_adv50_usd=min_adv50,
+                min_atr_pct=min_atr_pct,
+            )
+            if is_elig:
+                eligible_count += 1
+            if cand is not None:
+                raw_candidates.append(cand)
+        chunk_data.clear()
+        del chunk_data
+        gc.collect()
+
+    # 3. Scope 09 Earnings Shield (K=5 TD) strictly to top shortlisted candidate setups only
+    earnings_map: dict[str, dict[str, Any]] = {}
+    shield_source = "disabled"
+    if settings.enable_us_desk_earnings_shield:
+        if raw_candidates:
+            preview = rank_and_shield_us_desk_candidates(
+                raw_candidates,
+                gate=gate,
+                scan_date=resolved_date,
+                universe_count=len(clean_symbols),
+                eligible_count=eligible_count,
+                earnings_map=None,
+                earnings_shield_enabled=False,
+            )
+            top_n = max(1, int(settings.us_desk_earnings_shield_top_n))
+            shortlist_syms = [c.symbol for c in preview.candidates[:top_n]]
+            raw_by_sym = {str(c["symbol"]).upper().strip(): c for c in raw_candidates}
+            raw_candidates = [raw_by_sym[s] for s in shortlist_syms if s in raw_by_sym]
+            earn_fn = earnings_fetcher or fetch_us_desk_earnings_map
+            earnings_map, shield_source = earn_fn(
+                shortlist_syms,
+                window_trading_days=settings.us_desk_earnings_shield_trading_days,
+            )
+        else:
+            shield_source = "no_candidates"
+
+    return rank_and_shield_us_desk_candidates(
+        raw_candidates,
+        gate=gate,
+        scan_date=resolved_date,
+        universe_count=len(clean_symbols),
+        eligible_count=eligible_count,
+        earnings_map=earnings_map,
+        earnings_shield_enabled=settings.enable_us_desk_earnings_shield,
+        earnings_shield_window_td=settings.us_desk_earnings_shield_trading_days,
+        earnings_shield_source=shield_source,
+    )
+
+
 __all__ = [
     "USDeskAlreadyClosedError",
     "USDeskNotFoundError",
@@ -555,4 +783,6 @@ __all__ = [
     "get_active_us_desk_position",
     "get_us_desk_status",
     "persist_us_desk_scan",
+    "resolve_us_desk_universe_config",
+    "scan_us_desk_chunked",
 ]

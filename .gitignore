@@ -34,3 +34,6 @@ Thumbs.db
 *service-account*.json
 *.sa.json
 ken-bridge-*.json
+
+# Offline R&D OHLCV caches (local only)
+backend/skills_rd/cache/

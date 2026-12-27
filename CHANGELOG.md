@@ -2,6 +2,17 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [0.10.0] - 2026-12-27
+
+Production promotion of the Wave 4/4B verified winner (`Exp2B_Only`: `U2_EXPANDED_ATR2`, `OOS PF 4.24`, `+175.04%` return, `MaxDD 18.36%`) with memory-bounded chunked scanning for Railway 512MB containers and candidate-only `09 Earnings Shield`.
+
+### U2_EXPANDED_ATR2 Universe Upgrade & Chunked Scanner
+- Added self-contained `U2_EXPANDED_ATR2_US_UNIVERSE` (`722` verified active NYSE/Nasdaq US equities: S&P 500 + Nasdaq 100 + Russell 1000 / MidCap liquid cohort) directly inside `backend/app/engine/universe_data.py` with strict AST isolation from `backend/skills_rd/`. Kept `U1_BASELINE` (`35` leaders) available via `us_desk_universe_mode="U1_BASELINE"` rollback config.
+- Enforced exact `Exp2B_Only` pre-signal liquidity and volatility floor via shared `evaluate_us_desk_symbol()` and `rank_and_shield_us_desk_candidates()` helpers in `backend/app/engine/us_conviction_desk.py`: 50-day average dollar volume `>= $5,000,000`, `Close >= $10.00`, and `ATR% (ATR14 / Close) >= 2.0%`.
+- Implemented `scan_us_desk_chunked()` in `backend/app/services/us_desk_service.py` with chunked `yfinance` downloads (`us_desk_chunk_size=80`), immediate per-chunk DataFrame discard + `gc.collect()` (Railway 512MB RAM & 300s budget safe), zero-download CASH fast-path (`configured_universe_count=722`), and candidate-only `09 Earnings Shield (K=5 TD)` scoping (`us_desk_earnings_shield_top_n=25`).
+- Preserved locked guardrails unchanged: strict 2-State SPY Macro Regime Gate (`Close > EMA20` and `EMA30 > EMA90`), 1-Slot sizing, `R5_CALM_PULLBACK_COMPOSITE` ranker, Pure 3-Exit (`-2 ATR / +5 ATR / 25td`), KKP Dime! USD FCD `4.50%` default CASH carry, `enable_shadow_core_entries=False`, and OPERATOR-only `/api/sniper-preflight`.
+- Updated `/desk` UI to display `U2_EXPANDED_ATR2` and the `722` configured universe count (`722 · CASH STANDBY` during CASH regime, `eligible/722` during ACTIVE regime), and bumped single-source release version to `0.10.0`.
+
 ## [0.9.5] - 2026-12-27
 
 Quick wins, telemetry hygiene, production polish (Outbox OB-01), and Shared Outbox Bridge integration.

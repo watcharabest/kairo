@@ -123,13 +123,18 @@ class Settings(BaseSettings):
     post_mortem_llm_per_scan_cap: int = 3
     post_mortem_llm_timeout_sec: float = 12.0
 
-    # v0.9.0: US-Only Spot LONG Conviction Desk & Crypto Decommission
+    # v0.9.0 - v0.10.0: US-Only Spot LONG Conviction Desk & U2_EXPANDED_ATR2 Universe
     enable_crypto_market: bool = False
     enable_us_conviction_desk: bool = True
+    us_desk_universe_mode: str = "U2_EXPANDED_ATR2"
     us_desk_default_slot_usd: float = 184.0
     us_desk_risk_cap_pct: float = 0.06
     us_desk_time_stop_trading_days: int = 25
-    us_desk_min_share_price: float = 6.67
+    us_desk_min_share_price: float = 10.0
+    us_desk_min_adv50_usd: float = 5_000_000.0
+    us_desk_min_atr_pct: float = 2.0
+    us_desk_chunk_size: int = 80
+    us_desk_earnings_shield_top_n: int = 25
     us_desk_max_chase_warn_pct: float = 0.03
     enable_us_desk_earnings_shield: bool = True
     us_desk_earnings_shield_trading_days: int = 5

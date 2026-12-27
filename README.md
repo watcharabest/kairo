@@ -8,11 +8,12 @@ Kairo is a mobile-first US equities swing conviction desk, deterministic signal 
 
 Kairo separates production signal execution, live user-facing telemetry, and offline quantitative research into strictly isolated boundaries:
 
-1. **US Spot LONG Conviction Desk (`U1_US_TREND_CONT`)**:
-   - **Universe**: `U1_BASELINE` (35 curated US market leaders, close >= `$6.67`).
-   - **2-Gate SPY Macro Regime**: Entries require both Gate 1 (`SPY Close > EMA20`) and Gate 2 (`SPY EMA30 > EMA90`). When either gate fails, the desk enters `CASH` standby (hold USD in Dime! FCD).
-   - **Ranker (v0.9.4)**: `R5_CALM_PULLBACK_COMPOSITE` equal-weight daily cross-sectional normalized rank (`0.5 * pct_rank_asc(atr_pct) + 0.5 * pct_rank_asc(dist_ema20_atr)`) with deterministic `(-dist_ema20_atr, symbol)` tie-break (`0.00%` Rank #1 tie rate, `6/6` Wave 3b promotion gates, Walk-Forward PF `1.739`, `98.5th` Monte Carlo percentile).
-   - **09 Earnings Shield (v0.9.4)**: Strictly causal `K=5` NYSE trading-day earnings blackout applied before ranking via 1-call Finnhub Bulk `/api/v1/calendar/earnings` with bounded `yfinance` fallback (`0` LLM calls). Same-day BMO announcements are allowed; same-day AMC/UNKNOWN and upcoming `1..5` NYSE trading days are shielded.
+1. **US Spot LONG Conviction Desk (`U1_US_TREND_CONT` on `U2_EXPANDED_ATR2`)**:
+   - **Universe (v0.10.0)**: `U2_EXPANDED_ATR2` (`722` verified active NYSE/Nasdaq US equities: S&P 500 + Nasdaq 100 + Russell 1000 / MidCap liquid cohort) defined self-contained in `backend/app/engine/universe_data.py`, with exact liquidity/volatility floor (`50d ADV$ >= $5,000,000`, `Close >= $10.00`, `ATR% >= 2.0%`). Rollback to `U1_BASELINE` (`35` leaders) is supported via `us_desk_universe_mode="U1_BASELINE"`.
+   - **Chunked 512MB RAM Scanner (v0.10.0)**: `scan_us_desk_chunked()` streams `yfinance` downloads in bounded chunks (`us_desk_chunk_size=80`), discarding non-qualifying raw OHLCV bars and calling `gc.collect()` per chunk to stay well under Railway's 512MB container limit and 300s scan budget. CASH regime fast-paths immediately with zero downloads while reporting `universe_count=722`.
+   - **2-Gate SPY Macro Regime**: Entries require both Gate 1 (`SPY Close > EMA20`) and Gate 2 (`SPY EMA30 > EMA90`). When either gate fails, the desk enters `CASH` standby (hold USD in Dime! FCD `4.50%` default).
+   - **Ranker (v0.9.4)**: `R5_CALM_PULLBACK_COMPOSITE` equal-weight daily cross-sectional normalized rank (`0.5 * pct_rank_asc(atr_pct) + 0.5 * pct_rank_asc(dist_ema20_atr)`) with deterministic `(-dist_ema20_atr, symbol)` tie-break (`0.00%` Rank #1 tie rate, `6/6` Wave 3b promotion gates; Wave 4/4B `Exp2B_Only` OOS PF `4.24`, `+175.04%` return, `MaxDD 18.36%`).
+   - **09 Earnings Shield (v0.9.4 / v0.10.0)**: Strictly causal `K=5` NYSE trading-day earnings blackout applied strictly to the top shortlisted qualifying candidates (`us_desk_earnings_shield_top_n=25`, never all 722 tickers) via 1-call Finnhub Bulk `/api/v1/calendar/earnings` with bounded `yfinance` fallback (`0` LLM calls). Same-day BMO announcements are allowed; same-day AMC/UNKNOWN and upcoming `1..5` NYSE trading days are shielded.
    - **Position Sizing & Pure 3-Exit (`BE_OFF`)**: Strict 1-slot concurrency enforced by a partial unique database index (`kairo_us_desk_positions`), `CAP_RISK_6PCT` risk cap, Stop-Loss at `entry - 2.0 * ATR14`, Take-Profit at `entry + 5.0 * ATR14` (`2.5R`), and a `25` NYSE trading-day Time-Stop with idempotent LINE exit alerts.
 
 2. **Protected Baseline Pipeline & Isolated Shadow Ledger**:

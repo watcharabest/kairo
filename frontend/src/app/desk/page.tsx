@@ -26,7 +26,8 @@ import {
 
 const SLOT_STORAGE_KEY = "kairo_us_desk_slot_usd";
 const SLOT_PRESETS = [150, 184, 250, 500] as const;
-const CONFIGURED_US_DESK_UNIVERSE_SIZE = 35;
+const CONFIGURED_US_DESK_UNIVERSE_SIZE = 722;
+const US_DESK_UNIVERSE_LABEL = "U2_EXPANDED_ATR2";
 
 function formatUsd(val: number): string {
   return `$${val.toLocaleString("en-US", {
@@ -109,8 +110,8 @@ function buildDemoFixtures(mode: "active" | "cash" | "open") {
     spy_ema90: 568.1,
     spy_roc20: mode === "cash" ? -0.012 : 0.024,
     macro_regime_score: mode === "cash" ? 5.4 : 11.5,
-    universe_count: mode === "cash" ? 0 : 35,
-    eligible_count: mode === "cash" ? 0 : 35,
+    universe_count: CONFIGURED_US_DESK_UNIVERSE_SIZE,
+    eligible_count: mode === "cash" ? 0 : 412,
     candidates_count: mode === "cash" ? 0 : 3,
     ranker_code: "R5_CALM_PULLBACK_COMPOSITE",
     earnings_shield_enabled: true,
@@ -556,7 +557,7 @@ function USConvictionDeskContent() {
     [latestScan, spyEma20, spyEma30, spyEma90]
   );
   const configuredUniverseCount =
-    latestScan && latestScan.universe_count > 0
+    latestScan && latestScan.universe_count >= CONFIGURED_US_DESK_UNIVERSE_SIZE
       ? latestScan.universe_count
       : CONFIGURED_US_DESK_UNIVERSE_SIZE;
 
@@ -641,7 +642,7 @@ function USConvictionDeskContent() {
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-gold">
-              US Equities · 1-Slot Swing · 2.5R
+              US Equities · 1-Slot Swing · {US_DESK_UNIVERSE_LABEL}
             </span>
             <span
               data-testid="market-session-badge"
@@ -921,8 +922,8 @@ function USConvictionDeskContent() {
                 data-testid="desk-universe-stat"
                 title={
                   isCash
-                    ? `U1_BASELINE (${configuredUniverseCount} curated leaders) paused in CASH STANDBY`
-                    : undefined
+                    ? `${US_DESK_UNIVERSE_LABEL} (${configuredUniverseCount} liquid US equities) paused in CASH STANDBY`
+                    : `${US_DESK_UNIVERSE_LABEL} (${configuredUniverseCount} liquid US equities, ADV >= $5M, Close >= $10, ATR% >= 2.0%)`
                 }
                 className="rounded-md border border-kairo-border bg-kairo-elevated/55 px-2.5 py-1.5"
               >
@@ -1227,8 +1228,10 @@ function USConvictionDeskContent() {
               Ranked Conviction Board
             </h2>
             <p className="mt-0.5 text-xs text-kairo-ink-muted">
-              R5 Calm Pullback ranker · 09 Earnings Shield (K={shieldWindowTd} td) · 6% max risk
-              cap on {formatUsd(slotUsd)} slot · Price &gt;= $6.67 · Max 1 open position
+              R5 Calm Pullback ranker · {US_DESK_UNIVERSE_LABEL} ({configuredUniverseCount} US, ADV
+              &gt;= $5M, Close &gt;= $10, ATR% &gt;= 2.0%) · 09 Earnings Shield (K=
+              {shieldWindowTd} td) · 6% max risk cap on {formatUsd(slotUsd)} slot · Max 1 open
+              position
             </p>
           </div>
           {slotBusy && (
@@ -1637,7 +1640,7 @@ function USConvictionDeskContent() {
         translate="no"
         className="px-1 font-mono text-[10px] tracking-wide text-kairo-ink-muted"
       >
-        Engine: U1_US_TREND_CONT · Pure 3-Exit (SL -2 ATR / TP +5 ATR / 25td)
+        Engine: U1_US_TREND_CONT · {US_DESK_UNIVERSE_LABEL} · Pure 3-Exit (SL -2 ATR / TP +5 ATR / 25td)
       </p>
 
       <AnimatePresence>
