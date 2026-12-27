@@ -2,6 +2,18 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [0.10.1] - 2026-12-27
+
+CASH Radar Preview (On-Deck Top 5 Watchlist on `/desk`), keeping strict `CASH — HOLD USD` execution safety while exercising the live 722-ticker `U2_EXPANDED_ATR2` pipeline daily.
+
+### CASH Radar Preview & Watchlist Safety
+- Added `enable_cash_radar_preview: bool = True` and `us_desk_cash_radar_top_n: int = 5` in `backend/app/core/config.py` (setting `False` restores the 0-download CASH fast-path).
+- Updated `rank_and_shield_us_desk_candidates()` in `backend/app/engine/us_conviction_desk.py` and `scan_us_desk_chunked()` / `persist_us_desk_scan()` / `get_us_desk_status()` in `backend/app/services/us_desk_service.py` to persist up to Top 5 qualifying setups as read-only preview rows stamped with `radar_only=True` and `execution_status="BLOCKED_BY_GATE_2"`, keeping actionable `candidates=[]` and `candidates_count=0` during `CASH` regime.
+- Hardened `confirm_us_desk_entry()` to reject any `radar_only` / `BLOCKED_BY_GATE_2` candidate server-side so preview rows can never be executed via API.
+- Wired `scan_us_desk_chunked()` into the `BEAR`/`CASH` path in `backend/app/routers/jobs.py` while keeping `0` actionable OPERATOR picks, `0` OPERATOR ledger opens, `0` BUY LINE alerts, `enable_shadow_core_entries=False`, and OPERATOR-only `/api/sniper-preflight`.
+- Updated `/desk` to render the muted amber `ON DECK — WATCHLIST ONLY (BLOCKED BY GATE 2)` section with `WATCHLIST ONLY · DO NOT BUY (CASH)` badge, `722 · RADAR SCAN` / `<N> ON DECK (CASH)` KPI tiles, and non-actionable `DO NOT BUY (CASH)` pills (no `Confirm Fill` button).
+- Bumped single-source release version to `0.10.1`.
+
 ## [0.10.0] - 2026-12-27
 
 Production promotion of the Wave 4/4B verified winner (`Exp2B_Only`: `U2_EXPANDED_ATR2`, `OOS PF 4.24`, `+175.04%` return, `MaxDD 18.36%`) with memory-bounded chunked scanning for Railway 512MB containers and candidate-only `09 Earnings Shield`.

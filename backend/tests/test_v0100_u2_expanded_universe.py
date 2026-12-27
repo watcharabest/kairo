@@ -94,7 +94,7 @@ def test_u2_liquidity_price_and_volatility_floors() -> None:
 
 
 def test_scan_us_desk_chunked_cash_fast_path_skips_downloads() -> None:
-    cfg = Settings(_env_file=None)  # type: ignore[call-arg]
+    cfg = Settings(_env_file=None, enable_cash_radar_preview=False)  # type: ignore[call-arg]
     spy_bear = _make_downtrend_bars(120)
     calls: list[list[str]] = []
 

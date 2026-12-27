@@ -1155,18 +1155,27 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                             **persist_us_desk_scan(
                                 db,
                                 run_id=run_id,
-                                scan_result=evaluate_us_desk_universe(
-                                    {},
-                                    benchmark_candles or [],
-                                    slot_usd=settings.us_desk_default_slot_usd,
-                                    risk_cap_pct=settings.us_desk_risk_cap_pct,
-                                    min_share_price=resolve_us_desk_universe_config(settings)[2],
-                                    min_adv50_usd=resolve_us_desk_universe_config(settings)[3],
-                                    min_atr_pct=resolve_us_desk_universe_config(settings)[4],
-                                    earnings_shield_enabled=settings.enable_us_desk_earnings_shield,
-                                    earnings_shield_window_td=settings.us_desk_earnings_shield_trading_days,
-                                    earnings_shield_source="standby_cash",
-                                    configured_universe_count=len(resolve_us_desk_universe_config(settings)[1]),
+                                scan_result=(
+                                    evaluate_us_desk_universe(
+                                        {},
+                                        benchmark_candles or [],
+                                        slot_usd=settings.us_desk_default_slot_usd,
+                                        risk_cap_pct=settings.us_desk_risk_cap_pct,
+                                        min_share_price=resolve_us_desk_universe_config(settings)[2],
+                                        min_adv50_usd=resolve_us_desk_universe_config(settings)[3],
+                                        min_atr_pct=resolve_us_desk_universe_config(settings)[4],
+                                        earnings_shield_enabled=settings.enable_us_desk_earnings_shield,
+                                        earnings_shield_window_td=settings.us_desk_earnings_shield_trading_days,
+                                        earnings_shield_source="standby_cash",
+                                        configured_universe_count=len(resolve_us_desk_universe_config(settings)[1]),
+                                    )
+                                    if (body.symbols or not settings.enable_cash_radar_preview)
+                                    else scan_us_desk_chunked(
+                                        symbols=resolve_us_desk_universe_config(settings)[1],
+                                        spy_candles=benchmark_candles or [],
+                                        settings=settings,
+                                        preloaded_universe=bear_universe,
+                                    )
                                 ),
                             ),
                             "exit_check": check_us_desk_exits(

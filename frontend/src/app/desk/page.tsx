@@ -111,7 +111,7 @@ function buildDemoFixtures(mode: "active" | "cash" | "open") {
     spy_roc20: mode === "cash" ? -0.012 : 0.024,
     macro_regime_score: mode === "cash" ? 5.4 : 11.5,
     universe_count: CONFIGURED_US_DESK_UNIVERSE_SIZE,
-    eligible_count: mode === "cash" ? 0 : 412,
+    eligible_count: mode === "cash" ? 412 : 412,
     candidates_count: mode === "cash" ? 0 : 3,
     ranker_code: "R5_CALM_PULLBACK_COMPOSITE",
     earnings_shield_enabled: true,
@@ -136,7 +136,92 @@ function buildDemoFixtures(mode: "active" | "cash" | "open") {
 
   const candidates: USDeskCandidateRow[] =
     mode === "cash"
-      ? []
+      ? [
+          {
+            id: "demo-radar-1",
+            scan_id: "demo-scan-1",
+            scan_date: "2026-12-18",
+            sleeve_code: US_DESK_SLEEVE_CODE,
+            rank: 1,
+            symbol: "CAT",
+            close_price: 382.5,
+            atr14: 9.8,
+            atr_pct: 2.56,
+            rsi14: 61.2,
+            vol_ratio: 1.42,
+            rs_60: 0.084,
+            planned_entry: 382.5,
+            planned_sl: 362.9,
+            planned_tp: 431.5,
+            stop_dist_pct: 0.0512,
+            conviction_score: 88.5,
+            macro_regime_score: 5.4,
+            stock_volume_score: 12.0,
+            tie_breaker_score: -0.62,
+            suggested_notional_usd: 184,
+            suggested_shares: 0.481046,
+            suggested_risk_usd: 9.43,
+            radar_only: true,
+            execution_status: "BLOCKED_BY_GATE_2",
+            indicators: { radar_only: true, execution_status: "BLOCKED_BY_GATE_2" },
+          },
+          {
+            id: "demo-radar-2",
+            scan_id: "demo-scan-1",
+            scan_date: "2026-12-18",
+            sleeve_code: US_DESK_SLEEVE_CODE,
+            rank: 2,
+            symbol: "AVGO",
+            close_price: 218.4,
+            atr14: 7.9,
+            atr_pct: 3.62,
+            rsi14: 58.6,
+            vol_ratio: 1.18,
+            rs_60: 0.062,
+            planned_entry: 218.4,
+            planned_sl: 202.6,
+            planned_tp: 257.9,
+            stop_dist_pct: 0.0723,
+            conviction_score: 74.2,
+            macro_regime_score: 5.4,
+            stock_volume_score: 12.0,
+            tie_breaker_score: -0.78,
+            suggested_notional_usd: 152.61,
+            suggested_shares: 0.698764,
+            suggested_risk_usd: 11.04,
+            radar_only: true,
+            execution_status: "BLOCKED_BY_GATE_2",
+            indicators: { radar_only: true, execution_status: "BLOCKED_BY_GATE_2" },
+          },
+          {
+            id: "demo-radar-3",
+            scan_id: "demo-scan-1",
+            scan_date: "2026-12-18",
+            sleeve_code: US_DESK_SLEEVE_CODE,
+            rank: 3,
+            symbol: "AMZN",
+            close_price: 224.0,
+            atr14: 5.2,
+            atr_pct: 2.32,
+            rsi14: 56.4,
+            vol_ratio: 0.96,
+            rs_60: 0.041,
+            planned_entry: 224.0,
+            planned_sl: 213.6,
+            planned_tp: 250.0,
+            stop_dist_pct: 0.0464,
+            conviction_score: 68.1,
+            macro_regime_score: 5.4,
+            stock_volume_score: 12.0,
+            tie_breaker_score: -0.84,
+            suggested_notional_usd: 184,
+            suggested_shares: 0.821429,
+            suggested_risk_usd: 8.54,
+            radar_only: true,
+            execution_status: "BLOCKED_BY_GATE_2",
+            indicators: { radar_only: true, execution_status: "BLOCKED_BY_GATE_2" },
+          },
+        ]
       : [
           {
             id: "demo-cand-1",
@@ -498,6 +583,21 @@ function USConvictionDeskContent() {
   const sparklineSeries = demoMode ? demoSeries : liveFeed.spySeries;
 
   const isCash = latestScan?.desk_status === "CASH";
+  const actionableCandidates = useMemo(
+    () =>
+      isCash
+        ? []
+        : candidates.filter(
+            (c) => !c.radar_only && c.indicators?.radar_only !== true
+          ),
+    [candidates, isCash]
+  );
+  const radarPreviewCandidates = useMemo(
+    () => (isCash ? candidates.slice(0, 5) : []),
+    [candidates, isCash]
+  );
+  const hasCashRadarPreview = isCash && radarPreviewCandidates.length > 0;
+  const boardCandidates = isCash ? radarPreviewCandidates : actionableCandidates;
   const slotBusy = activePosition !== null;
   const tradingDaysHeld = activePosition
     ? countUsTradingDaysHeld(activePosition.entry_date)
@@ -922,7 +1022,9 @@ function USConvictionDeskContent() {
                 data-testid="desk-universe-stat"
                 title={
                   isCash
-                    ? `${US_DESK_UNIVERSE_LABEL} (${configuredUniverseCount} liquid US equities) paused in CASH STANDBY`
+                    ? hasCashRadarPreview
+                      ? `${US_DESK_UNIVERSE_LABEL} (${configuredUniverseCount} liquid US equities) scanned in CASH radar-only preview mode`
+                      : `${US_DESK_UNIVERSE_LABEL} (${configuredUniverseCount} liquid US equities) paused in CASH STANDBY`
                     : `${US_DESK_UNIVERSE_LABEL} (${configuredUniverseCount} liquid US equities, ADV >= $5M, Close >= $10, ATR% >= 2.0%)`
                 }
                 className="rounded-md border border-kairo-border bg-kairo-elevated/55 px-2.5 py-1.5"
@@ -933,7 +1035,9 @@ function USConvictionDeskContent() {
                 {latestScan && isCash ? (
                   <span className="block text-[11px] font-semibold leading-tight text-kairo-ink">
                     {configuredUniverseCount} ·{" "}
-                    <span className="text-kairo-caution">CASH STANDBY</span>
+                    <span className="text-kairo-caution">
+                      {hasCashRadarPreview ? "RADAR SCAN" : "CASH STANDBY"}
+                    </span>
                   </span>
                 ) : (
                   <span className="text-xs font-semibold text-kairo-ink">
@@ -950,11 +1054,13 @@ function USConvictionDeskContent() {
                 </span>
                 {latestScan && isCash ? (
                   <span className="block text-[11px] font-semibold leading-tight text-kairo-caution">
-                    PAUSED (CASH)
+                    {hasCashRadarPreview
+                      ? `${radarPreviewCandidates.length} ON DECK (CASH)`
+                      : "PAUSED (CASH)"}
                   </span>
                 ) : (
                   <span className="text-xs font-semibold text-kairo-gold">
-                    {candidates.length}
+                    {actionableCandidates.length}
                   </span>
                 )}
               </div>
@@ -1216,28 +1322,49 @@ function USConvictionDeskContent() {
         </section>
       </motion.div>
 
-      {/* BENTO ROW 3: Ranked Conviction Board */}
+      {/* BENTO ROW 3: Ranked Conviction Board (or CASH Radar Preview On-Deck Watchlist) */}
       <motion.section
         variants={STAGGER_ITEM}
-        aria-label="Ranked Buy Candidates"
-        className="kairo-bento-card overflow-hidden rounded-xl"
+        aria-label={hasCashRadarPreview ? "On-Deck Watchlist Preview" : "Ranked Buy Candidates"}
+        className={`kairo-bento-card overflow-hidden rounded-xl ${
+          hasCashRadarPreview ? "border-kairo-caution/45" : ""
+        }`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kairo-border px-4 py-3.5 sm:px-5">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 border-b border-kairo-border px-4 py-3.5 sm:px-5 ${
+            hasCashRadarPreview ? "bg-kairo-caution/5" : ""
+          }`}
+        >
           <div>
-            <h2 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-ink-secondary">
-              Ranked Conviction Board
+            <h2
+              data-testid={hasCashRadarPreview ? "cash-radar-header" : "conviction-board-header"}
+              className={`font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${
+                hasCashRadarPreview ? "text-kairo-caution" : "text-kairo-ink-secondary"
+              }`}
+            >
+              {hasCashRadarPreview
+                ? "ON DECK — WATCHLIST ONLY (BLOCKED BY GATE 2)"
+                : "Ranked Conviction Board"}
             </h2>
             <p className="mt-0.5 text-xs text-kairo-ink-muted">
-              R5 Calm Pullback ranker · {US_DESK_UNIVERSE_LABEL} ({configuredUniverseCount} US, ADV
-              &gt;= $5M, Close &gt;= $10, ATR% &gt;= 2.0%) · 09 Earnings Shield (K=
-              {shieldWindowTd} td) · 6% max risk cap on {formatUsd(slotUsd)} slot · Max 1 open
-              position
+              {hasCashRadarPreview
+                ? `Read-only Top ${radarPreviewCandidates.length} preview from ${US_DESK_UNIVERSE_LABEL} (${configuredUniverseCount} US, ADV >= $5M, Close >= $10, ATR% >= 2.0%) · 0 actionable BUY signals while SPY is in CASH.`
+                : `R5 Calm Pullback ranker · ${US_DESK_UNIVERSE_LABEL} (${configuredUniverseCount} US, ADV >= $5M, Close >= $10, ATR% >= 2.0%) · 09 Earnings Shield (K=${shieldWindowTd} td) · 6% max risk cap on ${formatUsd(slotUsd)} slot · Max 1 open position`}
             </p>
           </div>
-          {slotBusy && (
-            <span className="kairo-tone-caution rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider">
-              1-Slot Locked ({activePosition?.symbol})
+          {hasCashRadarPreview ? (
+            <span
+              data-testid="cash-radar-badge"
+              className="kairo-tone-caution rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider"
+            >
+              WATCHLIST ONLY · DO NOT BUY (CASH)
             </span>
+          ) : (
+            slotBusy && (
+              <span className="kairo-tone-caution rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider">
+                1-Slot Locked ({activePosition?.symbol})
+              </span>
+            )
           )}
         </div>
 
@@ -1271,7 +1398,7 @@ function USConvictionDeskContent() {
           </div>
         )}
 
-        {candidates.length === 0 ? (
+        {boardCandidates.length === 0 ? (
           <div className="px-4 py-10 text-center text-xs text-kairo-ink-secondary">
             {isCash
               ? "Cash regime active — no Spot LONG buy candidates emitted today."
@@ -1281,8 +1408,8 @@ function USConvictionDeskContent() {
           <>
             {/* Mobile Candidate Cards */}
             <div className="divide-y divide-kairo-border md:hidden">
-              {candidates.map((cand) => {
-                const isTop = cand.rank === 1;
+              {boardCandidates.map((cand) => {
+                const isTop = cand.rank === 1 && !hasCashRadarPreview;
                 const liveQ = demoMode ? null : liveFeed.quotes[cand.symbol.toUpperCase()];
                 const refPrice = liveQ?.price ?? cand.close_price;
                 const sizing = computeCapRiskSizing(
@@ -1294,7 +1421,9 @@ function USConvictionDeskContent() {
                 return (
                   <article
                     key={cand.id}
-                    className={`space-y-3 p-4 ${isTop ? "bg-kairo-elevated/35" : ""}`}
+                    className={`space-y-3 p-4 ${
+                      hasCashRadarPreview ? "opacity-90" : isTop ? "bg-kairo-elevated/35" : ""
+                    }`}
                     style={isTop ? { boxShadow: "inset 3px 0 0 var(--kairo-gold)" } : undefined}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -1375,16 +1504,25 @@ function USConvictionDeskContent() {
                       {cand.stock_volume_score.toFixed(1)}/12
                     </p>
 
-                    <button
-                      type="button"
-                      disabled={slotBusy}
-                      onClick={() => setConfirmCandidate(cand)}
-                      className="kairo-btn-primary min-h-[44px] w-full rounded-lg px-3 font-mono text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold disabled:cursor-not-allowed disabled:bg-kairo-elevated disabled:text-kairo-ink-muted"
-                    >
-                      {slotBusy
-                        ? `1-Slot Locked (${activePosition?.symbol})`
-                        : "Confirm Fill"}
-                    </button>
+                    {hasCashRadarPreview ? (
+                      <span
+                        data-testid={`radar-blocked-pill-${cand.symbol}`}
+                        className="kairo-tone-caution flex min-h-[40px] w-full items-center justify-center rounded-lg border px-3 font-mono text-[11px] font-semibold uppercase tracking-wider"
+                      >
+                        DO NOT BUY (CASH)
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={slotBusy}
+                        onClick={() => setConfirmCandidate(cand)}
+                        className="kairo-btn-primary min-h-[44px] w-full rounded-lg px-3 font-mono text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold disabled:cursor-not-allowed disabled:bg-kairo-elevated disabled:text-kairo-ink-muted"
+                      >
+                        {slotBusy
+                          ? `1-Slot Locked (${activePosition?.symbol})`
+                          : "Confirm Fill"}
+                      </button>
+                    )}
                   </article>
                 );
               })}
@@ -1407,8 +1545,8 @@ function USConvictionDeskContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-kairo-border">
-                  {candidates.map((cand) => {
-                    const isTop = cand.rank === 1;
+                  {boardCandidates.map((cand) => {
+                    const isTop = cand.rank === 1 && !hasCashRadarPreview;
                     const liveQ = demoMode ? null : liveFeed.quotes[cand.symbol.toUpperCase()];
                     const liveVal = liveQ?.price ?? cand.close_price;
                     const sizing = computeCapRiskSizing(
@@ -1421,7 +1559,7 @@ function USConvictionDeskContent() {
                       <tr
                         key={cand.id}
                         className={`transition-colors duration-150 hover:bg-kairo-elevated/55 ${
-                          isTop ? "bg-kairo-elevated/25" : ""
+                          hasCashRadarPreview ? "opacity-90" : isTop ? "bg-kairo-elevated/25" : ""
                         }`}
                         style={isTop ? { boxShadow: "inset 3px 0 0 var(--kairo-gold)" } : undefined}
                       >
@@ -1488,19 +1626,28 @@ function USConvictionDeskContent() {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            disabled={slotBusy}
-                            title={
-                              slotBusy
-                                ? `Close ${activePosition?.symbol} before opening a new slot`
-                                : `Confirm actual Dime! fill for ${cand.symbol}`
-                            }
-                            onClick={() => setConfirmCandidate(cand)}
-                            className="kairo-btn-primary min-h-[36px] rounded-md px-3 font-mono text-[11px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold disabled:cursor-not-allowed disabled:bg-kairo-elevated disabled:text-kairo-ink-muted"
-                          >
-                            {slotBusy ? "Slot Locked" : "Confirm Fill"}
-                          </button>
+                          {hasCashRadarPreview ? (
+                            <span
+                              data-testid={`radar-blocked-desktop-${cand.symbol}`}
+                              className="kairo-tone-caution inline-flex min-h-[32px] items-center rounded-md border px-2.5 font-mono text-[10px] font-semibold uppercase tracking-wider"
+                            >
+                              DO NOT BUY (CASH)
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={slotBusy}
+                              title={
+                                slotBusy
+                                  ? `Close ${activePosition?.symbol} before opening a new slot`
+                                  : `Confirm actual Dime! fill for ${cand.symbol}`
+                              }
+                              onClick={() => setConfirmCandidate(cand)}
+                              className="kairo-btn-primary min-h-[36px] rounded-md px-3 font-mono text-[11px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold disabled:cursor-not-allowed disabled:bg-kairo-elevated disabled:text-kairo-ink-muted"
+                            >
+                              {slotBusy ? "Slot Locked" : "Confirm Fill"}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );

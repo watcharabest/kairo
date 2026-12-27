@@ -135,6 +135,8 @@ class Settings(BaseSettings):
     us_desk_min_atr_pct: float = 2.0
     us_desk_chunk_size: int = 80
     us_desk_earnings_shield_top_n: int = 25
+    enable_cash_radar_preview: bool = True
+    us_desk_cash_radar_top_n: int = 5
     us_desk_max_chase_warn_pct: float = 0.03
     enable_us_desk_earnings_shield: bool = True
     us_desk_earnings_shield_trading_days: int = 5

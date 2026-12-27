@@ -102,7 +102,14 @@ def persist_us_desk_scan(
         return {"persisted": False, "error": str(exc), "candidates_saved": 0}
 
     saved_count = 0
-    if scan_id and scan_result.candidates:
+    radar_saved_count = 0
+    rows_to_persist = (
+        scan_result.candidates
+        if scan_result.desk_status == "ACTIVE"
+        else scan_result.radar_preview[:5]
+    )
+    is_radar_preview = scan_result.desk_status == "CASH" and bool(rows_to_persist)
+    if scan_id and rows_to_persist:
         cand_rows = [
             {
                 "scan_id": scan_id,
@@ -127,13 +134,24 @@ def persist_us_desk_scan(
                 "suggested_notional_usd": c.suggested_notional_usd,
                 "suggested_shares": c.suggested_shares,
                 "suggested_risk_usd": c.suggested_risk_usd,
-                "indicators": c.indicators,
+                "indicators": (
+                    {
+                        **dict(c.indicators or {}),
+                        "radar_only": True,
+                        "execution_status": "BLOCKED_BY_GATE_2",
+                    }
+                    if is_radar_preview
+                    else dict(c.indicators or {})
+                ),
             }
-            for c in scan_result.candidates
+            for c in rows_to_persist
         ]
         try:
             db.table("kairo_us_desk_candidates").insert(cand_rows).execute()
-            saved_count = len(cand_rows)
+            if is_radar_preview:
+                radar_saved_count = len(cand_rows)
+            else:
+                saved_count = len(cand_rows)
         except Exception as exc:
             logger.warning("Failed to persist kairo_us_desk_candidates: %s", exc)
 
@@ -145,6 +163,7 @@ def persist_us_desk_scan(
         "earnings_shield_source": scan_result.earnings_shield_source,
         "earnings_shield_blocked_count": len(scan_result.earnings_shield_blocked),
         "candidates_saved": saved_count,
+        "radar_preview_saved": radar_saved_count,
     }
 
 
@@ -177,12 +196,14 @@ def get_us_desk_status(db: Any, *, history_limit: int = 20) -> dict[str, Any]:
             "sleeve_code": US_DESK_SLEEVE_CODE,
             "latest_scan": None,
             "candidates": [],
+            "radar_preview": [],
             "active_position": None,
             "closed_positions": [],
         }
 
     latest_scan: dict[str, Any] | None = None
     candidates: list[dict[str, Any]] = []
+    radar_preview: list[dict[str, Any]] = []
     try:
         s_resp = (
             db.table("kairo_us_desk_scans")
@@ -202,7 +223,14 @@ def get_us_desk_status(db: Any, *, history_limit: int = 20) -> dict[str, Any]:
                     .order("rank", desc=False)
                     .execute()
                 )
-                candidates = [dict(r) for r in (c_resp.data or [])]
+                all_cands = [dict(r) for r in (c_resp.data or [])]
+                is_cash_scan = str(latest_scan.get("desk_status") or "").upper() == "CASH"
+                for row in all_cands:
+                    ind = row.get("indicators") if isinstance(row.get("indicators"), dict) else {}
+                    if is_cash_scan or bool(ind.get("radar_only")):
+                        radar_preview.append(row)
+                    else:
+                        candidates.append(row)
     except Exception as exc:
         logger.warning("Failed to read latest US Desk scan: %s", exc)
 
@@ -225,6 +253,7 @@ def get_us_desk_status(db: Any, *, history_limit: int = 20) -> dict[str, Any]:
         "sleeve_code": US_DESK_SLEEVE_CODE,
         "latest_scan": latest_scan,
         "candidates": candidates,
+        "radar_preview": radar_preview,
         "active_position": active_pos,
         "closed_positions": closed_rows,
     }
@@ -289,6 +318,14 @@ def confirm_us_desk_entry(
 
     clean_symbol = symbol.upper().strip()
     cand = _lookup_candidate(db, candidate_id=candidate_id, symbol=clean_symbol)
+    if cand is not None:
+        ind = cand.get("indicators") if isinstance(cand.get("indicators"), dict) else {}
+        if bool(cand.get("radar_only")) or bool(ind.get("radar_only")) or str(
+            cand.get("execution_status") or ind.get("execution_status") or ""
+        ).upper() == "BLOCKED_BY_GATE_2":
+            raise ValueError(
+                "Cannot confirm entry on a CASH radar-only preview candidate (BLOCKED_BY_GATE_2)."
+            )
 
     resolved_sig_close = (
         float(signal_close_price)
@@ -656,7 +693,8 @@ def scan_us_desk_chunked(
     resolved_date = scan_date or (
         str(spy_candles[-1].get("timestamp") or "")[:10] if spy_candles else date.today().isoformat()
     )
-    if not gate.allow_entries:
+    is_cash_radar = not gate.allow_entries
+    if is_cash_radar and not settings.enable_cash_radar_preview:
         return USDeskScanResult(
             scan_date=resolved_date,
             desk_status="CASH",
@@ -668,6 +706,7 @@ def scan_us_desk_chunked(
             earnings_shield_source="standby_cash",
             earnings_shield_blocked=[],
             candidates=[],
+            radar_preview=[],
         )
 
     _mode, _default_syms, min_price, min_adv50, min_atr_pct = resolve_us_desk_universe_config(settings)
@@ -769,6 +808,9 @@ def scan_us_desk_chunked(
         earnings_shield_enabled=settings.enable_us_desk_earnings_shield,
         earnings_shield_window_td=settings.us_desk_earnings_shield_trading_days,
         earnings_shield_source=shield_source,
+        radar_only=is_cash_radar,
+        execution_status="BLOCKED_BY_GATE_2" if is_cash_radar else "ACTIONABLE",
+        max_candidates=int(settings.us_desk_cash_radar_top_n) if is_cash_radar else None,
     )
 
 

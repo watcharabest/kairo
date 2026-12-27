@@ -66,7 +66,9 @@ export interface USDeskCandidateRow {
   suggested_notional_usd: number;
   suggested_shares: number;
   suggested_risk_usd: number;
-  indicators?: Record<string, number | string | null>;
+  radar_only?: boolean;
+  execution_status?: string;
+  indicators?: Record<string, number | string | boolean | null>;
 }
 
 export interface USDeskPositionRow {

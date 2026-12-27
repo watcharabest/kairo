@@ -61,6 +61,8 @@ class USDeskCandidate(BaseModel):
     suggested_notional_usd: float
     suggested_shares: float
     suggested_risk_usd: float
+    radar_only: bool = False
+    execution_status: str = "ACTIONABLE"
     indicators: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -86,6 +88,7 @@ class USDeskScanResult(BaseModel):
     earnings_shield_source: str = "none"
     earnings_shield_blocked: list[USDeskBlockedCandidate] = Field(default_factory=list)
     candidates: list[USDeskCandidate] = Field(default_factory=list)
+    radar_preview: list[USDeskCandidate] = Field(default_factory=list)
 
 
 class USDeskEntryLevels(BaseModel):
@@ -409,8 +412,16 @@ def rank_and_shield_us_desk_candidates(
     earnings_shield_enabled: bool = True,
     earnings_shield_window_td: int = DEFAULT_EARNINGS_SHIELD_TRADING_DAYS,
     earnings_shield_source: str = "none",
+    radar_only: bool = False,
+    execution_status: str = "ACTIONABLE",
+    max_candidates: int | None = None,
 ) -> USDeskScanResult:
-    """Apply 09 Earnings Shield (K=5 US TD) and cross-sectional R5 Calm Pullback ranking."""
+    """Apply 09 Earnings Shield (K=5 US TD) and cross-sectional R5 Calm Pullback ranking.
+
+    When radar_only=True (CASH Radar Preview), desk_status stays 'CASH', actionable
+    `candidates` is strictly empty ([]), and up to `max_candidates` setups are placed in
+    `radar_preview` stamped with radar_only=True and execution_status='BLOCKED_BY_GATE_2'.
+    """
     try:
         resolved_date_obj = date.fromisoformat(scan_date[:10])
     except ValueError:
@@ -460,17 +471,30 @@ def rank_and_shield_us_desk_candidates(
     survivors.sort(
         key=lambda c: (-c["_r5_composite"], -c["_raw_dist_atr"], c["symbol"])
     )
-    ranked = [
-        USDeskCandidate(
-            rank=idx,
-            **{k: v for k, v in row.items() if not k.startswith("_")},
+    if max_candidates is not None and max_candidates >= 0:
+        survivors = survivors[:max_candidates]
+
+    eff_status = "BLOCKED_BY_GATE_2" if (radar_only and execution_status == "ACTIONABLE") else execution_status
+    ranked: list[USDeskCandidate] = []
+    for idx, row in enumerate(survivors, start=1):
+        ind = dict(row.get("indicators") or {})
+        if radar_only:
+            ind["radar_only"] = True
+            ind["execution_status"] = eff_status
+        ranked.append(
+            USDeskCandidate(
+                rank=idx,
+                radar_only=bool(radar_only),
+                execution_status=eff_status,
+                **{k: v for k, v in row.items() if not k.startswith("_") and k != "indicators"},
+                indicators=ind,
+            )
         )
-        for idx, row in enumerate(survivors, start=1)
-    ]
+
     blocked_candidates.sort(key=lambda b: (b.trading_days_to_earnings, b.symbol))
     return USDeskScanResult(
         scan_date=scan_date,
-        desk_status="ACTIVE",
+        desk_status="CASH" if radar_only else "ACTIVE",
         cash_gate=gate,
         universe_count=universe_count,
         eligible_count=eligible_count,
@@ -479,7 +503,8 @@ def rank_and_shield_us_desk_candidates(
         earnings_shield_window_td=earnings_shield_window_td,
         earnings_shield_source=earnings_shield_source,
         earnings_shield_blocked=blocked_candidates,
-        candidates=ranked,
+        candidates=[] if radar_only else ranked,
+        radar_preview=ranked if radar_only else [],
     )
 
 
