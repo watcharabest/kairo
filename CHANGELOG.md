@@ -2,6 +2,20 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [0.9.5] - 2026-12-27
+
+Quick wins, telemetry hygiene, production polish (Outbox OB-01), and Shared Outbox Bridge integration.
+
+### Desk Telemetry Alignment & CASH Clarity
+- Unified `/desk` 60D SPY Trend Sparkline legend (`SpyTrendSparkline.tsx`) with the authoritative `kairo_us_desk_scans` snapshot (`spy_ema20`, `spy_ema30`, `spy_ema90`), eliminating the `$0.30` EMA90 mismatch between the Gate 2 Macro Regime card and the sparkline legend.
+- Replaced misleading `0/0` / `0` CASH-regime KPI tiles on `/desk` with explicit `35 · CASH STANDBY` (configured `U1_BASELINE` universe size) and `PAUSED (CASH)` status labels, and populated `configured_universe_count` (`35`) in `jobs.py` / `us_conviction_desk.py` for future CASH scan snapshots.
+
+### Shadow Core Entry Freeze & Operational Hardening
+- Added `enable_shadow_core_entries: bool = False` in `backend/app/core/config.py` and gated `SHADOW_CORE` new position opens in `shadow_ledger.py` and `jobs.py` following DEGRADED telemetry (`0W/22L`, `0%` WR, `-14.86R`), while preserving natural settlement for open `SHADOW_CORE` positions and leaving `OPERATOR` and `SHADOW_LAB` untouched.
+- Hardened `.github/workflows/kairo-scan.yml` with a Python stdlib NYSE market-holiday guard (skips scheduled holiday runs cleanly with exit code `0`, explicit holiday skip log, and zero Railway wakeups) and raised curl `--max-time` to `300s`.
+- Added zero-emoji portfolio-grade `README.md` at repository root and plugged the Shared Outbox Protocol into `WORKSPACE_RULES.md` and `backend/scripts/sync_ken_bridge.py` (`--pull-outbox`, `--set-outbox-status`).
+- Aligned single-source release version to `0.9.5` across backend, frontend, and test suites.
+
 ## [0.9.4] - 2026-12-21
 
 US Conviction Desk ranker repair (`R5_CALM_PULLBACK_COMPOSITE` with deterministic `(-dist_ema20_atr, symbol)` tie-break), `09 Earnings Shield (K=5 US trading days)` via 1-call Finnhub Bulk + `yfinance` fallback on `U1_BASELINE`, Supabase migration `013_kairo_v094_earnings_shield.sql`, and `/desk` Earnings Shield transparency UI.

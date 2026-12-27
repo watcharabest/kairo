@@ -290,6 +290,7 @@ def evaluate_us_desk_universe(
     earnings_shield_enabled: bool = True,
     earnings_shield_window_td: int = DEFAULT_EARNINGS_SHIELD_TRADING_DAYS,
     earnings_shield_source: str = "none",
+    configured_universe_count: int | None = None,
 ) -> USDeskScanResult:
     """Evaluate US_DESK_U1_US_TREND_CONT with R5 Calm Pullback Ranker & 09 Earnings Shield (0 LLM calls)."""
     gate = evaluate_us_desk_cash_gate(spy_candles)
@@ -302,11 +303,16 @@ def evaluate_us_desk_universe(
         resolved_date_obj = date.today()
 
     if not gate.allow_entries:
+        resolved_universe_count = (
+            int(configured_universe_count)
+            if configured_universe_count is not None and int(configured_universe_count) > 0
+            else len(universe)
+        )
         return USDeskScanResult(
             scan_date=resolved_date,
             desk_status="CASH",
             cash_gate=gate,
-            universe_count=len(universe),
+            universe_count=resolved_universe_count,
             eligible_count=0,
             ranker_code=US_DESK_RANKER_CODE,
             earnings_shield_enabled=earnings_shield_enabled,

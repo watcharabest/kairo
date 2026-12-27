@@ -112,6 +112,7 @@ class Settings(BaseSettings):
 
     # v0.8.0 (Wave 1): Shadow Ledger & 2-Stage Mistake Forensics
     enable_shadow_ledger: bool = True
+    enable_shadow_core_entries: bool = False  # v0.9.5: Frozen (DEGRADED); open positions settle naturally
     enable_shadow_lab: bool = True
     shadow_virtual_equity: float = 10000.0
     shadow_core_max_open: int = 6

@@ -140,6 +140,8 @@ def open_shadow_position(
     cfg = settings or get_settings()
     if not cfg.enable_shadow_ledger:
         return None
+    if tier == "SHADOW_CORE" and not cfg.enable_shadow_core_entries:
+        return None
     if tier == "SHADOW_LAB" and not cfg.enable_shadow_lab:
         return None
 

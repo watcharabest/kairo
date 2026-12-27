@@ -49,3 +49,9 @@ Hard environment, architecture, and design-system rules for **Kairo** (mobile-fi
 - **No Hardcoded Model Strings**: All model IDs must be centrally configured in `backend/app/core/config.py` (with environment variable overrides) so aliases can be swapped without code changes.
 - **Zero-Emoji Rule**: Strictly no emojis in UI, code, logs, or documentation.
 - **AST Isolation Rule**: `backend/app/engine/` must remain strictly isolated from `backend/skills_rd/` (production engine code must never import from `skills_rd`).
+
+## Shared Outbox Protocol (Ken -> Antigravity)
+1. Whenever the user says `"pull outbox"`, `"run outbox"`, or `"sync with Ken"`, read Section 7 of `"Kairo — Master Baseline & Shared State (Ken x Antigravity)"` via Google Drive integration or fallback CLI (`uv run --directory backend --python-preference only-system python scripts/sync_ken_bridge.py --pull-outbox`).
+2. Pick the highest-priority task with `Status: READY` (in ID order: `OB-01`, `OB-02`, ...).
+3. Set its Status to `IN_PROGRESS` before editing code; upon passing all verification gates, set Status to `DONE` (with commit hash, release tag if applicable, and verification summary) and append a 1-row entry to Section 6 Sync Log.
+4. Never modify `backend/app/engine/` when a task specifies `backend/skills_rd/` ONLY (verify 0 bytes diff in `backend/app/engine/`).

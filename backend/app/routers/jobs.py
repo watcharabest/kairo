@@ -852,7 +852,11 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                             qualified_short_syms.add(b_sym)
 
                             # 3. SHADOW_CORE autonomous open (strictly ACTIONABLE, live_price fill, CRO guarded, 0 LLM calls)
-                            if settings.enable_shadow_ledger and gap_res.status == "ACTIONABLE":
+                            if (
+                                settings.enable_shadow_ledger
+                                and settings.enable_shadow_core_entries
+                                and gap_res.status == "ACTIONABLE"
+                            ):
                                 opened_core = open_shadow_position(
                                     db,
                                     tier="SHADOW_CORE",
@@ -1158,6 +1162,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                                     earnings_shield_enabled=settings.enable_us_desk_earnings_shield,
                                     earnings_shield_window_td=settings.us_desk_earnings_shield_trading_days,
                                     earnings_shield_source="standby_cash",
+                                    configured_universe_count=len(DEFAULT_US_WATCHLIST),
                                 ),
                             ),
                             "exit_check": check_us_desk_exits(
@@ -2087,6 +2092,7 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                 db is not None
                 and not body.demo_mode
                 and settings.enable_shadow_ledger
+                and settings.enable_shadow_core_entries
                 and gap_result.status == "ACTIONABLE"
             ):
                 opened_core = open_shadow_position(

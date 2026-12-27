@@ -6,6 +6,11 @@ import type { SpySeriesPoint } from "@/lib/usDeskMath";
 interface SpyTrendSparklineProps {
   series: SpySeriesPoint[];
   liveClose?: number | null;
+  authoritativeEma?: {
+    ema20?: number | null;
+    ema30?: number | null;
+    ema90?: number | null;
+  } | null;
   className?: string;
 }
 
@@ -40,6 +45,7 @@ function buildPolyline(
 export function SpyTrendSparkline({
   series,
   liveClose = null,
+  authoritativeEma = null,
   className = "",
 }: SpyTrendSparklineProps) {
   const rawId = useId();
@@ -49,11 +55,41 @@ export function SpyTrendSparkline({
   const chart = useMemo(() => {
     if (series.length < 2) return null;
 
-    const effective = series.map((pt, idx) =>
-      idx === series.length - 1 && liveClose !== null && Number.isFinite(liveClose) && liveClose > 0
-        ? { ...pt, close: liveClose }
-        : pt
-    );
+    const authEma20 =
+      authoritativeEma?.ema20 !== null &&
+      authoritativeEma?.ema20 !== undefined &&
+      Number.isFinite(authoritativeEma.ema20) &&
+      authoritativeEma.ema20 > 0
+        ? authoritativeEma.ema20
+        : null;
+    const authEma30 =
+      authoritativeEma?.ema30 !== null &&
+      authoritativeEma?.ema30 !== undefined &&
+      Number.isFinite(authoritativeEma.ema30) &&
+      authoritativeEma.ema30 > 0
+        ? authoritativeEma.ema30
+        : null;
+    const authEma90 =
+      authoritativeEma?.ema90 !== null &&
+      authoritativeEma?.ema90 !== undefined &&
+      Number.isFinite(authoritativeEma.ema90) &&
+      authoritativeEma.ema90 > 0
+        ? authoritativeEma.ema90
+        : null;
+
+    const effective = series.map((pt, idx) => {
+      if (idx !== series.length - 1) return pt;
+      return {
+        ...pt,
+        close:
+          liveClose !== null && Number.isFinite(liveClose) && liveClose > 0
+            ? liveClose
+            : pt.close,
+        ema20: authEma20 ?? pt.ema20,
+        ema30: authEma30 ?? pt.ema30,
+        ema90: authEma90 ?? pt.ema90,
+      };
+    });
 
     const allValues: number[] = [];
     for (const pt of effective) {
@@ -118,7 +154,7 @@ export function SpyTrendSparkline({
       plotW,
       baseY,
     };
-  }, [series, liveClose]);
+  }, [series, liveClose, authoritativeEma]);
 
   if (!chart) {
     return (
@@ -154,15 +190,27 @@ export function SpyTrendSparkline({
             <span className="h-0.5 w-3 rounded-full bg-kairo-ink" aria-hidden="true" />
             Close {formatUsd(activePoint.close)}
           </span>
-          <span className="inline-flex items-center gap-1.5" style={{ color: "var(--kairo-info)" }}>
+          <span
+            data-testid="sparkline-legend-ema20"
+            className="inline-flex items-center gap-1.5"
+            style={{ color: "var(--kairo-info)" }}
+          >
             <span className="h-0.5 w-3 rounded-full" style={{ backgroundColor: "var(--kairo-info)" }} aria-hidden="true" />
             EMA20 {formatUsd(activePoint.ema20)}
           </span>
-          <span className="inline-flex items-center gap-1.5" style={{ color: "var(--kairo-gold)" }}>
+          <span
+            data-testid="sparkline-legend-ema30"
+            className="inline-flex items-center gap-1.5"
+            style={{ color: "var(--kairo-gold)" }}
+          >
             <span className="h-0.5 w-3 rounded-full" style={{ backgroundColor: "var(--kairo-gold)" }} aria-hidden="true" />
             EMA30 {formatUsd(activePoint.ema30)}
           </span>
-          <span className="inline-flex items-center gap-1.5" style={{ color: "var(--kairo-caution)" }}>
+          <span
+            data-testid="sparkline-legend-ema90"
+            className="inline-flex items-center gap-1.5"
+            style={{ color: "var(--kairo-caution)" }}
+          >
             <span
               className="h-0 w-3 border-t border-dashed"
               style={{ borderColor: "var(--kairo-caution)" }}

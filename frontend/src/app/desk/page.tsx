@@ -26,6 +26,7 @@ import {
 
 const SLOT_STORAGE_KEY = "kairo_us_desk_slot_usd";
 const SLOT_PRESETS = [150, 184, 250, 500] as const;
+const CONFIGURED_US_DESK_UNIVERSE_SIZE = 35;
 
 function formatUsd(val: number): string {
   return `$${val.toLocaleString("en-US", {
@@ -108,8 +109,8 @@ function buildDemoFixtures(mode: "active" | "cash" | "open") {
     spy_ema90: 568.1,
     spy_roc20: mode === "cash" ? -0.012 : 0.024,
     macro_regime_score: mode === "cash" ? 5.4 : 11.5,
-    universe_count: 35,
-    eligible_count: 35,
+    universe_count: mode === "cash" ? 0 : 35,
+    eligible_count: mode === "cash" ? 0 : 35,
     candidates_count: mode === "cash" ? 0 : 3,
     ranker_code: "R5_CALM_PULLBACK_COMPOSITE",
     earnings_shield_enabled: true,
@@ -543,6 +544,21 @@ function USConvictionDeskContent() {
   const spyEma20 = latestScan?.spy_ema20 ?? null;
   const spyEma30 = latestScan?.spy_ema30 ?? null;
   const spyEma90 = latestScan?.spy_ema90 ?? null;
+  const authoritativeSpyEma = useMemo(
+    () =>
+      latestScan
+        ? {
+            ema20: spyEma20,
+            ema30: spyEma30,
+            ema90: spyEma90,
+          }
+        : null,
+    [latestScan, spyEma20, spyEma30, spyEma90]
+  );
+  const configuredUniverseCount =
+    latestScan && latestScan.universe_count > 0
+      ? latestScan.universe_count
+      : CONFIGURED_US_DESK_UNIVERSE_SIZE;
 
   const hasFastGate = spyDisplayClose !== null && spyEma20 !== null && spyEma20 > 0;
   const fastPass = hasFastGate ? spyDisplayClose > spyEma20 : false;
@@ -809,7 +825,11 @@ function USConvictionDeskContent() {
               </div>
             </div>
 
-            <SpyTrendSparkline series={sparklineSeries} liveClose={spyDisplayClose} />
+            <SpyTrendSparkline
+              series={sparklineSeries}
+              liveClose={spyDisplayClose}
+              authoritativeEma={authoritativeSpyEma}
+            />
           </div>
         </section>
 
@@ -835,6 +855,7 @@ function USConvictionDeskContent() {
               diffPct={fastDiffPct}
               primaryValue={spyDisplayClose !== null ? formatUsd(spyDisplayClose) : "--"}
               thresholdValue={spyEma20 !== null ? formatUsd(spyEma20) : "--"}
+              thresholdTestId="gate1-ema20"
               gapText={
                 hasFastGate
                   ? `${formatSignedUsd(fastDiffUsd)} (${formatSignedPct(fastDiffPct)})`
@@ -850,6 +871,8 @@ function USConvictionDeskContent() {
               diffPct={macroDiffPct}
               primaryValue={spyEma30 !== null ? formatUsd(spyEma30) : "--"}
               thresholdValue={spyEma90 !== null ? formatUsd(spyEma90) : "--"}
+              primaryTestId="gate2-ema30"
+              thresholdTestId="gate2-ema90"
               gapText={
                 hasMacroGate
                   ? `${formatSignedUsd(macroDiffUsd)} (${formatSignedPct(macroDiffPct)})`
@@ -894,21 +917,45 @@ function USConvictionDeskContent() {
                   {spyRoc20Pct !== null ? formatSignedPct(spyRoc20Pct) : "--"}
                 </span>
               </div>
-              <div className="rounded-md border border-kairo-border bg-kairo-elevated/55 px-2.5 py-1.5">
+              <div
+                data-testid="desk-universe-stat"
+                title={
+                  isCash
+                    ? `U1_BASELINE (${configuredUniverseCount} curated leaders) paused in CASH STANDBY`
+                    : undefined
+                }
+                className="rounded-md border border-kairo-border bg-kairo-elevated/55 px-2.5 py-1.5"
+              >
                 <span className="block text-[9px] uppercase tracking-wider text-kairo-ink-muted">
                   Universe
                 </span>
-                <span className="text-xs font-semibold text-kairo-ink">
-                  {latestScan ? `${latestScan.eligible_count}/${latestScan.universe_count}` : "--"}
-                </span>
+                {latestScan && isCash ? (
+                  <span className="block text-[11px] font-semibold leading-tight text-kairo-ink">
+                    {configuredUniverseCount} ·{" "}
+                    <span className="text-kairo-caution">CASH STANDBY</span>
+                  </span>
+                ) : (
+                  <span className="text-xs font-semibold text-kairo-ink">
+                    {latestScan ? `${latestScan.eligible_count}/${latestScan.universe_count}` : "--"}
+                  </span>
+                )}
               </div>
-              <div className="rounded-md border border-kairo-border bg-kairo-elevated/55 px-2.5 py-1.5">
+              <div
+                data-testid="desk-setups-stat"
+                className="rounded-md border border-kairo-border bg-kairo-elevated/55 px-2.5 py-1.5"
+              >
                 <span className="block text-[9px] uppercase tracking-wider text-kairo-ink-muted">
                   Setups
                 </span>
-                <span className="text-xs font-semibold text-kairo-gold">
-                  {candidates.length}
-                </span>
+                {latestScan && isCash ? (
+                  <span className="block text-[11px] font-semibold leading-tight text-kairo-caution">
+                    PAUSED (CASH)
+                  </span>
+                ) : (
+                  <span className="text-xs font-semibold text-kairo-gold">
+                    {candidates.length}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -1641,6 +1688,8 @@ function GateGaugeCard({
   diffPct,
   primaryValue,
   thresholdValue,
+  primaryTestId,
+  thresholdTestId,
   gapText,
 }: {
   gateLabel: string;
@@ -1650,6 +1699,8 @@ function GateGaugeCard({
   diffPct: number;
   primaryValue: string;
   thresholdValue: string;
+  primaryTestId?: string;
+  thresholdTestId?: string;
   gapText: string;
 }) {
   // Map [-4%, +4%] onto centered gauge fill
@@ -1706,8 +1757,8 @@ function GateGaugeCard({
       </div>
 
       <div className="flex items-center justify-between gap-2 text-[10px] text-kairo-ink-muted">
-        <span>{primaryValue}</span>
-        <span>Threshold {thresholdValue}</span>
+        <span data-testid={primaryTestId}>{primaryValue}</span>
+        <span data-testid={thresholdTestId}>Threshold {thresholdValue}</span>
       </div>
     </div>
   );

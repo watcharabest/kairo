@@ -527,7 +527,7 @@ def test_breakeven_exits_do_not_skew_win_rate_or_pf():
 
 def test_resolve_release_version_reads_main_py(monkeypatch):
     monkeypatch.delenv("KAIRO_RELEASE_VERSION", raising=False)
-    assert bridge.resolve_release_version() == "v0.9.4"
+    assert bridge.resolve_release_version() == "v0.9.5"
 
 
 def test_fail_fast_rejects_empty_supabase_snapshot_and_anon_jwt():
@@ -793,3 +793,90 @@ def test_update_doc_baseline_version_scopes_to_section_1_only():
     reqs = captured[0]["requests"]
     assert reqs[0]["deleteContentRange"]["range"] == {"startIndex": 56, "endIndex": 62}
     assert reqs[1]["insertText"] == {"location": {"index": 56}, "text": "v0.9.3"}
+
+
+def test_pull_outbox_and_update_task_status():
+    captured_updates: list[dict] = []
+
+    sample_doc = {
+        "body": {
+            "content": [
+                {
+                    "startIndex": 1,
+                    "endIndex": 30,
+                    "paragraph": {
+                        "paragraphStyle": {"namedStyleType": "HEADING_1"},
+                        "elements": [{"startIndex": 1, "endIndex": 30, "textRun": {"content": "Section 6: Sync Log\n"}}],
+                    },
+                },
+                {
+                    "startIndex": 30,
+                    "endIndex": 92,
+                    "paragraph": {
+                        "paragraphStyle": {"namedStyleType": "HEADING_1"},
+                        "elements": [{"startIndex": 30, "endIndex": 92, "textRun": {"content": "Section 7: Ken -> Antigravity Outbox (Active Execution Queue)\n"}}],
+                    },
+                },
+                {
+                    "startIndex": 92,
+                    "endIndex": 165,
+                    "paragraph": {
+                        "paragraphStyle": {"namedStyleType": "HEADING_2"},
+                        "elements": [{"startIndex": 92, "endIndex": 165, "textRun": {"content": "Task OB-01 | Priority: P0 | Status: READY | Target: v0.9.5\n"}}],
+                    },
+                },
+                {
+                    "startIndex": 165,
+                    "endIndex": 210,
+                    "paragraph": {
+                        "paragraphStyle": {"namedStyleType": "NORMAL_TEXT"},
+                        "elements": [{"startIndex": 165, "endIndex": 210, "textRun": {"content": "Scope: Fix EMA90 and freeze SHADOW_CORE.\n"}}],
+                    },
+                },
+            ]
+        }
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=sample_doc)
+        captured_updates.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json={"replies": []})
+
+    outbox_md = bridge.pull_doc_outbox(
+        doc_id="doc-outbox",
+        access_token="tok-abc",
+        transport=httpx.MockTransport(handler),
+    )
+    assert "Section 7: Ken -> Antigravity Outbox" in outbox_md
+    assert "Task OB-01 | Priority: P0 | Status: READY | Target: v0.9.5" in outbox_md
+    assert "Section 6: Sync Log" not in outbox_md
+
+    res = bridge.update_outbox_task_status(
+        doc_id="doc-outbox",
+        access_token="tok-abc",
+        task_id="OB-01",
+        new_status="IN_PROGRESS",
+        transport=httpx.MockTransport(handler),
+    )
+    assert res["status"] == "ok"
+    assert res["previous_status"] == "READY"
+    assert res["new_status"] == "IN_PROGRESS"
+    assert res["changed"] is True
+    assert len(captured_updates) == 1
+    reqs = captured_updates[0]["requests"]
+    assert reqs[0]["deleteContentRange"]["range"] == {"startIndex": 128, "endIndex": 133}
+    assert reqs[1]["insertText"] == {"location": {"index": 128}, "text": "IN_PROGRESS"}
+
+
+def test_cli_pull_outbox_prints_section_7(monkeypatch, capsys):
+    monkeypatch.setattr(bridge, "_load_dotenv_if_present", lambda: None)
+    monkeypatch.setenv("KEN_BRIDGE_DOC_ID", "doc-123")
+    monkeypatch.setattr(bridge, "load_service_account_info", lambda: {"type": "service_account"})
+    monkeypatch.setattr(bridge, "get_google_access_token", lambda sa: "tok-123")
+    monkeypatch.setattr(bridge, "pull_doc_outbox", lambda **kw: "# Section 7\n## Task OB-01 | Status: READY")
+
+    rc = bridge.main(["--pull-outbox"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Task OB-01 | Status: READY" in out

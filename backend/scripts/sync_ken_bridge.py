@@ -1122,6 +1122,228 @@ def update_doc_baseline_version(
     }
 
 
+def _find_section_7_bounds(doc_json: dict[str, Any]) -> tuple[int, int]:
+    """Locate the [start_idx, end_idx) block slice for Section 7 (Outbox) in doc body content."""
+    content = (doc_json.get("body") or {}).get("content") or []
+    start_idx: int | None = None
+    for idx, blk in enumerate(content):
+        para = blk.get("paragraph")
+        if not isinstance(para, dict):
+            continue
+        raw_text = _extract_paragraph_text(para)
+        if not raw_text:
+            continue
+        lower = " ".join(raw_text.lower().split())
+        if _is_heading_paragraph(para) and (
+            lower.startswith("section 7") or "outbox" in lower
+        ):
+            if lower.startswith("section 7") or (
+                "ken -> antigravity outbox" in lower
+                or "active execution queue" in lower
+            ):
+                start_idx = idx
+                break
+    if start_idx is None:
+        raise ValueError(
+            "Section 7 (Ken -> Antigravity Outbox) heading not found in Master Baseline Doc."
+        )
+
+    end_idx = len(content)
+    for idx in range(start_idx + 1, len(content)):
+        blk = content[idx]
+        para = blk.get("paragraph")
+        if isinstance(para, dict) and _is_heading_paragraph(para):
+            style = str((para.get("paragraphStyle") or {}).get("namedStyleType") or "").upper()
+            raw_text = _extract_paragraph_text(para)
+            lower = " ".join(raw_text.lower().split())
+            if style == "HEADING_1" or re.match(r"^section\s+[89]\b", lower):
+                end_idx = idx
+                break
+    return start_idx, end_idx
+
+
+def extract_outbox_section(doc_json: dict[str, Any]) -> str:
+    """Extract Section 7 (Ken -> Antigravity Outbox) from a Google Doc JSON payload as plain text."""
+    content = (doc_json.get("body") or {}).get("content") or []
+    start_idx, end_idx = _find_section_7_bounds(doc_json)
+    lines: list[str] = []
+    for blk in content[start_idx:end_idx]:
+        para = blk.get("paragraph")
+        if isinstance(para, dict):
+            txt = _extract_paragraph_text(para)
+            if not txt:
+                continue
+            style = str((para.get("paragraphStyle") or {}).get("namedStyleType") or "").upper()
+            if style == "HEADING_1":
+                lines.append(f"# {txt}")
+            elif style == "HEADING_2":
+                lines.append("")
+                lines.append(f"## {txt}")
+            elif style.startswith("HEADING_"):
+                lines.append(f"### {txt}")
+            else:
+                lines.append(txt)
+            continue
+
+        tbl = blk.get("table")
+        if isinstance(tbl, dict):
+            for row in tbl.get("tableRows") or []:
+                cells: list[str] = []
+                for cell in row.get("tableCells") or []:
+                    cell_txt = " ".join(
+                        _extract_paragraph_text(cb["paragraph"])
+                        for cb in (cell.get("content") or [])
+                        if isinstance(cb.get("paragraph"), dict)
+                    ).strip()
+                    cells.append(cell_txt)
+                lines.append(" | ".join(cells))
+    return "\n".join(lines).strip()
+
+
+def pull_doc_outbox(
+    *,
+    doc_id: str,
+    access_token: str,
+    transport: httpx.BaseTransport | None = None,
+    timeout: float = 20.0,
+) -> str:
+    """Fetch Section 7 (Ken -> Antigravity Outbox) from the Master Baseline Google Doc."""
+    headers = {"Authorization": f"Bearer {access_token}"}
+    with httpx.Client(headers=headers, timeout=timeout, transport=transport) as client:
+        get_resp = client.get(f"{DOCS_API_BASE}/{doc_id}")
+        get_resp.raise_for_status()
+        return extract_outbox_section(get_resp.json())
+
+
+def update_outbox_task_status(
+    *,
+    doc_id: str,
+    access_token: str,
+    task_id: str,
+    new_status: str,
+    note: str = "",
+    transport: httpx.BaseTransport | None = None,
+    timeout: float = 20.0,
+) -> dict[str, Any]:
+    """Update a Task OB-XX Status token strictly inside Section 7 of the Master Baseline Doc."""
+    clean_task = task_id.strip().upper()
+    clean_status = new_status.strip()
+    if not clean_task or not clean_status:
+        raise ValueError("task_id and new_status are required.")
+
+    replacement_status = (
+        f"{clean_status} ({note.strip()})" if note.strip() else clean_status
+    )
+    headers = {"Authorization": f"Bearer {access_token}"}
+    with httpx.Client(headers=headers, timeout=timeout, transport=transport) as client:
+        get_resp = client.get(f"{DOCS_API_BASE}/{doc_id}")
+        get_resp.raise_for_status()
+        doc_json = get_resp.json()
+
+        content = (doc_json.get("body") or {}).get("content") or []
+        start_idx, end_idx = _find_section_7_bounds(doc_json)
+
+        task_re = re.compile(rf"\b{re.escape(clean_task)}\b", flags=re.IGNORECASE)
+        status_re = re.compile(r"Status:\s*([^|\n]+)", flags=re.IGNORECASE)
+
+        target_span: tuple[int, int, str] | None = None
+        for blk in content[start_idx:end_idx]:
+            para = blk.get("paragraph")
+            if not isinstance(para, dict):
+                continue
+            full_text = _extract_paragraph_text(para)
+            if not full_text or not task_re.search(full_text):
+                continue
+            if "status:" not in full_text.lower():
+                continue
+
+            # Map character positions in the concatenated paragraph text back to Doc indices
+            segments: list[tuple[int, int, str]] = []
+            joined_parts: list[str] = []
+            offset = 0
+            for elem in para.get("elements") or []:
+                tr = elem.get("textRun")
+                if not isinstance(tr, dict):
+                    continue
+                txt = tr.get("content")
+                elem_start = elem.get("startIndex")
+                if not isinstance(txt, str) or not isinstance(elem_start, int):
+                    continue
+                segments.append((offset, elem_start, txt))
+                joined_parts.append(txt)
+                offset += len(txt)
+
+            joined = "".join(joined_parts)
+            m = status_re.search(joined)
+            if not m:
+                continue
+            val_start_char = m.start(1)
+            val_end_char = m.end(1)
+            raw_old = joined[val_start_char:val_end_char]
+            trimmed_old = raw_old.strip()
+            leading_ws = len(raw_old) - len(raw_old.lstrip())
+            trailing_ws = len(raw_old) - len(raw_old.rstrip())
+            exact_start_char = val_start_char + leading_ws
+            exact_end_char = val_end_char - trailing_ws
+
+            def _char_to_doc_index(pos: int) -> int | None:
+                for seg_off, doc_s, seg_txt in segments:
+                    if seg_off <= pos <= seg_off + len(seg_txt):
+                        return doc_s + (pos - seg_off)
+                return None
+
+            doc_start = _char_to_doc_index(exact_start_char)
+            doc_end = _char_to_doc_index(exact_end_char)
+            if doc_start is not None and doc_end is not None and doc_end > doc_start:
+                target_span = (doc_start, doc_end, trimmed_old)
+                break
+
+        if target_span is None:
+            raise ValueError(
+                f"Task '{clean_task}' with Status field not found inside Section 7."
+            )
+
+        doc_start, doc_end, old_status = target_span
+        if old_status == replacement_status:
+            return {
+                "status": "ok",
+                "doc_id": doc_id,
+                "task_id": clean_task,
+                "previous_status": old_status,
+                "new_status": replacement_status,
+                "changed": False,
+            }
+
+        upd_resp = client.post(
+            f"{DOCS_API_BASE}/{doc_id}:batchUpdate",
+            json={
+                "requests": [
+                    {
+                        "deleteContentRange": {
+                            "range": {"startIndex": doc_start, "endIndex": doc_end}
+                        }
+                    },
+                    {
+                        "insertText": {
+                            "location": {"index": doc_start},
+                            "text": replacement_status,
+                        }
+                    },
+                ]
+            },
+        )
+        upd_resp.raise_for_status()
+
+    return {
+        "status": "ok",
+        "doc_id": doc_id,
+        "task_id": clean_task,
+        "previous_status": old_status,
+        "new_status": replacement_status,
+        "changed": True,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     _load_dotenv_if_present()
     parser = argparse.ArgumentParser(
@@ -1130,8 +1352,33 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--mode",
         choices=("telemetry", "doc-log"),
-        required=True,
+        default=None,
         help="Bridge target mode: 'telemetry' (Google Sheets) or 'doc-log' (Google Docs).",
+    )
+    parser.add_argument(
+        "--pull-outbox",
+        action="store_true",
+        help="Read Section 7 (Ken -> Antigravity Outbox) from the Master Baseline Doc and print to stdout.",
+    )
+    parser.add_argument(
+        "--set-outbox-status",
+        action="store_true",
+        help="Update a Task OB-XX Status field inside Section 7 of the Master Baseline Doc.",
+    )
+    parser.add_argument(
+        "--task",
+        default="",
+        help="Outbox task ID (e.g. OB-01) for --set-outbox-status.",
+    )
+    parser.add_argument(
+        "--status",
+        default="",
+        help="New outbox task status (e.g. IN_PROGRESS, DONE, BLOCKED) for --set-outbox-status.",
+    )
+    parser.add_argument(
+        "--note",
+        default="",
+        help="Optional parenthetical note appended to --status (e.g. commit/tag/verification summary).",
     )
     parser.add_argument(
         "--dry-run",
@@ -1166,6 +1413,60 @@ def main(argv: list[str] | None = None) -> int:
         help="When used with --mode doc-log, update vX.Y.Z tags strictly inside Section 1 / header.",
     )
     args = parser.parse_args(argv)
+
+    if args.pull_outbox:
+        doc_id = (os.getenv("KEN_BRIDGE_DOC_ID") or "").strip()
+        sa_info = load_service_account_info()
+        if not doc_id or sa_info is None:
+            if args.skip_if_unconfigured:
+                print("Ken Bridge pull-outbox skipped: KEN_BRIDGE_DOC_ID or Service Account not configured.")
+                return 0
+            print("ERROR: KEN_BRIDGE_DOC_ID and Service Account credentials are required.", file=sys.stderr)
+            return 1
+        token = get_google_access_token(sa_info)
+        outbox_text = pull_doc_outbox(doc_id=doc_id, access_token=token)
+        print(outbox_text)
+        return 0
+
+    if args.set_outbox_status:
+        if not args.task.strip() or not args.status.strip():
+            print("ERROR: --task and --status are required for --set-outbox-status.", file=sys.stderr)
+            return 2
+        if args.dry_run:
+            print(
+                json.dumps(
+                    {
+                        "action": "set-outbox-status",
+                        "dry_run": True,
+                        "task_id": args.task.strip().upper(),
+                        "new_status": args.status.strip(),
+                        "note": args.note.strip(),
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+        doc_id = (os.getenv("KEN_BRIDGE_DOC_ID") or "").strip()
+        sa_info = load_service_account_info()
+        if not doc_id or sa_info is None:
+            if args.skip_if_unconfigured:
+                print("Ken Bridge set-outbox-status skipped: KEN_BRIDGE_DOC_ID or Service Account not configured.")
+                return 0
+            print("ERROR: KEN_BRIDGE_DOC_ID and Service Account credentials are required.", file=sys.stderr)
+            return 1
+        token = get_google_access_token(sa_info)
+        res = update_outbox_task_status(
+            doc_id=doc_id,
+            access_token=token,
+            task_id=args.task,
+            new_status=args.status,
+            note=args.note,
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if not args.mode:
+        parser.error("one of --mode, --pull-outbox, or --set-outbox-status is required")
 
     if args.mode == "doc-log":
         if not args.milestone.strip() or not args.summary.strip():

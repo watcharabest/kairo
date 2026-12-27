@@ -31,7 +31,7 @@ from tests.test_v080_wave1 import _FakeDB
 def test_invariant_no_phantom_shadow_entry_and_live_price_used() -> None:
     """Invariant 1: SHADOW_CORE uses live_price when supplied and rejects already-crossed entries."""
     db = _FakeDB()
-    cfg = Settings(_env_file=None)  # type: ignore[call-arg]
+    cfg = Settings(_env_file=None, enable_shadow_core_entries=True)  # type: ignore[call-arg]
     short_plan = {
         "symbol": "CNC",
         "market": "US",
@@ -184,6 +184,7 @@ def test_invariant_shadow_core_correlation_and_heat_cap() -> None:
     db = _FakeDB()
     cfg = Settings(  # type: ignore[call-arg]
         _env_file=None,
+        enable_shadow_core_entries=True,
         enable_cro_guard=True,
         cro_max_correlated_positions=2,
         cro_correlation_threshold=0.75,
@@ -352,7 +353,7 @@ def test_invariant_pruned_shadow_lab_sleeves() -> None:
 def test_invariant_bull_open_shadow_cache_refreshed_after_settlement() -> None:
     """Invariant 6: Settling a position removes it from get_open_shadow_positions immediately."""
     db = _FakeDB()
-    cfg = Settings(_env_file=None)  # type: ignore[call-arg]
+    cfg = Settings(_env_file=None, enable_shadow_core_entries=True)  # type: ignore[call-arg]
     opened = open_shadow_position(
         db,
         tier="SHADOW_CORE",
