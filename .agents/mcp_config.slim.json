@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "supabase": {
+      "disabled": false,
+      "serverUrl": "https://mcp.supabase.com/mcp?project_ref=REPLACE_WITH_SUPABASE_DEV_BRANCH_REF&read_only=true&features=database%2Cdocs"
+    }
+  }
+}

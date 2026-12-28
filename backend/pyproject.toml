@@ -16,6 +16,11 @@ dependencies = [
     "google-genai>=3.9.0",
 ]
 
+[project.optional-dependencies]
+enrichment = [
+    "edgartools[ai]>=4.0.0",
+]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]

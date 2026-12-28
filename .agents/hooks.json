@@ -1,0 +1,25 @@
+{
+  "kairo-safety-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|edit_file|write_file|.*apply_edits|.*run_checks",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/pre-tool-guard.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "kairo-stop-verifier": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hooks/stop-verify.mjs",
+        "timeout": 180
+      }
+    ]
+  }
+}
