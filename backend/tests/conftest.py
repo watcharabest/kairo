@@ -19,3 +19,8 @@ def _block_unmocked_yfinance_in_unit_tests(monkeypatch: pytest.MonkeyPatch) -> N
         "fetch_haa_etf_closes",
         lambda **_kwargs: ({}, "2026-12-28"),
     )
+    monkeypatch.setattr(
+        jobs_module,
+        "fetch_us_desk_earnings_map",
+        lambda symbols, **_kwargs: ({}, "test_mock"),
+    )

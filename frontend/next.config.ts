@@ -9,6 +9,11 @@ const nextConfig: NextConfig = {
         destination: "/office",
         permanent: false,
       },
+      {
+        source: "/picks",
+        destination: "/desk",
+        permanent: false,
+      },
     ];
   },
 };

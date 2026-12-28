@@ -9,9 +9,7 @@ import {
 } from "motion/react";
 import { AgentEmblem } from "@/components/AgentIcons";
 import {
-  AnimatedNumber,
   SNAPPY_SPRING,
-  TERMINAL_SPRING,
 } from "@/components/motion";
 import { ShapDriversChart } from "@/components/ShapDriversChart";
 import { InvestmentCommitteePanel } from "@/components/InvestmentCommitteePanel";
@@ -134,6 +132,11 @@ function formatMetricValue(key: string, value: unknown): string {
   return value.toFixed(4).replace(/\.?0+$/, "");
 }
 
+function formatShiftCount(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0;
+}
+
 export function AgentInspectorDrawer({
   agent,
   stageNumber,
@@ -193,6 +196,9 @@ export function AgentInspectorDrawer({
     }
   }
 
+  const displayName =
+    agent?.agent_id === "risk_coach" ? "Risk & Coach" : (agent?.name ?? "");
+
   return (
     <AnimatePresence>
       {agent && (
@@ -201,7 +207,7 @@ export function AgentInspectorDrawer({
           className="fixed inset-0 z-50 flex items-end justify-center sm:items-stretch sm:justify-end"
           role="dialog"
           aria-modal="true"
-          aria-label={`${agent.name} Glass-Box Inspector`}
+          aria-label={`${displayName} Glass-Box Inspector`}
         >
           {/* Backdrop */}
           <motion.button
@@ -267,7 +273,7 @@ export function AgentInspectorDrawer({
                     </span>
                   </div>
                   <h2 className="mt-0.5 text-base font-semibold text-kairo-ink">
-                    {agent.name}
+                    {displayName}
                   </h2>
                   <p className="text-xs text-kairo-ink-secondary">{agent.role}</p>
                 </div>
@@ -533,7 +539,7 @@ export function AgentInspectorDrawer({
                       rationale:
                         agent.last_summary ||
                         "Standing by for next Investment Committee evaluation.",
-                      dissent_note: "See full pick trace on Picks page for Bull/Bear bullets.",
+                      dissent_note: "See Conviction Desk for full candidate breakdown.",
                     }
                   : null,
               telemetry: {
@@ -679,42 +685,38 @@ export function AgentInspectorDrawer({
             <div className="mt-2 grid grid-cols-4 divide-x divide-kairo-border rounded-md border border-kairo-border bg-kairo-canvas text-center font-mono tabular-nums">
               <div className="py-2.5">
                 <span className="block text-[10px] text-kairo-ink-muted">PASS</span>
-                <span className="mt-0.5 block text-sm font-semibold text-kairo-positive">
-                  <AnimatedNumber
-                    value={agent.pass_count}
-                    format={{ maximumFractionDigits: 0 }}
-                    flashOnChange={false}
-                  />
+                <span
+                  data-testid="shift-counter-pass"
+                  className="mt-0.5 block text-sm font-semibold tabular-nums text-kairo-positive"
+                >
+                  {formatShiftCount(agent.pass_count)}
                 </span>
               </div>
               <div className="py-2.5">
                 <span className="block text-[10px] text-kairo-ink-muted">REJECT</span>
-                <span className="mt-0.5 block text-sm font-semibold text-kairo-negative">
-                  <AnimatedNumber
-                    value={agent.reject_count}
-                    format={{ maximumFractionDigits: 0 }}
-                    flashOnChange={false}
-                  />
+                <span
+                  data-testid="shift-counter-reject"
+                  className="mt-0.5 block text-sm font-semibold tabular-nums text-kairo-negative"
+                >
+                  {formatShiftCount(agent.reject_count)}
                 </span>
               </div>
               <div className="py-2.5">
                 <span className="block text-[10px] text-kairo-ink-muted">ALERT</span>
-                <span className="mt-0.5 block text-sm font-semibold text-kairo-caution">
-                  <AnimatedNumber
-                    value={agent.alert_count}
-                    format={{ maximumFractionDigits: 0 }}
-                    flashOnChange={false}
-                  />
+                <span
+                  data-testid="shift-counter-alert"
+                  className="mt-0.5 block text-sm font-semibold tabular-nums text-kairo-caution"
+                >
+                  {formatShiftCount(agent.alert_count)}
                 </span>
               </div>
               <div className="py-2.5">
                 <span className="block text-[10px] text-kairo-ink-muted">ERROR</span>
-                <span className="mt-0.5 block text-sm font-semibold text-kairo-ink-secondary">
-                  <AnimatedNumber
-                    value={agent.error_count}
-                    format={{ maximumFractionDigits: 0 }}
-                    flashOnChange={false}
-                  />
+                <span
+                  data-testid="shift-counter-error"
+                  className="mt-0.5 block text-sm font-semibold tabular-nums text-kairo-ink-secondary"
+                >
+                  {formatShiftCount(agent.error_count)}
                 </span>
               </div>
             </div>

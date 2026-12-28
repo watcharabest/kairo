@@ -162,6 +162,35 @@ def test_v100_endpoints_return_200_gracefully_without_db(monkeypatch) -> None:
     assert body["entries"] == []
 
 
+def test_haa_sleeve_evaluate_endpoint_with_mocked_fetch(monkeypatch) -> None:
+    from app.core.config import get_settings
+
+    monkeypatch.setattr("app.routers.us_desk.get_supabase_admin", lambda: None)
+    monkeypatch.setattr(
+        "app.routers.us_desk.fetch_haa_etf_closes",
+        lambda **_kwargs: (
+            {
+                "TIP": _make_series(1.06),
+                "SPY": _make_series(1.10),
+                "QQQ": _make_series(1.25),
+                "GLD": _make_series(1.30),
+                "DBC": _make_series(0.95),
+            },
+            "2026-12-28",
+        ),
+    )
+    client = TestClient(app)
+    cron_secret = get_settings().cron_secret
+    headers = {"X-Cron-Secret": cron_secret} if cron_secret else {}
+    resp = client.post("/api/us-desk/haa-sleeve/evaluate", headers=headers)
+    assert resp.status_code == 200
+    snap = resp.json()["snapshot"]
+    assert snap["sleeve_code"] == HAA_SLEEVE_CODE
+    assert snap["canary_risk_on"] is True
+    assert snap["target_weights"] == {"GLD": 0.5, "QQQ": 0.5}
+    assert snap["fcd_cash_weight"] == 0.0
+
+
 def test_migration_015_hygiene_and_backend_app_skills_rd_isolation() -> None:
     mig = REPO_ROOT / "supabase" / "migrations" / "015_kairo_v100_audit_ledger_and_haa.sql"
     raw = mig.read_bytes()

@@ -146,7 +146,7 @@ export function ProximityRadarPanel({ items }: ProximityRadarPanelProps) {
                 key={`${item.market}-${item.symbol}`}
               >
                 <Link
-                  href={`/picks?symbol=${encodeURIComponent(item.symbol)}`}
+                  href="/desk"
                   onClick={() => playClick()}
                   className="group block px-3.5 py-2.5 transition-colors hover:bg-kairo-elevated/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kairo-gold sm:px-4"
                 >

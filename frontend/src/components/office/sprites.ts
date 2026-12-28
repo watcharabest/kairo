@@ -146,7 +146,7 @@ export const AGENT_SPRITE_META: Readonly<Record<AgentId, AgentSpriteMeta>> = {
   risk_coach: {
     id: "risk_coach",
     code: "08",
-    name: "Chief Risk & Coach",
+    name: "Risk & Coach",
     roleShort: "1-Slot Risk",
     sheetUrl: "/sprites/office/risk_coach.png",
     accent: "#14B8A6",

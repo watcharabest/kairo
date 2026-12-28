@@ -192,7 +192,7 @@ export function getOfficePalette(theme: KairoTheme): OfficePalette {
 
 function clampBubble(text: string): string {
   const clean = text.replace(/\s+/g, " ").trim().toUpperCase();
-  return clean.length > 26 ? `${clean.slice(0, 23)}...` : clean;
+  return clean.length > 34 ? `${clean.slice(0, 31)}...` : clean;
 }
 
 export function deriveOfficeContext(snapshot: OfficeTelemetrySnapshot): OfficeDerivedContext {
@@ -215,7 +215,11 @@ export function deriveOfficeContext(snapshot: OfficeTelemetrySnapshot): OfficeDe
           (spyEma30 !== null && spyEma90 !== null && spyEma30 <= spyEma90);
 
   const universeCount =
-    snapshot.funnel?.universe_screened ?? scan?.universe_count ?? 722;
+    (scan?.universe_count && scan.universe_count > 0 ? scan.universe_count : null) ??
+    (snapshot.funnel?.universe_screened && snapshot.funnel.universe_screened > 0
+      ? snapshot.funnel.universe_screened
+      : null) ??
+    722;
   const eligibleCount =
     snapshot.funnel?.candles_loaded ?? scan?.eligible_count ?? 0;
   const candidatesCount = scan?.candidates_count ?? 0;
@@ -262,7 +266,7 @@ export function deriveOfficeContext(snapshot: OfficeTelemetrySnapshot): OfficeDe
   let statusBoardLine2 =
     radarPreviewCount > 0
       ? `U2 ${universeCount} | TOP ${radarPreviewCount} RADAR`
-      : `SPY < EMA90 -> HOLD CASH`;
+      : "SPY EMA30 < EMA90 -> HOLD CASH";
 
   if (mode === "ACTIVE_SCAN") {
     modeLabel = snapshot.isReplayMode ? "PATROL REPLAY" : "ACTIVE SCAN";
@@ -271,7 +275,7 @@ export function deriveOfficeContext(snapshot: OfficeTelemetrySnapshot): OfficeDe
     statusBoardLine2 =
       candidatesCount > 0
         ? `R5 READY: ${candidatesCount} CANDIDATE${candidatesCount === 1 ? "" : "S"}`
-        : "SCANNING 722 US EQUITIES";
+        : `SCANNING ${universeCount} US EQUITIES`;
   } else if (mode === "POSITION_GUARD") {
     modeLabel = "POSITION GUARD";
     const pctTxt =
@@ -283,7 +287,7 @@ export function deriveOfficeContext(snapshot: OfficeTelemetrySnapshot): OfficeDe
     modeLabel = "MARKET CLOSED";
     modeBadge = "CLOSED | FCD 4.50%";
     statusBoardLine1 = "US CLOSED | LOUNGE STANDBY";
-    statusBoardLine2 = isCashLocked ? "SPY < EMA90 -> HOLD CASH" : `NEXT SCAN 21:47 ICT`;
+    statusBoardLine2 = isCashLocked ? "SPY EMA30 < EMA90 -> HOLD CASH" : `NEXT SCAN 21:47 ICT`;
   }
 
   return {
@@ -322,7 +326,7 @@ function buildHandoffBubble(
       };
     case "gatekeeper":
       if (ctx.isCashLocked && ctx.mode !== "ACTIVE_SCAN") {
-        return { text: "SPY < EMA90 -> HOLD CASH", tone: "caution" };
+        return { text: "SPY EMA30 < EMA90 -> HOLD CASH", tone: "caution" };
       }
       return {
         text: ctx.gate2Pass === false ? "SPY GATE 2 LOCK" : "SPY G1+G2 PASS",
@@ -365,7 +369,7 @@ function buildLoungeBubble(
   snapshot: OfficeTelemetrySnapshot
 ): { text: string; tone: BubbleTone } {
   if (agentId === "gatekeeper") {
-    return { text: "SPY < EMA90 -> HOLD CASH", tone: "caution" };
+    return { text: "SPY EMA30 < EMA90 -> HOLD CASH", tone: "caution" };
   }
   if (agentId === "catalyst" && ctx.radarPreviewCount > 0) {
     return { text: clampBubble(`TOP ${ctx.radarPreviewCount} RADAR READY`), tone: "gold" };
@@ -527,6 +531,12 @@ export class OfficeEngine {
   }
 
   private applyModeTransition(nextMode: OfficeMode, ctx: OfficeDerivedContext, snapshot: OfficeTelemetrySnapshot) {
+    // Clear stale bubbles across all agents so transitions never stack overlapping labels.
+    for (const agent of this.agents) {
+      agent.bubbleText = null;
+      agent.bubbleTimer = 0;
+    }
+
     if (nextMode === "ACTIVE_SCAN") {
       this.autoCascadeTimer = 1.6;
       this.autoCascadeStage = 0;
@@ -552,10 +562,11 @@ export class OfficeEngine {
         }
       }
     } else {
-      // CASH_STANDBY or MARKET_CLOSED
+      // CASH_STANDBY or MARKET_CLOSED: emit one immediate priority bubble to keep Lounge clean.
       this.agents.forEach((agent, idx) => {
         this.sendAgentToLounge(agent, idx % LOUNGE_SPOTS.length);
-        if (idx === 1 || idx === 5 || idx === 7) {
+        agent.stateTimer = 3.0 + idx * 1.4;
+        if (idx === 1) {
           const b = buildLoungeBubble(agent.id, ctx, snapshot);
           agent.bubbleText = b.text;
           agent.bubbleTone = b.tone;
@@ -1171,20 +1182,47 @@ export class OfficeEngine {
       }
     }
 
-    // Speech Bubbles (rendered on top layer, max 3 visible to avoid clutter)
+    // Speech Bubbles (rendered on top layer with AABB collision avoidance, max 3 visible)
     const activeBubbles = sortedAgents
       .filter((a) => Boolean(a.bubbleText))
-      .slice(-3);
+      .sort((a, b) => {
+        const aPrio = a.id === this.selectedId || a.id === this.hoveredId ? 1 : 0;
+        const bPrio = b.id === this.selectedId || b.id === this.hoveredId ? 1 : 0;
+        if (aPrio !== bPrio) return bPrio - aPrio;
+        return b.bubbleTimer - a.bubbleTimer;
+      })
+      .slice(0, 3);
+
+    const placedRects: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+    const pad = 4;
+    const overlaps = (r1: { x1: number; y1: number; x2: number; y2: number }) =>
+      placedRects.some(
+        (r2) =>
+          !(
+            r1.x2 + pad <= r2.x1 ||
+            r1.x1 - pad >= r2.x2 ||
+            r1.y2 + pad <= r2.y1 ||
+            r1.y1 - pad >= r2.y2
+          )
+      );
 
     for (const agent of activeBubbles) {
       const text = agent.bubbleText!;
-      const cx = Math.max(76, Math.min(LOGICAL_W - 76, agent.x * TILE_SIZE));
-      const cy = Math.max(28, agent.y * TILE_SIZE - 34);
       ctx.font = "600 9px monospace";
       const tw = ctx.measureText(text).width + 12;
       const th = 16;
-      const bx0 = Math.round(cx - tw / 2);
-      const by0 = Math.round(cy - th);
+      const bx0 = Math.max(8, Math.min(LOGICAL_W - tw - 8, Math.round(agent.x * TILE_SIZE - tw / 2)));
+      let by0 = Math.max(44, Math.min(LOGICAL_H - th - 8, Math.round(agent.y * TILE_SIZE - 34 - th)));
+
+      let rect = { x1: bx0, y1: by0, x2: bx0 + tw, y2: by0 + th };
+      let attempts = 0;
+      while (overlaps(rect) && attempts < 2) {
+        attempts += 1;
+        by0 = Math.max(44, by0 - (th + pad));
+        rect = { x1: bx0, y1: by0, x2: bx0 + tw, y2: by0 + th };
+      }
+      if (overlaps(rect)) continue;
+      placedRects.push(rect);
 
       const border = this.toneColor(agent.bubbleTone, palette);
       ctx.fillStyle = palette.bubbleBg;

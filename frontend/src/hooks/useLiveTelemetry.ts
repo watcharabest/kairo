@@ -139,7 +139,7 @@ export const DEFAULT_AGENTS: AgentLiveStatus[] = [
   },
   {
     agent_id: "risk_coach",
-    name: "Chief Risk & Coach",
+    name: "Risk & Coach",
     role: "Portfolio Heat Guard & Reflective Memory Coach",
     state: "IDLE",
     last_active_at: null,
@@ -463,7 +463,12 @@ function aggregateAgentsForRun(
     });
   }
 
-  return DEFAULT_AGENTS.map((a) => agentMap.get(a.agent_id)!);
+  return DEFAULT_AGENTS.map((a) => {
+    const resolved = agentMap.get(a.agent_id)!;
+    return resolved.agent_id === "risk_coach"
+      ? { ...resolved, name: "Risk & Coach" }
+      : resolved;
+  });
 }
 
 interface HydratedTelemetryBundle {

@@ -16,7 +16,8 @@ Kairo v1.0.0 production release (OB-09): promotes the verified Wave 5 winner (`H
 ### Enriched /desk UI & /office Operational Hub
 - Added `frontend/src/components/desk/EnrichmentBadges.tsx` displaying multi-year Time Machine MC odds net of `0.421%` RT fee, SEC EDGAR 8-K / Form 4 catalyst badges, and FCD `4.50%` carry comparison with graceful standby fallback when snapshot rows are absent.
 - Added Orthogonal Sleeve `HAA_Top2_PosFilter` Bento card to `/desk` hydrating read-only from `kairo_haa_sleeve_snapshots` (zero passive Railway wakeups).
-- Replaced legacy `/monitor` with `/office`: removed Monitor tab from `AppShell.tsx` (clean 4-tab nav: Desk, Office, Picks, Settings), added redirect `/monitor -> /office` in `next.config.ts` and `src/app/monitor/page.tsx`, and added collapsible `OfficeTelemetryDeck.tsx` preserving Scan Funnel, Proximity Radar, Edge Analytics, Raw System Stream, and Mistake Lab below `LivingOfficeCanvas`.
+- Replaced legacy `/monitor` with `/office` and retired `/picks`: clean 3-tab nav (`Desk`, `Office`, `Settings`) in `AppShell.tsx`, redirects `/monitor -> /office` and `/picks -> /desk` in `next.config.ts` / page stubs, and collapsible `OfficeTelemetryDeck.tsx` preserving Scan Funnel, Proximity Radar, Edge Analytics, Raw System Stream, and Mistake Lab below `LivingOfficeCanvas`.
+- Fixed live `/office` audit discrepancies: accurate Gate 2 copy (`SPY EMA30 < EMA90 -> HOLD CASH`), unified universe count display across header/board/bubbles, AABB speech-bubble collision avoidance in Lounge & mode transitions, clean numeric `SHIFT COUNTERS`, and standardized Agent 08 naming to `Risk & Coach`.
 - Bumped single-source release version to `1.0.0`.
 
 ## [0.10.1] - 2026-12-27

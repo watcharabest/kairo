@@ -50,7 +50,7 @@ export function ChiefRiskCoachPanel({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kairo-border pb-2.5">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-ink-muted">
-            08 Chief Risk &amp; Coach
+            08 Risk &amp; Coach
           </p>
           <p className="mt-0.5 text-[11px] text-kairo-ink-secondary">
             Portfolio Heat Guard &amp; Reflective Memory

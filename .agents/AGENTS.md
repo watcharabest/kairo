@@ -10,7 +10,7 @@ Compact always-on invariants for Kairo (US-only Spot LONG Conviction Desk). Keep
 - Shield: `09 Earnings Shield (K=5 US trading days)` on shortlisted candidates only.
 - Orthogonal Sleeve: `HAA_Top2_PosFilter` (`TIP` 13612U canary > 0 -> top 2 of `{SPY, QQQ, GLD, DBC}`, else native USD FCD 4.50% p.a.) running strictly isolated from locked R5/SPY gate rules.
 - Institutional Risk: deterministic clamp-to-cash sizing (`institutional_risk.py`) + append-only SHA-256 hash-chained audit ledger (`audit_ledger.py` / `kairo_audit_ledger`).
-- Operational Hub: 4-tab nav (`Desk`, `Office`, `Picks`, `Settings`); `/monitor` redirects to `/office` with collapsible telemetry deck below `LivingOfficeCanvas`.
+- Operational Hub: 3-tab nav (`Desk`, `Office`, `Settings`); `/monitor` redirects to `/office` (with collapsible 5-tab telemetry deck below `LivingOfficeCanvas`) and `/picks` redirects to `/desk`.
 - CASH Mode: `enable_cash_radar_preview=True` surfaces Top 5 read-only previews tagged `radar_only=True` / `BLOCKED_BY_GATE_2` with 0 actionable BUY picks and 0 BUY LINE alerts.
 - Default CASH carry: KKP Dime! USD FCD 4.50% p.a. (round-trip fee friction: `0.421%`).
 - `SHADOW_CORE`: frozen (`enable_shadow_core_entries=False`); open positions settle naturally.
