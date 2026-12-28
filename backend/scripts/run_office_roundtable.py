@@ -400,12 +400,32 @@ def _deterministic_thought(
     radar_syms = [str(s) for s in (metrics.get("radar_symbols") or [])][:3]
     radar_note = f"Radar Preview tracks {', '.join(radar_syms)}" if radar_syms else "Radar Preview stays flat"
     spy_close = metrics.get("spy_close")
+    spy_ema20 = metrics.get("spy_ema20")
+    spy_ema30 = metrics.get("spy_ema30")
     spy_ema90 = metrics.get("spy_ema90")
     spy_txt = (
         f"SPY ${float(spy_close):.2f} vs EMA90 ${float(spy_ema90):.2f}"
         if spy_close is not None and spy_ema90 is not None
         else "SPY 2-State Gate monitored"
     )
+    if spy_close is not None and spy_ema20 is not None and spy_ema30 is not None and spy_ema90 is not None:
+        g1_pass = float(spy_close) > float(spy_ema20)
+        g2_pass = float(spy_ema30) > float(spy_ema90)
+        if g1_pass and not g2_pass:
+            gatekeeper_bubble = "G1 PASS | G2 LOCK"
+            gatekeeper_summary = "Gate 1 (Close > EMA20) PASSED, while Gate 2 (EMA30 <= EMA90) remains locked; CASH FCD 4.50% holds."
+        elif not g1_pass and not g2_pass:
+            gatekeeper_bubble = "G1+G2 LOCK | CASH"
+            gatekeeper_summary = "Both Gate 1 (Close <= EMA20) and Gate 2 (EMA30 <= EMA90) are locked; CASH FCD 4.50% holds."
+        elif not g1_pass and g2_pass:
+            gatekeeper_bubble = "G1 WAIT | G2 OPEN"
+            gatekeeper_summary = "Gate 2 (EMA30 > EMA90) is open, while Gate 1 (Close <= EMA20) is waiting; CASH FCD 4.50% holds."
+        else:
+            gatekeeper_bubble = "G1+G2 PASS | ACTIVE"
+            gatekeeper_summary = "Both SPY Gate 1 (Close > EMA20) and Gate 2 (EMA30 > EMA90) PASSED; desk is ACTIVE."
+    else:
+        gatekeeper_bubble = "SPY GATE 2 LOCK" if desk_status == "CASH" else "SPY GATE 2 OPEN"
+        gatekeeper_summary = f"Desk stays {desk_status}; CASH FCD 4.50% protects capital while Gate 2 is locked."
     haa_on = bool(metrics.get("haa_risk_on", False))
     haa_txt = "HAA risk-on" if haa_on else "HAA in FCD 4.50%"
     ref_cat = str(top_reflection.get("mistake_category") or "") if top_reflection else ""
@@ -425,9 +445,9 @@ def _deterministic_thought(
         "gatekeeper": {
             "mood": "CAUTIOUS",
             "topic": "SPY 2-State Macro Gate",
-            "short_bubble": clamp_bubble("SPY GATE 2 LOCK" if desk_status == "CASH" else "SPY GATE 2 OPEN"),
+            "short_bubble": clamp_bubble(gatekeeper_bubble),
             "journal_text": sanitize_text(
-                f"{spy_txt}. Desk stays {desk_status}; CASH FCD 4.50% protects capital while Gate 2 is locked. {ref_note}",
+                f"{spy_txt}. {gatekeeper_summary} {ref_note}",
                 max_len=360,
             ),
         },

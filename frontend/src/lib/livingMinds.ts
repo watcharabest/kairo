@@ -238,11 +238,87 @@ export function moodToneClass(mood: AgentMood | string | undefined): string {
   }
 }
 
+export function truncateAtWordBoundary(text: string, maxLen = 120): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  const budget = Math.max(1, maxLen - 3);
+  const slice = clean.slice(0, budget);
+  const lastSpace = slice.lastIndexOf(" ");
+  const trimmed = (lastSpace > budget * 0.4 ? slice.slice(0, lastSpace) : slice).replace(
+    /[,;:\-\s]+$/,
+    ""
+  );
+  return `${trimmed}...`;
+}
+
+export interface SpyGateInput {
+  deskStatus?: string;
+  spyClose?: number | null;
+  spyEma20?: number | null;
+  spyEma30?: number | null;
+  spyEma90?: number | null;
+}
+
+export function describeSpyGateState(input: SpyGateInput): {
+  summary: string;
+  bubble: string;
+} {
+  const status = (input.deskStatus || "CASH").toUpperCase();
+  const hasG1 =
+    input.spyClose != null &&
+    Number.isFinite(input.spyClose) &&
+    input.spyEma20 != null &&
+    Number.isFinite(input.spyEma20);
+  const hasG2 =
+    input.spyEma30 != null &&
+    Number.isFinite(input.spyEma30) &&
+    input.spyEma90 != null &&
+    Number.isFinite(input.spyEma90);
+
+  if (hasG1 && hasG2) {
+    const g1Pass = input.spyClose! > input.spyEma20!;
+    const g2Pass = input.spyEma30! > input.spyEma90!;
+    if (g1Pass && !g2Pass) {
+      return {
+        summary:
+          "Gate 1 (Close > EMA20) PASSED, while Gate 2 (EMA30 <= EMA90) remains locked; CASH FCD 4.50% holds.",
+        bubble: "G1 PASS | G2 LOCK",
+      };
+    }
+    if (!g1Pass && !g2Pass) {
+      return {
+        summary:
+          "Both Gate 1 (Close <= EMA20) and Gate 2 (EMA30 <= EMA90) are locked; CASH FCD 4.50% holds.",
+        bubble: "G1+G2 LOCK | CASH",
+      };
+    }
+    if (!g1Pass && g2Pass) {
+      return {
+        summary:
+          "Gate 2 (EMA30 > EMA90) is open, while Gate 1 (Close <= EMA20) is waiting; CASH FCD 4.50% holds.",
+        bubble: "G1 WAIT | G2 OPEN",
+      };
+    }
+    return {
+      summary:
+        "Both SPY Gate 1 (Close > EMA20) and Gate 2 (EMA30 > EMA90) PASSED; desk is ACTIVE.",
+      bubble: "G1+G2 PASS | ACTIVE",
+    };
+  }
+
+  return {
+    summary: `SPY 2-State Macro Gate monitored in ${status} mode; FCD 4.50% holds when locked.`,
+    bubble: status === "CASH" ? "SPY GATE 2 WATCH" : "SPY GATE 2 OPEN",
+  };
+}
+
 export function buildDeterministicChatReply(params: {
   agentId: AgentId;
   userMessage: string;
   deskStatus?: string;
   spyClose?: number | null;
+  spyEma20?: number | null;
+  spyEma30?: number | null;
   spyEma90?: number | null;
   universeCount?: number;
   radarSymbols?: string[];
@@ -255,19 +331,26 @@ export function buildDeterministicChatReply(params: {
     params.spyClose != null && params.spyEma90 != null
       ? `SPY sits at $${params.spyClose.toFixed(2)} vs EMA90 $${params.spyEma90.toFixed(2)}.`
       : "SPY 2-State Macro Gate remains monitored read-only.";
+  const gateState = describeSpyGateState({
+    deskStatus: status,
+    spyClose: params.spyClose ?? null,
+    spyEma20: params.spyEma20 ?? null,
+    spyEma30: params.spyEma30 ?? null,
+    spyEma90: params.spyEma90 ?? null,
+  });
   const radarNote =
     params.radarSymbols && params.radarSymbols.length > 0
       ? `Radar Preview tracks ${params.radarSymbols.slice(0, 3).join(", ")} (read-only).`
       : "No active buy candidates are triggered right now.";
   const refNote = params.topReflection
-    ? ` Key Mistake Lab reminder: ${params.topReflection.slice(0, 120)}`
+    ? ` Key Mistake Lab reminder: ${truncateAtWordBoundary(params.topReflection, 120)}`
     : "";
 
   switch (params.agentId) {
     case "scout":
       return `[${persona.archetype}] We are scanning ${univ} US equities in ${status} mode. ${radarNote}${refNote}`;
     case "gatekeeper":
-      return `[${persona.archetype}] ${spyNote} Gate rules stay locked in ${status} mode, so FCD 4.50% carry holds until EMA30 > EMA90.${refNote}`;
+      return `[${persona.archetype}] ${spyNote} ${gateState.summary}${refNote}`;
     case "strategist":
       return `[${persona.archetype}] R5_CALM_PULLBACK_COMPOSITE favors orderly pullbacks near EMA20 with deterministic tie-break. ${radarNote}${refNote}`;
     case "gap_sentinel":
@@ -285,12 +368,25 @@ export function buildDeterministicChatReply(params: {
 
 export function buildFallbackRoundtable(
   deskStatus = "CASH",
-  universeCount = 722
+  universeCount = 722,
+  spyState?: {
+    close?: number | null;
+    ema20?: number | null;
+    ema30?: number | null;
+    ema90?: number | null;
+  }
 ): OfficeRoundtableRow[] {
   const today = new Date().toISOString().slice(0, 10);
+  const gateInfo = describeSpyGateState({
+    deskStatus,
+    spyClose: spyState?.close ?? null,
+    spyEma20: spyState?.ema20 ?? null,
+    spyEma30: spyState?.ema30 ?? null,
+    spyEma90: spyState?.ema90 ?? null,
+  });
   const thoughts: Array<{ agent_id: AgentId; mood: AgentMood; topic: string; short_bubble: string; journal_text: string }> = [
     { agent_id: "scout", mood: "CURIOUS", topic: "U2 Breadth Watch", short_bubble: `U2 ${universeCount} READY`, journal_text: `Tracking ${universeCount} liquid US equities in ${deskStatus} mode without forcing entries.` },
-    { agent_id: "gatekeeper", mood: "CAUTIOUS", topic: "SPY 2-State Gate", short_bubble: deskStatus === "CASH" ? "SPY GATE 2 WATCH" : "SPY GATE 2 OPEN", journal_text: `Strict SPY Macro Gate governs desk state (${deskStatus}).` },
+    { agent_id: "gatekeeper", mood: "CAUTIOUS", topic: "SPY 2-State Gate", short_bubble: gateInfo.bubble, journal_text: gateInfo.summary },
     { agent_id: "strategist", mood: "FOCUSED", topic: "R5 Pullback Rank", short_bubble: "R5 PULLBACK CHECK", journal_text: "Orderly pullbacks near EMA20 keep R5 ranking disciplined." },
     { agent_id: "gap_sentinel", mood: "ALERT", topic: "Friction & Gaps", short_bubble: "0.421% RT FEE CHECK", journal_text: "ATR% >= 2.0% protects against Dime! 0.421% round-trip fee drag." },
     { agent_id: "ml_oracle", mood: "SKEPTICAL", topic: "Base Rates", short_bubble: "CHECK BASE RATES", journal_text: "Base rates and sample size outweigh chart narratives." },

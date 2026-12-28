@@ -1362,6 +1362,23 @@ export class OfficeEngine {
       };
     });
 
+    const protectedRects: Array<{ x1: number; y1: number; x2: number; y2: number }> = [
+      // Espresso Bar & counter label
+      {
+        x1: COFFEE_BAR_RECT.colStart * TILE_SIZE - 2,
+        y1: COFFEE_BAR_RECT.rowStart * TILE_SIZE,
+        x2: (COFFEE_BAR_RECT.colEnd + 1) * TILE_SIZE + 2,
+        y2: (COFFEE_BAR_RECT.rowEnd + 1) * TILE_SIZE + 2,
+      },
+      // Wall Status Board
+      {
+        x1: STATUS_BOARD_RECT.colStart * TILE_SIZE - 2,
+        y1: STATUS_BOARD_RECT.rowStart * TILE_SIZE,
+        x2: (STATUS_BOARD_RECT.colEnd + 1) * TILE_SIZE + 2,
+        y2: (STATUS_BOARD_RECT.rowEnd + 1) * TILE_SIZE + 2,
+      },
+    ];
+
     const placedRects: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
     const pad = 4;
     const rectsOverlap = (
@@ -1374,9 +1391,10 @@ export class OfficeEngine {
         r1.y2 + pad <= r2.y1 ||
         r1.y1 - pad >= r2.y2
       );
-    const hasCollision = (r: { x1: number; y1: number; x2: number; y2: number }, speakerId: AgentId) => {
+    const hasCollision = (r: { x1: number; y1: number; x2: number; y2: number }, _speakerId: AgentId) => {
+      if (protectedRects.some((pr) => rectsOverlap(r, pr))) return true;
       if (placedRects.some((p) => rectsOverlap(r, p))) return true;
-      return spriteRects.some((s) => (s.id === speakerId ? rectsOverlap(r, s) : rectsOverlap(r, s)));
+      return spriteRects.some((s) => rectsOverlap(r, s));
     };
 
     for (const agent of activeBubbles) {
@@ -1390,9 +1408,11 @@ export class OfficeEngine {
       const candidateCoords: Array<{ x: number; y: number; tickBelow: boolean }> = [
         { x: ax - tw / 2, y: ay - 38 - th, tickBelow: true },
         { x: ax - tw / 2, y: ay - 56 - th, tickBelow: true },
+        { x: ax - tw / 2, y: ay + 16, tickBelow: false },
+        { x: ax - tw - 8, y: ay - 18 - th / 2, tickBelow: true },
+        { x: ax + 8, y: ay - 18 - th / 2, tickBelow: true },
         { x: ax - tw - 8, y: ay - 32 - th, tickBelow: true },
         { x: ax + 8, y: ay - 32 - th, tickBelow: true },
-        { x: ax - tw / 2, y: ay + 16, tickBelow: false },
       ];
 
       let chosenRect: { x1: number; y1: number; x2: number; y2: number; tickBelow: boolean } | null = null;

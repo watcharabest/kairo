@@ -563,7 +563,16 @@ function OfficePageInner() {
       roundtableRows:
         roundtableRows.length > 0
           ? roundtableRows
-          : buildFallbackRoundtable(usDeskScan?.desk_status ?? "CASH", usDeskScan?.universe_count ?? 722),
+          : buildFallbackRoundtable(
+              usDeskScan?.desk_status ?? "CASH",
+              usDeskScan?.universe_count ?? 722,
+              {
+                close: usDeskScan?.spy_close ?? telemetry?.macro_regime?.us?.close ?? null,
+                ema20: usDeskScan?.spy_ema20 ?? null,
+                ema30: usDeskScan?.spy_ema30 ?? telemetry?.macro_regime?.us?.ema30 ?? null,
+                ema90: usDeskScan?.spy_ema90 ?? telemetry?.macro_regime?.us?.ema90 ?? null,
+              }
+            ),
       haaSnapshot,
     }),
     [
@@ -602,7 +611,16 @@ function OfficePageInner() {
   const effectiveRoundtable =
     roundtableRows.length > 0
       ? roundtableRows
-      : buildFallbackRoundtable(usDeskScan?.desk_status ?? "CASH", usDeskScan?.universe_count ?? 722);
+      : buildFallbackRoundtable(
+          usDeskScan?.desk_status ?? "CASH",
+          usDeskScan?.universe_count ?? 722,
+          {
+            close: usDeskScan?.spy_close ?? telemetry?.macro_regime?.us?.close ?? null,
+            ema20: usDeskScan?.spy_ema20 ?? null,
+            ema30: usDeskScan?.spy_ema30 ?? telemetry?.macro_regime?.us?.ema30 ?? null,
+            ema90: usDeskScan?.spy_ema90 ?? telemetry?.macro_regime?.us?.ema90 ?? null,
+          }
+        );
   const latestDebates = effectiveRoundtable.filter((r) => r.entry_type === "DEBATE").slice(0, 3);
   const latestThoughtByAgent = useMemo(() => {
     const map = new Map<AgentId, OfficeRoundtableRow>();

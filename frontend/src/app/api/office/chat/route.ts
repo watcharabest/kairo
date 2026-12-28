@@ -39,6 +39,8 @@ interface ChatRequestBody {
   context?: {
     deskStatus?: string;
     spyClose?: number | null;
+    spyEma20?: number | null;
+    spyEma30?: number | null;
     spyEma90?: number | null;
     universeCount?: number;
     radarSymbols?: string[];
@@ -88,6 +90,8 @@ export async function POST(request: NextRequest) {
     userMessage: message,
     deskStatus: ctx.deskStatus,
     spyClose: ctx.spyClose ?? null,
+    spyEma20: ctx.spyEma20 ?? null,
+    spyEma30: ctx.spyEma30 ?? null,
     spyEma90: ctx.spyEma90 ?? null,
     universeCount: ctx.universeCount,
     radarSymbols: ctx.radarSymbols,
@@ -153,7 +157,9 @@ export async function POST(request: NextRequest) {
   const prompt = [
     `Desk status: ${String(ctx.deskStatus ?? "CASH").toUpperCase()} | Universe: ${ctx.universeCount ?? 722}`,
     ctx.spyClose != null && ctx.spyEma90 != null
-      ? `SPY $${Number(ctx.spyClose).toFixed(2)} vs EMA90 $${Number(ctx.spyEma90).toFixed(2)}`
+      ? `SPY $${Number(ctx.spyClose).toFixed(2)} vs EMA90 $${Number(ctx.spyEma90).toFixed(2)}${
+          ctx.spyEma20 != null ? ` (EMA20 $${Number(ctx.spyEma20).toFixed(2)})` : ""
+        }${ctx.spyEma30 != null ? ` (EMA30 $${Number(ctx.spyEma30).toFixed(2)})` : ""}`
       : "SPY Gate monitored read-only",
     ctx.radarSymbols && ctx.radarSymbols.length > 0
       ? `Radar Preview (read-only): ${ctx.radarSymbols.slice(0, 4).join(", ")}`

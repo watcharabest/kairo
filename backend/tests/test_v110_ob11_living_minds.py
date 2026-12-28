@@ -208,3 +208,23 @@ def test_migration_016_and_script_ast_isolation() -> None:
             mod = node.module or ""
             assert "app.engine" not in mod
             assert "skills_rd" not in mod
+
+
+def test_gatekeeper_dynamic_gate1_pass_gate2_lock_copy() -> None:
+    thought = rt._deterministic_thought(
+        "gatekeeper",
+        {
+            "desk_status": "CASH",
+            "universe_count": 722,
+            "spy_close": 740.23,
+            "spy_ema20": 738.00,
+            "spy_ema30": 736.50,
+            "spy_ema90": 737.76,
+            "radar_symbols": [],
+            "haa_risk_on": False,
+        },
+        None,
+    )
+    assert thought["short_bubble"] == "G1 PASS | G2 LOCK"
+    assert "Gate 1 (Close > EMA20) PASSED" in thought["journal_text"]
+    assert "Gate 2 (EMA30 <= EMA90) remains locked" in thought["journal_text"]

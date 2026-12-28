@@ -2,6 +2,16 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [1.1.1] - 2026-12-28
+
+Polish patch for `v1.1.0` Living Minds (`/office` & `/settings`):
+- Added word-boundary reflection snippet truncation (`truncateAtWordBoundary`) for `POST /api/office/chat` deterministic offline/template replies so snippets never cut mid-word.
+- Fixed `AgentInspectorDrawer` close (`X`) button clipping by constraining drawer width (`max-w-full overflow-x-hidden`) and adding `min-w-0 flex-1` + truncation on header title/role elements.
+- Protected `COFFEE_BAR_RECT` (including `"ESPRESSO BAR"` counter label) and `STATUS_BOARD_RECT` from Lounge speech bubble overlaps in `officeEngine.ts`.
+- Updated stale `/settings` Risk Gatekeeper card copy to remove legacy `SHORT` geometry text and align with Spot LONG `2.5R (-2/+5 ATR) · 6% Risk Cap`.
+- Refined Gatekeeper fallback thought copy in both `livingMinds.ts` and `run_office_roundtable.py` to report Gate 1 (`Close > EMA20`) and Gate 2 (`EMA30 > EMA90`) states dynamically.
+- Bumped single-source release version to `1.1.1`.
+
 ## [1.1.0] - 2026-12-28
 
 Kairo v1.1.0 Living Minds release (OB-11): gives `/office` autonomous personas, Mistake Lab reflection memory, organic goal-driven floor movement, a scheduled GitHub Actions roundtable (Flash Lite only, 0 Railway RAM), and an optional on-demand 1:1 persona chat inside `AgentInspectorDrawer` while maintaining strict separation from the locked trading engine.

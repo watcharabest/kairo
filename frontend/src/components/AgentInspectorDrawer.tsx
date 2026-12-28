@@ -264,6 +264,8 @@ export function AgentInspectorDrawer({
           context: {
             deskStatus: usDeskScan?.desk_status ?? "CASH",
             spyClose: usDeskScan?.spy_close ?? macroRegime?.us?.close ?? null,
+            spyEma20: usDeskScan?.spy_ema20 ?? null,
+            spyEma30: usDeskScan?.spy_ema30 ?? macroRegime?.us?.ema30 ?? null,
             spyEma90: usDeskScan?.spy_ema90 ?? macroRegime?.us?.ema90 ?? null,
             universeCount: usDeskScan?.universe_count ?? funnel?.universe_screened ?? 722,
             radarSymbols: cashRadarSymbols,
@@ -344,7 +346,7 @@ export function AgentInspectorDrawer({
             animate={isDesktop ? { x: 0 } : { y: 0 }}
             exit={isDesktop ? { x: "100%" } : { y: "100%" }}
             transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
-            className="relative z-10 flex max-h-[88dvh] w-full flex-col rounded-t-xl border-t border-kairo-border bg-kairo-card/95 backdrop-blur-md sm:h-full sm:max-h-none sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-l"
+            className="relative z-10 flex max-h-[88dvh] w-full max-w-full flex-col overflow-x-hidden rounded-t-xl border-t border-kairo-border bg-kairo-card/95 backdrop-blur-md sm:h-full sm:max-h-none sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-l"
           >
             {/* Mobile Drag Handle */}
             <div
@@ -358,14 +360,14 @@ export function AgentInspectorDrawer({
             {/* Drawer Header */}
             <div
               onPointerDown={(e) => dragControls.start(e)}
-              className="sticky top-0 z-10 flex touch-none cursor-grab items-start justify-between gap-4 border-b border-kairo-border bg-kairo-card px-4 py-4 active:cursor-grabbing sm:px-5"
+              className="sticky top-0 z-10 flex touch-none cursor-grab items-start justify-between gap-3 border-b border-kairo-border bg-kairo-card px-4 py-4 active:cursor-grabbing sm:px-5"
             >
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-md border border-kairo-border bg-kairo-canvas text-kairo-info">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-kairo-border bg-kairo-canvas text-kairo-info">
                   <AgentEmblem agentId={agent.agent_id} className="h-5 w-5" />
                 </span>
-                <div>
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     {stageNumber !== null && (
                       <span className="font-mono text-[10px] font-semibold text-kairo-ink-muted">
                         STAGE {String(stageNumber).padStart(2, "0")}
@@ -377,10 +379,10 @@ export function AgentInspectorDrawer({
                       {agent.state}
                     </span>
                   </div>
-                  <h2 className="mt-0.5 text-base font-semibold text-kairo-ink">
+                  <h2 className="mt-0.5 truncate text-base font-semibold text-kairo-ink">
                     {displayName}
                   </h2>
-                  <p className="text-xs text-kairo-ink-secondary">{agent.role}</p>
+                  <p className="truncate text-xs text-kairo-ink-secondary">{agent.role}</p>
                 </div>
               </div>
 
@@ -391,7 +393,7 @@ export function AgentInspectorDrawer({
                 whileTap={{ scale: 0.95 }}
                 transition={SNAPPY_SPRING}
                 aria-label="Close Glass-Box Inspector"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-kairo-border bg-kairo-elevated text-kairo-ink-secondary transition-colors hover:border-kairo-border-strong hover:text-kairo-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold sm:h-8 sm:w-8"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-kairo-border bg-kairo-elevated text-kairo-ink-secondary transition-colors hover:border-kairo-border-strong hover:text-kairo-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold sm:h-8 sm:w-8"
               >
                 <svg
                   viewBox="0 0 16 16"

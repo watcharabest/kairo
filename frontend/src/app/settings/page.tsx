@@ -731,10 +731,10 @@ export default function SettingsPage() {
           <div className="rounded-lg border border-kairo-border bg-kairo-elevated p-3.5">
             <p className="text-[11px] text-kairo-ink-muted">Risk Gatekeeper</p>
             <p className="mt-1 font-mono font-semibold tabular-nums text-kairo-caution">
-              min R:R &gt;= 1:2.0
+              Spot LONG · 2.5R (-2/+5 ATR) · 6% Risk Cap
             </p>
             <p className="mt-1 text-kairo-ink-secondary">
-              Enforces symmetric LONG (Stop &lt; Entry &lt;= Target) and SHORT (Target &lt; Entry &lt;= Stop) geometry before persistence.
+              Enforces US Spot LONG geometry (Stop &lt; Entry &lt; Target), 1-slot clamp-to-cash sizing, and 25-day time-stop rules before persistence.
             </p>
           </div>
 
