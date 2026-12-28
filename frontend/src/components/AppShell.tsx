@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Crosshair, Layers, Moon, SlidersHorizontal, Sun } from "lucide-react";
+import { Activity, Building2, Crosshair, Layers, Moon, SlidersHorizontal, Sun } from "lucide-react";
 import { motion } from "motion/react";
 import { SNAPPY_SPRING, TactileButton } from "@/components/motion";
 import { useTerminalAudio } from "@/components/audio";
@@ -17,6 +17,7 @@ type RealtimeBadgeState = "connected" | "connecting" | "unconfigured";
 const NAV_ITEMS = [
   { href: "/desk", label: "Desk", icon: Crosshair },
   { href: "/monitor", label: "Monitor", icon: Activity },
+  { href: "/office", label: "Office", icon: Building2 },
   { href: "/picks", label: "Picks", icon: Layers },
   { href: "/settings", label: "Settings", icon: SlidersHorizontal },
 ] as const;
@@ -235,7 +236,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-kairo-border pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-kairo-border pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
         style={{ backgroundColor: "var(--kairo-header)" }}
       >
         {NAV_ITEMS.map((item) => {
