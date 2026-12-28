@@ -2,12 +2,15 @@
 
 Compact always-on invariants for Kairo (US-only Spot LONG Conviction Desk). Keep this file lean (<24KB platform cap); consult progressive skills below for detailed runbooks.
 
-## Active Production Baseline (v0.10.1)
+## Active Production Baseline (v1.0.0)
 - Universe: `U2_EXPANDED_ATR2` (722 liquid US equities; ADV$ >= $5M, Close >= $10, ATR% >= 2.0%), `U1_BASELINE` rollback available.
 - Regime Gate: strict 2-State SPY Macro Gate (`SPY Close > EMA20` and `SPY EMA30 > EMA90`).
 - Ranker: `R5_CALM_PULLBACK_COMPOSITE` with `(-dist_ema20_atr, symbol)` tie-break.
 - Exits: Pure 3-Exit (`SL = entry - 2.0*ATR14`, `TP = entry + 5.0*ATR14`, `Time-Stop = 25 US trading days`).
 - Shield: `09 Earnings Shield (K=5 US trading days)` on shortlisted candidates only.
+- Orthogonal Sleeve: `HAA_Top2_PosFilter` (`TIP` 13612U canary > 0 -> top 2 of `{SPY, QQQ, GLD, DBC}`, else native USD FCD 4.50% p.a.) running strictly isolated from locked R5/SPY gate rules.
+- Institutional Risk: deterministic clamp-to-cash sizing (`institutional_risk.py`) + append-only SHA-256 hash-chained audit ledger (`audit_ledger.py` / `kairo_audit_ledger`).
+- Operational Hub: 4-tab nav (`Desk`, `Office`, `Picks`, `Settings`); `/monitor` redirects to `/office` with collapsible telemetry deck below `LivingOfficeCanvas`.
 - CASH Mode: `enable_cash_radar_preview=True` surfaces Top 5 read-only previews tagged `radar_only=True` / `BLOCKED_BY_GATE_2` with 0 actionable BUY picks and 0 BUY LINE alerts.
 - Default CASH carry: KKP Dime! USD FCD 4.50% p.a. (round-trip fee friction: `0.421%`).
 - `SHADOW_CORE`: frozen (`enable_shadow_core_entries=False`); open positions settle naturally.

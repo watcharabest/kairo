@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import { ClosePositionModal, ConfirmFillModal } from "@/components/desk/DeskModals";
+import { EnrichmentBadges } from "@/components/desk/EnrichmentBadges";
 import { PositionTrackBar } from "@/components/desk/PositionTrackBar";
 import { SpyTrendSparkline } from "@/components/desk/SpyTrendSparkline";
 import { AnimatedNumber, STAGGER_CONTAINER, STAGGER_ITEM } from "@/components/motion";
@@ -18,6 +19,8 @@ import {
   computeCapRiskSizing,
   countUsTradingDaysHeld,
   previewClosePnl,
+  type EnrichmentSnapshotRow,
+  type HaaSleeveSnapshotRow,
   type SpySeriesPoint,
   type USDeskCandidateRow,
   type USDeskPositionRow,
@@ -385,7 +388,116 @@ function buildDemoFixtures(mode: "active" | "cash" | "open") {
     mode
   );
 
-  return { scanActive, candidates, activePosition, closedPositions, demoSeries };
+  const enrichmentBySymbol: Record<string, EnrichmentSnapshotRow> = {
+    CAT: {
+      as_of_date: "2026-12-18",
+      symbol: "CAT",
+      ohlcv_provider: "yfinance",
+      time_machine_mc: {
+        status: "ok",
+        n_replays: 10000,
+        horizon_td: 25,
+        fee_rt_pct: 0.421,
+        tp_hit_prob: 0.41,
+        sl_hit_prob: 0.28,
+        time_stop_prob: 0.31,
+        win_prob: 0.62,
+        beats_fcd_prob: 0.57,
+        expected_net_return_pct: 2.18,
+        fcd_hurdle_pct: 0.4375,
+      },
+      edgar_catalysts: {
+        status: "ok",
+        recent_8k_count: 1,
+        recent_form4_count: 3,
+        discretionary_buy_insiders_count: 2,
+        discretionary_buy_total_usd: 285000,
+        cluster_buy_signal: true,
+      },
+    },
+    AVGO: {
+      as_of_date: "2026-12-18",
+      symbol: "AVGO",
+      ohlcv_provider: "yfinance",
+      time_machine_mc: {
+        status: "ok",
+        n_replays: 10000,
+        horizon_td: 25,
+        fee_rt_pct: 0.421,
+        tp_hit_prob: 0.36,
+        sl_hit_prob: 0.34,
+        time_stop_prob: 0.30,
+        win_prob: 0.54,
+        beats_fcd_prob: 0.49,
+        expected_net_return_pct: 0.92,
+        fcd_hurdle_pct: 0.4375,
+      },
+      edgar_catalysts: {
+        status: "ok",
+        recent_8k_count: 0,
+        recent_form4_count: 1,
+        discretionary_buy_insiders_count: 0,
+        cluster_buy_signal: false,
+      },
+    },
+    AMZN: {
+      as_of_date: "2026-12-18",
+      symbol: "AMZN",
+      ohlcv_provider: "yfinance",
+      time_machine_mc: {
+        status: "ok",
+        n_replays: 10000,
+        horizon_td: 25,
+        fee_rt_pct: 0.421,
+        tp_hit_prob: 0.31,
+        sl_hit_prob: 0.36,
+        time_stop_prob: 0.33,
+        win_prob: 0.48,
+        beats_fcd_prob: 0.42,
+        expected_net_return_pct: 0.19,
+        fcd_hurdle_pct: 0.4375,
+      },
+      edgar_catalysts: {
+        status: "ok",
+        recent_8k_count: 0,
+        recent_form4_count: 0,
+        cluster_buy_signal: false,
+      },
+    },
+  };
+
+  const haaSleeve: HaaSleeveSnapshotRow =
+    mode === "cash"
+      ? {
+          as_of_date: "2026-12-18",
+          sleeve_code: "HAA_Top2_PosFilter",
+          is_month_end_rebalance: false,
+          canary_symbol: "TIP",
+          canary_score_13612u: -0.0182,
+          canary_risk_on: false,
+          etf_scores: { SPY: -0.004, QQQ: -0.015, GLD: 0.142, DBC: -0.031 },
+          target_weights: {},
+          fcd_cash_weight: 1.0,
+          fcd_annual_rate: 0.045,
+          rt_fee_rate: 0.00421,
+          rationale: "TIP canary 13612U (-1.82%) <= 0 -> 100% defensive native USD FCD 4.50% p.a.",
+        }
+      : {
+          as_of_date: "2026-12-18",
+          sleeve_code: "HAA_Top2_PosFilter",
+          is_month_end_rebalance: false,
+          canary_symbol: "TIP",
+          canary_score_13612u: 0.0294,
+          canary_risk_on: true,
+          etf_scores: { SPY: 0.098, QQQ: 0.124, GLD: 0.156, DBC: -0.012 },
+          target_weights: { GLD: 0.5, QQQ: 0.5 },
+          fcd_cash_weight: 0.0,
+          fcd_annual_rate: 0.045,
+          rt_fee_rate: 0.00421,
+          rationale: "TIP canary 13612U (+2.94%) > 0 -> target GLD 50%, QQQ 50% (PosFilter active).",
+        };
+
+  return { scanActive, candidates, activePosition, closedPositions, demoSeries, enrichmentBySymbol, haaSleeve };
 }
 
 function USConvictionDeskContent() {
@@ -401,6 +513,8 @@ function USConvictionDeskContent() {
   const [candidates, setCandidates] = useState<USDeskCandidateRow[]>([]);
   const [activePosition, setActivePosition] = useState<USDeskPositionRow | null>(null);
   const [closedPositions, setClosedPositions] = useState<USDeskPositionRow[]>([]);
+  const [enrichmentBySymbol, setEnrichmentBySymbol] = useState<Record<string, EnrichmentSnapshotRow>>({});
+  const [haaSleeve, setHaaSleeve] = useState<HaaSleeveSnapshotRow | null>(null);
   const [demoSeries, setDemoSeries] = useState<SpySeriesPoint[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -446,6 +560,8 @@ function USConvictionDeskContent() {
         setCandidates(fx.candidates);
         setActivePosition(fx.activePosition);
         setClosedPositions(fx.closedPositions);
+        setEnrichmentBySymbol(fx.enrichmentBySymbol);
+        setHaaSleeve(fx.haaSleeve);
         setDemoSeries(fx.demoSeries);
         setMigrationPending(false);
         setLoading(false);
@@ -461,7 +577,7 @@ function USConvictionDeskContent() {
       }
 
       try {
-        const [scansRes, posRes] = await Promise.all([
+        const [scansRes, posRes, enrichRes, haaRes] = await Promise.all([
           supabase
             .from("kairo_us_desk_scans")
             .select("*")
@@ -472,6 +588,16 @@ function USConvictionDeskContent() {
             .select("*")
             .order("opened_at", { ascending: false })
             .limit(30),
+          supabase
+            .from("kairo_enrichment_snapshots")
+            .select("id,as_of_date,symbol,ohlcv_provider,edgar_catalysts,time_machine_mc")
+            .order("as_of_date", { ascending: false })
+            .limit(60),
+          supabase
+            .from("kairo_haa_sleeve_snapshots")
+            .select("*")
+            .order("as_of_date", { ascending: false })
+            .limit(1),
         ]);
 
         if (scansRes.error || posRes.error) {
@@ -507,6 +633,25 @@ function USConvictionDeskContent() {
           allPos.find((p) => p.status === "OPEN" || p.status === "EXIT_SIGNALED") ?? null
         );
         setClosedPositions(allPos.filter((p) => p.status === "CLOSED"));
+
+        if (!enrichRes.error && enrichRes.data) {
+          const map: Record<string, EnrichmentSnapshotRow> = {};
+          for (const row of enrichRes.data as EnrichmentSnapshotRow[]) {
+            const sym = String(row.symbol || "").toUpperCase().trim();
+            if (sym && !map[sym]) {
+              map[sym] = row;
+            }
+          }
+          setEnrichmentBySymbol(map);
+        } else {
+          setEnrichmentBySymbol({});
+        }
+
+        if (!haaRes.error && haaRes.data && haaRes.data.length > 0) {
+          setHaaSleeve(haaRes.data[0] as HaaSleeveSnapshotRow);
+        } else {
+          setHaaSleeve(null);
+        }
       } finally {
         setLoading(false);
         if (isManual) setRefreshing(false);
@@ -536,6 +681,16 @@ function USConvictionDeskContent() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "kairo_us_desk_positions" },
+        () => void loadFromSupabase(false)
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_enrichment_snapshots" },
+        () => void loadFromSupabase(false)
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_haa_sleeve_snapshots" },
         () => void loadFromSupabase(false)
       )
       .subscribe();
@@ -1504,6 +1659,11 @@ function USConvictionDeskContent() {
                       {cand.stock_volume_score.toFixed(1)}/12
                     </p>
 
+                    <EnrichmentBadges
+                      enrichment={enrichmentBySymbol[cand.symbol.toUpperCase()] ?? null}
+                      compact
+                    />
+
                     {hasCashRadarPreview ? (
                       <span
                         data-testid={`radar-blocked-pill-${cand.symbol}`}
@@ -1578,7 +1738,13 @@ function USConvictionDeskContent() {
                           translate="no"
                           className="px-3 py-3 text-sm font-semibold text-kairo-ink"
                         >
-                          {cand.symbol}
+                          <div>{cand.symbol}</div>
+                          <div className="mt-1">
+                            <EnrichmentBadges
+                              enrichment={enrichmentBySymbol[cand.symbol.toUpperCase()] ?? null}
+                              compact
+                            />
+                          </div>
                         </td>
                         <td className="px-3 py-3">
                           <span className="font-semibold text-kairo-positive">
@@ -1656,6 +1822,123 @@ function USConvictionDeskContent() {
               </table>
             </div>
           </>
+        )}
+      </motion.section>
+
+      {/* BENTO ROW 3.5: Orthogonal Wave 5 Winner Sleeve (HAA_Top2_PosFilter) */}
+      <motion.section
+        variants={STAGGER_ITEM}
+        aria-label="Orthogonal Sleeve HAA_Top2_PosFilter"
+        data-testid="haa-orthogonal-sleeve-card"
+        className="kairo-bento-card rounded-xl p-4 sm:p-5"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-gold">
+                Orthogonal Sleeve · Wave 5 Verified
+              </span>
+              <span
+                className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                  !haaSleeve
+                    ? "border-kairo-border bg-kairo-elevated text-kairo-ink-muted"
+                    : haaSleeve.canary_risk_on
+                      ? "kairo-tone-positive"
+                      : "kairo-tone-caution"
+                }`}
+              >
+                {!haaSleeve
+                  ? "Awaiting Snapshot"
+                  : haaSleeve.canary_risk_on
+                    ? "Risk-On"
+                    : "Defensive FCD 4.50%"}
+              </span>
+            </div>
+            <h2 className="font-mono text-sm font-semibold text-kairo-ink">
+              HAA_Top2_PosFilter (TIP 13612U -&gt; Top 2 ETFs / USD FCD 4.50%)
+            </h2>
+            <p className="text-xs text-kairo-ink-muted">
+              Monthly rebalance (t close -&gt; t+1 open) | 0.421% RT friction | Strictly isolated from locked SPY 2-State + R5 engine.
+            </p>
+          </div>
+          {haaSleeve && (
+            <span className="shrink-0 rounded-md border border-kairo-border bg-kairo-elevated px-2.5 py-1 font-mono text-[10px] tabular-nums text-kairo-ink-secondary">
+              As of {haaSleeve.as_of_date}
+            </span>
+          )}
+        </div>
+
+        {!haaSleeve ? (
+          <div className="mt-3 rounded-lg border border-kairo-border bg-kairo-elevated/45 px-3.5 py-3 font-mono text-xs text-kairo-ink-muted">
+            No HAA sleeve snapshot persisted yet. Apply migration 015 and run the daily scan or POST /api/us-desk/haa-sleeve/evaluate.
+          </div>
+        ) : (
+          <div className="mt-3 space-y-3">
+            <div className="grid grid-cols-2 gap-2 font-mono tabular-nums sm:grid-cols-6">
+              <div className="rounded-lg border border-kairo-border bg-kairo-elevated/60 px-2.5 py-2">
+                <span className="block text-[9px] uppercase tracking-wider text-kairo-ink-muted">
+                  TIP Canary
+                </span>
+                <span
+                  className={`text-xs font-semibold ${
+                    haaSleeve.canary_risk_on ? "text-kairo-positive" : "text-kairo-caution"
+                  }`}
+                >
+                  {haaSleeve.canary_score_13612u !== null
+                    ? `${haaSleeve.canary_score_13612u >= 0 ? "+" : ""}${(haaSleeve.canary_score_13612u * 100).toFixed(2)}%`
+                    : "N/A"}
+                </span>
+              </div>
+              {(["SPY", "QQQ", "GLD", "DBC"] as const).map((etf) => {
+                const rawScore = haaSleeve.etf_scores?.[etf];
+                const wt = Number(haaSleeve.target_weights?.[etf] ?? 0);
+                return (
+                  <div
+                    key={etf}
+                    className={`rounded-lg border px-2.5 py-2 ${
+                      wt > 0
+                        ? "border-kairo-gold/50 bg-kairo-elevated/90"
+                        : "border-kairo-border bg-kairo-elevated/45"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-semibold text-kairo-ink">{etf}</span>
+                      <span className="text-[10px] font-semibold text-kairo-gold">
+                        {Math.round(wt * 100)}%
+                      </span>
+                    </div>
+                    <span
+                      className={`text-[10px] ${
+                        rawScore === null || rawScore === undefined
+                          ? "text-kairo-ink-muted"
+                          : rawScore > 0
+                            ? "text-kairo-positive"
+                            : "text-kairo-negative"
+                      }`}
+                    >
+                      {rawScore !== null && rawScore !== undefined
+                        ? `${rawScore >= 0 ? "+" : ""}${(rawScore * 100).toFixed(2)}%`
+                        : "N/A"}
+                    </span>
+                  </div>
+                );
+              })}
+              <div className="rounded-lg border border-kairo-border bg-kairo-elevated/60 px-2.5 py-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-semibold text-kairo-ink">USD FCD</span>
+                  <span className="text-[10px] font-semibold text-kairo-caution">
+                    {Math.round((haaSleeve.fcd_cash_weight ?? 1) * 100)}%
+                  </span>
+                </div>
+                <span className="text-[10px] text-kairo-ink-muted">
+                  {(haaSleeve.fcd_annual_rate * 100).toFixed(2)}% p.a.
+                </span>
+              </div>
+            </div>
+            <p className="font-mono text-[11px] text-kairo-ink-secondary">
+              {haaSleeve.rationale}
+            </p>
+          </div>
         )}
       </motion.section>
 

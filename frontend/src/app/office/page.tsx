@@ -6,6 +6,7 @@ import { ArrowRightLeft, Coffee, Play, RefreshCw, ShieldCheck } from "lucide-rea
 import { AgentInspectorDrawer } from "@/components/AgentInspectorDrawer";
 import { ReplayControlStrip } from "@/components/ReplayControlStrip";
 import { LivingOfficeCanvas } from "@/components/office/LivingOfficeCanvas";
+import { OfficeTelemetryDeck } from "@/components/office/OfficeTelemetryDeck";
 import { deriveOfficeContext } from "@/components/office/officeEngine";
 import { AGENT_SPRITE_META } from "@/components/office/sprites";
 import {
@@ -14,11 +15,14 @@ import {
   type OfficeModeOverride,
   type OfficeTelemetrySnapshot,
 } from "@/components/office/types";
+import type { RealtimeStatus } from "@/components/RawTerminalAccordion";
 import { useLiveMarketQuotes } from "@/hooks/useLiveMarketQuotes";
 import { useLiveTelemetry } from "@/hooks/useLiveTelemetry";
 import { usePatrolReplay } from "@/hooks/usePatrolReplay";
+import { computeMultiTierEdgeMetrics } from "@/lib/edgeAnalytics";
 import {
   applyLivePricesToRadarItems,
+  deriveProximityFromSignals,
   mapRadarRowToItem,
   type ProximityRadarItem,
 } from "@/lib/proximityRadar";
@@ -27,13 +31,35 @@ import type {
   AgentId,
   AgentLiveStatus,
   AgentMemoryRow,
+  BotLog,
+  BotRun,
+  Market,
+  PaperLedgerEvent,
   ProximityRadarRow,
+  ScanResponse,
+  ShadowLedgerEvent,
+  TradePick,
 } from "@/lib/types";
 import type {
   USDeskCandidateRow,
   USDeskPositionRow,
   USDeskScanRow,
 } from "@/lib/usDeskMath";
+
+const CRYPTO_RESIDUE_RE = /\b(CRYPTO|BTCUSDT|ETHUSDT|SOLUSDT|XRPUSDT|BNBUSDT|TRXUSDT)\b/i;
+
+function isUsOnlyLog(log: BotLog): boolean {
+  const meta = (log.meta ?? {}) as Record<string, unknown>;
+  const metaMarket = String(meta.market ?? "").toUpperCase();
+  if (metaMarket === "CRYPTO") return false;
+  const tel =
+    meta.telemetry && typeof meta.telemetry === "object"
+      ? (meta.telemetry as Record<string, unknown>)
+      : null;
+  if (tel && String(tel.market ?? "").toUpperCase() === "CRYPTO") return false;
+  if (CRYPTO_RESIDUE_RE.test(String(log.message ?? ""))) return false;
+  return true;
+}
 
 const STAGE_INDEX: Record<AgentId, number> = {
   scout: 1,
@@ -89,6 +115,16 @@ function OfficePageInner() {
   const [openDeskPosition, setOpenDeskPosition] = useState<USDeskPositionRow | null>(null);
   const [dbRadarItems, setDbRadarItems] = useState<ProximityRadarItem[]>([]);
   const [memoryRows, setMemoryRows] = useState<AgentMemoryRow[]>([]);
+  const [logs, setLogs] = useState<BotLog[]>([]);
+  const [latestRun, setLatestRun] = useState<BotRun | null>(null);
+  const [activePicks, setActivePicks] = useState<Partial<TradePick>[]>([]);
+  const [activePicksCount, setActivePicksCount] = useState<number>(0);
+  const [ledgerEvents, setLedgerEvents] = useState<PaperLedgerEvent[]>([]);
+  const [shadowEvents, setShadowEvents] = useState<ShadowLedgerEvent[]>([]);
+  const [startingEquity, setStartingEquity] = useState<number>(10000);
+  const [rtStatus, setRtStatus] = useState<RealtimeStatus>("connecting");
+  const [scanningKey, setScanningKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (demoParam === "active") setModeOverride("active");
@@ -131,9 +167,23 @@ function OfficePageInner() {
 
   const loadOfficeData = useCallback(async () => {
     const supabase = getSupabaseClient();
-    if (!supabase) return;
+    if (!supabase) {
+      setRtStatus("standby");
+      return;
+    }
 
-    const [scanRes, posRes, radarRes, memRes] = await Promise.all([
+    const [
+      scanRes,
+      posRes,
+      radarRes,
+      memRes,
+      runsRes,
+      logsRes,
+      picksRes,
+      ledgerRes,
+      shadowRes,
+      riskRes,
+    ] = await Promise.all([
       supabase
         .from("kairo_us_desk_scans")
         .select("*")
@@ -149,6 +199,7 @@ function OfficePageInner() {
         .from("kairo_proximity_radar")
         .select("*")
         .eq("market", "US")
+        .order("regime_aligned", { ascending: false })
         .order("proximity_score", { ascending: false })
         .limit(5),
       supabase
@@ -156,7 +207,40 @@ function OfficePageInner() {
         .select("*")
         .neq("asset_class", "CRYPTO")
         .order("created_at", { ascending: false })
-        .limit(50),
+        .limit(200),
+      supabase
+        .from("kairo_bot_runs")
+        .select("*")
+        .eq("market", "US")
+        .order("started_at", { ascending: false })
+        .limit(1),
+      supabase
+        .from("kairo_bot_logs")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(60),
+      supabase
+        .from("kairo_trade_picks")
+        .select(
+          "id, symbol, market, strategy, strategy_name, entry_low, entry_high, stop_loss, target_price, last_watched_price, live_price_at_check, status, created_at, last_watched_at",
+          { count: "exact" }
+        )
+        .eq("market", "US")
+        .in("status", ["pending", "approved"])
+        .order("created_at", { ascending: false })
+        .limit(20),
+      supabase
+        .from("kairo_paper_ledger")
+        .select("*")
+        .order("created_at", { ascending: true })
+        .limit(1000),
+      supabase
+        .from("kairo_shadow_ledger")
+        .select("*")
+        .neq("asset_class", "CRYPTO")
+        .order("created_at", { ascending: false })
+        .limit(1000),
+      supabase.from("kairo_risk_state").select("starting_equity").limit(1),
     ]);
 
     if (scanRes.data && scanRes.data.length > 0) {
@@ -191,12 +275,40 @@ function OfficePageInner() {
     if (memRes.data) {
       setMemoryRows(memRes.data as AgentMemoryRow[]);
     }
+
+    if (runsRes.data && runsRes.data.length > 0) {
+      setLatestRun(runsRes.data[0] as BotRun);
+    }
+    if (logsRes.data) {
+      setLogs((logsRes.data as BotLog[]).filter(isUsOnlyLog).slice().reverse());
+    }
+    if (picksRes.data) {
+      setActivePicks(picksRes.data as Partial<TradePick>[]);
+    }
+    if (typeof picksRes.count === "number") {
+      setActivePicksCount(picksRes.count);
+    }
+    if (ledgerRes.data) {
+      setLedgerEvents(ledgerRes.data as PaperLedgerEvent[]);
+    }
+    if (shadowRes.data) {
+      setShadowEvents((shadowRes.data as ShadowLedgerEvent[]).slice().reverse());
+    }
+    if (riskRes.data && riskRes.data.length > 0) {
+      const eq = Number(
+        (riskRes.data[0] as { starting_equity?: number }).starting_equity ?? 10000
+      );
+      if (Number.isFinite(eq) && eq > 0) setStartingEquity(eq);
+    }
   }, []);
 
   useEffect(() => {
     void loadOfficeData();
     const supabase = getSupabaseClient();
-    if (!supabase) return;
+    if (!supabase) {
+      setRtStatus("standby");
+      return;
+    }
 
     const channel = supabase
       .channel("kairo-office-live")
@@ -215,23 +327,149 @@ function OfficePageInner() {
         { event: "*", schema: "public", table: "kairo_us_desk_candidates" },
         () => void loadOfficeData()
       )
-      .subscribe();
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "kairo_bot_logs" },
+        (payload) => {
+          const incoming = payload.new as BotLog;
+          if (!isUsOnlyLog(incoming)) return;
+          setLogs((prev) => {
+            if (prev.some((row) => row.id === incoming.id)) return prev;
+            return [...prev.slice(-99), incoming];
+          });
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_trade_picks" },
+        () => void loadOfficeData()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_proximity_radar" },
+        () => void loadOfficeData()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_paper_ledger" },
+        () => void loadOfficeData()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_shadow_ledger" },
+        () => void loadOfficeData()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_agent_memory" },
+        () => void loadOfficeData()
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          setRtStatus("connected");
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          setRtStatus("standby");
+        }
+      });
 
     return () => {
       void supabase.removeChannel(channel);
     };
   }, [loadOfficeData]);
 
-  const radarItems = useMemo(
+  async function triggerScan(market: Market, demoMode: boolean) {
+    const key = `${demoMode ? "demo" : "live"}-${market}`;
+    setScanningKey(key);
+    setError(null);
+
+    try {
+      const res = await fetch("/api/dispatch-patrol", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ market, demo_mode: demoMode }),
+      });
+
+      if (!res.ok) {
+        const detail = await res.text();
+        throw new Error(`HTTP ${res.status}: ${detail || res.statusText}`);
+      }
+
+      const data = (await res.json()) as ScanResponse;
+      setLatestRun({
+        id: data.run_id,
+        market: data.market,
+        status: "completed",
+        summary: {
+          scanned: data.scanned,
+          picks_created: data.picks_created,
+          regime_blocked: data.regime_blocked ?? false,
+          regime: data.regime ?? null,
+        },
+        started_at: new Date().toISOString(),
+        finished_at: new Date().toISOString(),
+      });
+
+      if (!data.supabase_persisted) {
+        setActivePicksCount((prev) => prev + data.picks_created);
+      } else {
+        void loadOfficeData();
+      }
+      void refreshTelemetry();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to trigger scan";
+      setError(msg);
+    } finally {
+      setScanningKey(null);
+    }
+  }
+
+  const metricsByTier = useMemo(
     () =>
-      applyLivePricesToRadarItems(
-        dbRadarItems.filter((i) => i.market !== "CRYPTO"),
+      computeMultiTierEdgeMetrics({
+        operatorEvents: ledgerEvents,
+        shadowEvents,
+        operatorStartingEquity: startingEquity,
+        shadowStartingEquity: 10000,
+      }),
+    [ledgerEvents, shadowEvents, startingEquity]
+  );
+  const edgeMetrics = metricsByTier.OPERATOR;
+
+  const radarItems = useMemo(() => {
+    const usDbRadar = dbRadarItems.filter((i) => i.market !== "CRYPTO");
+    if (usDbRadar.length > 0) {
+      return applyLivePricesToRadarItems(
+        usDbRadar,
         livePricesBySymbol,
         5,
         telemetry?.macro_regime
-      ),
-    [dbRadarItems, livePricesBySymbol, telemetry?.macro_regime]
-  );
+      );
+    }
+    return deriveProximityFromSignals({
+      picks: activePicks.filter((p) => p.market !== "CRYPTO"),
+      livePricesBySymbol,
+      macroRegime: telemetry?.macro_regime,
+      limit: 5,
+    });
+  }, [dbRadarItems, activePicks, livePricesBySymbol, telemetry?.macro_regime]);
+
+  const engineStatusLabel = scanningKey
+    ? "SCANNING"
+    : telemetry?.latest_run?.status
+      ? telemetry.latest_run.status.toUpperCase()
+      : latestRun
+        ? latestRun.status.toUpperCase()
+        : "STANDBY";
+
+  const engineStatusColor = scanningKey
+    ? "text-kairo-caution"
+    : engineStatusLabel === "FAILED"
+      ? "text-kairo-negative"
+      : engineStatusLabel === "COMPLETED"
+        ? "text-kairo-positive"
+        : "text-kairo-ink";
 
   const replay = usePatrolReplay({
     agents: liveAgents,
@@ -492,6 +730,37 @@ function OfficePageInner() {
           );
         })}
       </section>
+
+      {error && (
+        <div
+          role="alert"
+          aria-live="polite"
+          className="rounded-md border border-kairo-negative/35 bg-kairo-negative/10 px-3.5 py-2.5 font-mono text-xs text-kairo-negative"
+        >
+          {error}
+        </div>
+      )}
+
+      {/* Collapsible Operational Telemetry Deck (Legacy /monitor modules) */}
+      <OfficeTelemetryDeck
+        funnel={activeFunnel}
+        radarItems={radarItems}
+        edgeMetrics={edgeMetrics}
+        metricsByTier={metricsByTier}
+        logs={logs}
+        rtStatus={rtStatus}
+        engineStatusLabel={engineStatusLabel}
+        engineStatusColor={engineStatusColor}
+        activePicksCount={activePicksCount}
+        scanningKey={scanningKey}
+        memoryRows={memoryRows}
+        onTriggerScan={(market, demoMode) => void triggerScan(market, demoMode)}
+        onEnterReplay={(market) => replay.enterReplay(market)}
+        onRefresh={() => {
+          void loadOfficeData();
+          void refreshTelemetry();
+        }}
+      />
 
       {/* Glass-Box Agent Inspector Drawer */}
       <AgentInspectorDrawer

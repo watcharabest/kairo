@@ -7,6 +7,60 @@ export const DEFAULT_TIME_STOP_TRADING_DAYS = 25;
 export const DEFAULT_SLOT_USD = 184.0;
 export const DEFAULT_RISK_CAP_PCT = 0.06;
 export const MAX_CHASE_WARN_PCT = 0.03;
+export const FCD_ANNUAL_RATE = 0.045;
+export const FCD_25TD_HURDLE_PCT = ((1 + FCD_ANNUAL_RATE) ** (25 / 252) - 1) * 100;
+
+export interface TimeMachineMcSnapshot {
+  status: string;
+  n_replays?: number;
+  horizon_td?: number;
+  fee_rt_pct?: number;
+  tp_hit_prob?: number;
+  sl_hit_prob?: number;
+  time_stop_prob?: number;
+  win_prob?: number;
+  beats_fcd_prob?: number;
+  expected_net_return_pct?: number;
+  median_net_return_pct?: number;
+  expected_r?: number;
+  fcd_hurdle_pct?: number;
+}
+
+export interface EdgarCatalystsSnapshot {
+  status: string;
+  lookback_days?: number;
+  recent_8k_count?: number;
+  recent_form4_count?: number;
+  discretionary_buy_insiders_count?: number;
+  discretionary_buy_total_usd?: number;
+  cluster_buy_signal?: boolean;
+  error?: string | null;
+}
+
+export interface EnrichmentSnapshotRow {
+  id?: string;
+  as_of_date: string;
+  symbol: string;
+  ohlcv_provider?: string;
+  edgar_catalysts?: EdgarCatalystsSnapshot | null;
+  time_machine_mc?: TimeMachineMcSnapshot | null;
+}
+
+export interface HaaSleeveSnapshotRow {
+  id?: string;
+  as_of_date: string;
+  sleeve_code: string;
+  is_month_end_rebalance: boolean;
+  canary_symbol: string;
+  canary_score_13612u: number | null;
+  canary_risk_on: boolean;
+  etf_scores: Record<string, number | null>;
+  target_weights: Record<string, number>;
+  fcd_cash_weight: number;
+  fcd_annual_rate: number;
+  rt_fee_rate: number;
+  rationale: string;
+}
 
 export interface USDeskBlockedCandidate {
   symbol: string;

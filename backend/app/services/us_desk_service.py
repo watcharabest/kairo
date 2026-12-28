@@ -32,6 +32,7 @@ from app.engine.us_conviction_desk import (
     evaluate_us_desk_symbol,
     rank_and_shield_us_desk_candidates,
 )
+from app.services.audit_ledger import append_audit_event
 from app.services.earnings_shield import fetch_us_desk_earnings_map
 from app.services.line_client import LinePushClient
 from app.services.market_data import (
@@ -391,6 +392,22 @@ def confirm_us_desk_entry(
     }
     ins = db.table("kairo_us_desk_positions").insert(row).execute()
     created = dict(ins.data[0]) if ins.data else row
+    append_audit_event(
+        db,
+        event_type="US_DESK_ENTRY_CONFIRMED",
+        sleeve_code=US_DESK_SLEEVE_CODE,
+        symbol=clean_symbol,
+        payload={
+            "position_id": created.get("id"),
+            "candidate_id": created.get("candidate_id"),
+            "actual_entry_price": levels.actual_entry_price,
+            "stop_loss": levels.stop_loss,
+            "target_price": levels.target_price,
+            "notional_usd": final_notional,
+            "shares": final_shares,
+            "time_stop_date": levels.time_stop_date,
+        },
+    )
     return {
         "position": created,
         "chase_warning": levels.chase_warning,
@@ -454,6 +471,21 @@ def close_us_desk_position(
     }
     db.table("kairo_us_desk_positions").update(update_payload).eq("id", position_id).execute()
     pos.update(update_payload)
+    append_audit_event(
+        db,
+        event_type="US_DESK_POSITION_CLOSED",
+        sleeve_code=US_DESK_SLEEVE_CODE,
+        symbol=str(pos.get("symbol") or "").upper().strip() or None,
+        payload={
+            "position_id": position_id,
+            "actual_exit_price": round(float(actual_exit_price), 4),
+            "close_reason": resolved_reason,
+            "realized_pnl_usd": pnl["realized_pnl_usd"],
+            "realized_pnl_pct": pnl["realized_pnl_pct"],
+            "realized_r": pnl["realized_r"],
+            "dime_fee_usd": pnl["dime_fee_usd"],
+        },
+    )
     return {"position": pos, "pnl": pnl}
 
 

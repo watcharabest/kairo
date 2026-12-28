@@ -2,6 +2,23 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [1.0.0] - 2026-12-28
+
+Kairo v1.0.0 production release (OB-09): promotes the verified Wave 5 winner (`HAA_Top2_PosFilter`) as an orthogonal sleeve alongside the locked SPY 2-State + `R5_CALM_PULLBACK_COMPOSITE` engine, adds deterministic clamp-to-cash sizing and an append-only SHA-256 hash-chained audit ledger, upgrades `/desk` Decision Cards with GHA enrichment intelligence, and replaces legacy `/monitor` with `/office`.
+
+### Orthogonal Sleeve, Risk Guardrails & Audit Ledger
+- Added `backend/app/services/haa_sleeve.py` implementing the verified Wave 5 winner `HAA_Top2_PosFilter` (`TIP` 13612U canary > 0 -> top 2 of `{SPY, QQQ, GLD, DBC}`, else native KKP Dime! USD FCD `4.50%` p.a., `0.421%` RT friction) as an isolated orthogonal sleeve (zero edits to `backend/app/engine/`, zero imports from `backend/skills_rd/`, zero SGOV, zero Candidate 3/4 promotion).
+- Added `backend/app/services/institutional_risk.py` implementing deterministic clamp-to-cash position sizing (`clamp_weights_to_cash`, `size_portfolio_clamp_to_cash`) where capped excess routes strictly to USD FCD cash and is never reallocated into weaker names.
+- Added `backend/app/services/audit_ledger.py` implementing canonical SHA-256 hash-chained append-only audit entries (`verify_audit_chain`, `append_audit_event`, `fetch_and_verify_audit_chain`).
+- Added idempotent Supabase migration `supabase/migrations/015_kairo_v100_audit_ledger_and_haa.sql` (`kairo_audit_ledger` with immutability trigger + `kairo_haa_sleeve_snapshots`, RLS SELECT policies, Realtime publication).
+- Added `GET /api/us-desk/haa-sleeve`, `POST /api/us-desk/haa-sleeve/evaluate`, and `GET /api/ledger/audit-chain`.
+
+### Enriched /desk UI & /office Operational Hub
+- Added `frontend/src/components/desk/EnrichmentBadges.tsx` displaying multi-year Time Machine MC odds net of `0.421%` RT fee, SEC EDGAR 8-K / Form 4 catalyst badges, and FCD `4.50%` carry comparison with graceful standby fallback when snapshot rows are absent.
+- Added Orthogonal Sleeve `HAA_Top2_PosFilter` Bento card to `/desk` hydrating read-only from `kairo_haa_sleeve_snapshots` (zero passive Railway wakeups).
+- Replaced legacy `/monitor` with `/office`: removed Monitor tab from `AppShell.tsx` (clean 4-tab nav: Desk, Office, Picks, Settings), added redirect `/monitor -> /office` in `next.config.ts` and `src/app/monitor/page.tsx`, and added collapsible `OfficeTelemetryDeck.tsx` preserving Scan Funnel, Proximity Radar, Edge Analytics, Raw System Stream, and Mistake Lab below `LivingOfficeCanvas`.
+- Bumped single-source release version to `1.0.0`.
+
 ## [0.10.1] - 2026-12-27
 
 CASH Radar Preview (On-Deck Top 5 Watchlist on `/desk`), keeping strict `CASH — HOLD USD` execution safety while exercising the live 722-ticker `U2_EXPANDED_ATR2` pipeline daily.

@@ -85,12 +85,33 @@ from app.services.shadow_ledger import (
     open_shadow_position,
     settle_shadow_positions,
 )
+from app.services.haa_sleeve import (
+    evaluate_haa_top2_pos_filter,
+    fetch_haa_etf_closes,
+    persist_haa_sleeve_snapshot,
+)
 from app.services.us_desk_service import (
     check_us_desk_exits,
     persist_us_desk_scan,
     resolve_us_desk_universe_config,
     scan_us_desk_chunked,
 )
+
+
+def _run_haa_orthogonal_sleeve(db: Any, settings: Settings) -> dict[str, Any] | None:
+    """Evaluate and persist orthogonal HAA_Top2_PosFilter sleeve (fail-open, isolated from R5)."""
+    try:
+        closes_map, latest_date = fetch_haa_etf_closes()
+        decision = evaluate_haa_top2_pos_filter(
+            closes_map,
+            as_of_date=latest_date,
+            fcd_annual_rate=settings.haa_fcd_annual_rate,
+            rt_fee_rate=settings.haa_rt_fee_rate,
+        )
+        return persist_haa_sleeve_snapshot(db, decision)
+    except Exception as exc:
+        logger.warning("Orthogonal HAA sleeve evaluation skipped: %s", exc)
+        return {"persisted": False, "error": str(exc)}
 
 _DEFAULT_FETCH_US_CANDLES = fetch_us_candles
 _DEFAULT_FETCH_CRYPTO_CANDLES = fetch_crypto_candles
@@ -1189,6 +1210,15 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
                             ),
                         }
                         if (body.market == "US" and settings.enable_us_conviction_desk)
+                        else None
+                    ),
+                    "haa_sleeve": (
+                        _run_haa_orthogonal_sleeve(db, settings)
+                        if (
+                            body.market == "US"
+                            and not body.symbols
+                            and settings.enable_haa_orthogonal_sleeve
+                        )
                         else None
                     ),
                     "settlement": (
@@ -2398,6 +2428,16 @@ def run_market_scan(body: ScanRequest) -> dict[str, object]:
             "funnel": bull_funnel,
             "shadow": bull_shadow_summary,
             "us_desk": us_desk_summary,
+            "haa_sleeve": (
+                _run_haa_orthogonal_sleeve(db, settings)
+                if (
+                    body.market == "US"
+                    and not body.demo_mode
+                    and not body.symbols
+                    and settings.enable_haa_orthogonal_sleeve
+                )
+                else None
+            ),
             "settlement": (
                 settlement_summary.model_dump()
                 if settlement_summary is not None

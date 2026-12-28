@@ -141,6 +141,11 @@ class Settings(BaseSettings):
     enable_us_desk_earnings_shield: bool = True
     us_desk_earnings_shield_trading_days: int = 5
 
+    # v1.0.0 (OB-09): Orthogonal HAA_Top2_PosFilter Sleeve
+    enable_haa_orthogonal_sleeve: bool = True
+    haa_fcd_annual_rate: float = 0.045
+    haa_rt_fee_rate: float = 0.00421
+
     @property
     def resolved_execution_mode(self) -> str:
         return (self.execution_mode or "PAPER").upper().strip() or "PAPER"

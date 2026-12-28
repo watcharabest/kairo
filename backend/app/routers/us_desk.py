@@ -9,6 +9,13 @@ from pydantic import BaseModel, Field
 from app.core.config import Settings, get_settings
 from app.core.supabase import get_supabase_admin
 from app.routers.jobs import verify_cron_secret
+from app.services.haa_sleeve import (
+    HAA_SLEEVE_CODE,
+    evaluate_haa_top2_pos_filter,
+    fetch_haa_etf_closes,
+    get_latest_haa_sleeve_snapshot,
+    persist_haa_sleeve_snapshot,
+)
 from app.services.us_desk_service import (
     USDeskAlreadyClosedError,
     USDeskNotFoundError,
@@ -119,3 +126,32 @@ def post_check_exits(
     """Idempotent 3-exit check (TP_HIT / SL_HIT / TIME_STOP_25TD) with LINE alerts."""
     db = get_supabase_admin()
     return {"status": "ok", **check_us_desk_exits(db, settings=settings)}
+
+
+@router.get("/haa-sleeve")
+def read_haa_sleeve_snapshot() -> dict[str, Any]:
+    """Read-only latest persisted HAA_Top2_PosFilter orthogonal sleeve snapshot."""
+    db = get_supabase_admin()
+    snapshot = get_latest_haa_sleeve_snapshot(db)
+    return {
+        "status": "ok",
+        "sleeve_code": HAA_SLEEVE_CODE,
+        "snapshot": snapshot,
+    }
+
+
+@router.post("/haa-sleeve/evaluate", dependencies=[Depends(verify_cron_secret)])
+def post_evaluate_haa_sleeve(
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Evaluate and persist HAA_Top2_PosFilter orthogonal sleeve snapshot."""
+    db = get_supabase_admin()
+    closes_map, latest_date = fetch_haa_etf_closes()
+    decision = evaluate_haa_top2_pos_filter(
+        closes_map,
+        as_of_date=latest_date,
+        fcd_annual_rate=settings.haa_fcd_annual_rate,
+        rt_fee_rate=settings.haa_rt_fee_rate,
+    )
+    persisted = persist_haa_sleeve_snapshot(db, decision)
+    return {"status": "ok", **persisted}

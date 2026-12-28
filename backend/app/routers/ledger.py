@@ -5,7 +5,7 @@ import logging
 from typing import Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.core.config import Settings, get_settings
@@ -16,6 +16,7 @@ from app.engine.risk_ledger import (
     evaluate_kill_switch,
     extract_open_trades,
 )
+from app.services.audit_ledger import DEFAULT_AUDIT_STREAM, fetch_and_verify_audit_chain
 from app.services.settlement import settle_open_paper_trades
 
 logger = logging.getLogger(__name__)
@@ -353,4 +354,17 @@ def trigger_paper_settlement(
     return {
         "status": "ok",
         **summary.model_dump(),
+    }
+
+
+@router.get("/audit-chain")
+def get_audit_chain(
+    stream_key: str = Query(default=DEFAULT_AUDIT_STREAM, min_length=1, max_length=64),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict[str, object]:
+    """Return append-only hash-chained audit ledger entries and integrity verification."""
+    db = get_supabase_admin()
+    return {
+        "status": "ok",
+        **fetch_and_verify_audit_chain(db, stream_key=stream_key, limit=limit),
     }
