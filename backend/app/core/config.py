@@ -146,6 +146,10 @@ class Settings(BaseSettings):
     haa_fcd_annual_rate: float = 0.045
     haa_rt_fee_rate: float = 0.00421
 
+    # v1.1.0 (OB-11): Living Minds Office Persona Routing (Flash Lite ONLY)
+    gemini_office_models: str = "gemini-3.5-flash-lite,gemini-3.1-flash-lite"
+    office_llm_min_interval_sec: float = 4.6
+
     @property
     def resolved_execution_mode(self) -> str:
         return (self.execution_mode or "PAPER").upper().strip() or "PAPER"
@@ -171,6 +175,20 @@ class Settings(BaseSettings):
             self.gemini_tier2_models,
             fallback=["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"],
         )
+
+    @property
+    def resolved_gemini_office_models(self) -> list[str]:
+        """Strictly allow Flash Lite models only; strip 20-RPD / non-lite models."""
+        candidates = _parse_model_list(
+            self.gemini_office_models,
+            fallback=["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+        )
+        blocked_tokens = ("hydrogen", "helium", "3.8", "3.6", "pro")
+        safe = [
+            m for m in candidates
+            if "flash-lite" in m.lower() and not any(tok in m.lower() for tok in blocked_tokens)
+        ]
+        return safe or ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
 
 
 def _parse_model_list(raw: str | None, *, fallback: list[str]) -> list[str]:

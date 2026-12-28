@@ -7,12 +7,14 @@ import {
   DESK_STATIONS,
   LOUNGE_RUG_RECT,
   LOUNGE_SPOTS,
+  MARKET_BOARD_SPOTS,
   OFFICE_WALKABLE_GRID,
   PLANT_TILES,
   SERVER_RACK_RECT,
   SOFA_BOTTOM_RECT,
   SOFA_TOP_RECT,
   STATUS_BOARD_RECT,
+  STUDIO_WANDER_SPOTS,
   getZoneForCol,
 } from "@/components/office/officeMap";
 import {
@@ -368,23 +370,45 @@ function buildLoungeBubble(
   ctx: OfficeDerivedContext,
   snapshot: OfficeTelemetrySnapshot
 ): { text: string; tone: BubbleTone } {
-  if (agentId === "gatekeeper") {
-    return { text: "SPY EMA30 < EMA90 -> HOLD CASH", tone: "caution" };
+  const persistedThought = (snapshot.roundtableRows ?? []).find(
+    (row) => row.entry_type === "THOUGHT" && row.agent_id === agentId && row.short_bubble.trim().length > 0
+  );
+  if (persistedThought) {
+    const moodTone: BubbleTone =
+      persistedThought.mood === "CAUTIOUS" || persistedThought.mood === "ALERT"
+        ? "caution"
+        : persistedThought.mood === "CONSTRUCTIVE"
+          ? "positive"
+          : persistedThought.mood === "CURIOUS" || persistedThought.mood === "FOCUSED"
+            ? "info"
+            : "gold";
+    return { text: clampBubble(persistedThought.short_bubble), tone: moodTone };
   }
-  if (agentId === "catalyst" && ctx.radarPreviewCount > 0) {
-    return { text: clampBubble(`TOP ${ctx.radarPreviewCount} RADAR READY`), tone: "gold" };
+  switch (agentId) {
+    case "scout":
+      return { text: clampBubble(`U2 ${ctx.universeCount} READY`), tone: "info" };
+    case "gatekeeper":
+      return { text: "SPY EMA30 < EMA90 -> HOLD CASH", tone: "caution" };
+    case "strategist":
+      return { text: "R5 PULLBACK CHECK", tone: "info" };
+    case "gap_sentinel":
+      return { text: "0.421% RT FEE CHECK", tone: "caution" };
+    case "ml_oracle":
+      return { text: "CHECK BASE RATES", tone: "neutral" };
+    case "catalyst":
+      return ctx.radarPreviewCount > 0
+        ? { text: clampBubble(`TOP ${ctx.radarPreviewCount} RADAR READY`), tone: "gold" }
+        : { text: "EARNINGS K=5 GUARD", tone: "info" };
+    case "investment_committee": {
+      const count = snapshot.memoryRows.length;
+      return {
+        text: count > 0 ? clampBubble(`${count} LESSONS READY`) : "LESSONS ON RECORD",
+        tone: "positive",
+      };
+    }
+    case "risk_coach":
+      return { text: "FCD 4.50% CARRY", tone: "gold" };
   }
-  if (agentId === "scout") {
-    return { text: clampBubble(`U2 ${ctx.universeCount} READY`), tone: "info" };
-  }
-  if (agentId === "risk_coach") {
-    return { text: "STANDBY | FCD 4.50%", tone: "gold" };
-  }
-  if (agentId === "investment_committee") {
-    const count = snapshot.memoryRows.length;
-    return { text: count > 0 ? clampBubble(`${count} LESSONS READY`) : "STANDBY | FCD 4.50%", tone: "neutral" };
-  }
-  return { text: "STANDBY | FCD 4.50%", tone: "neutral" };
 }
 
 function getFacingFromDelta(dc: number, dr: number, fallback: Facing): Facing {
@@ -405,6 +429,15 @@ export class OfficeEngine {
   private elapsed = 0;
   private autoCascadeTimer = 2.0;
   private autoCascadeStage = 0;
+  private debateTimer = 6.5;
+  private debateIndex = 0;
+  private activeDebate: {
+    initiatorId: AgentId;
+    peerId: AgentId;
+    turns: Array<{ speaker: AgentId; text: string }>;
+    turnIdx: number;
+    turnTimer: number;
+  } | null = null;
   private lastMode: OfficeMode | null = null;
   private hoveredId: AgentId | null = null;
   private selectedId: AgentId | null = null;
@@ -412,10 +445,15 @@ export class OfficeEngine {
 
   constructor(initialMode: OfficeMode = "CASH_STANDBY") {
     this.lastMode = initialMode;
+    const initialBubbles: Partial<Record<AgentId, { text: string; tone: BubbleTone }>> = {
+      gatekeeper: { text: "SPY GATE 2 WATCH", tone: "caution" },
+      scout: { text: "U2 722 SCREEN READY", tone: "info" },
+    };
     this.agents = PIPELINE_ORDER.map((id, idx) => {
       const startInLounge = initialMode === "CASH_STANDBY" || initialMode === "MARKET_CLOSED";
       const desk = DESK_BY_ID[id];
       const spot = LOUNGE_SPOTS[idx % LOUNGE_SPOTS.length];
+      const initBubble = startInLounge ? initialBubbles[id] : undefined;
       return {
         id,
         stage: idx + 1,
@@ -430,9 +468,9 @@ export class OfficeEngine {
         loungeSpotIndex: idx % LOUNGE_SPOTS.length,
         handoffTargetId: null,
         handoffReturnPending: false,
-        bubbleText: startInLounge && idx % 3 === 0 ? "STANDBY | FCD 4.50%" : null,
-        bubbleTone: startInLounge ? "gold" : "info",
-        bubbleTimer: startInLounge && idx % 3 === 0 ? 4.5 : 0,
+        bubbleText: initBubble ? initBubble.text : null,
+        bubbleTone: initBubble ? initBubble.tone : "info",
+        bubbleTimer: initBubble ? 4.8 : 0,
         carryingPacket: false,
         monitorFlash: 0,
         hoverPulse: 0,
@@ -446,6 +484,73 @@ export class OfficeEngine {
 
   public setSelected(id: AgentId | null) {
     this.selectedId = id;
+  }
+
+  private isBubbleTextActive(text: string, excludeId?: AgentId): boolean {
+    const normalized = text.trim().toUpperCase();
+    return this.agents.some(
+      (a) => a.id !== excludeId && a.bubbleText !== null && a.bubbleText.trim().toUpperCase() === normalized
+    );
+  }
+
+  private setUniqueBubble(agent: OfficeAgentRuntime, text: string, tone: BubbleTone, durationSec: number) {
+    const clean = clampBubble(text);
+    if (!clean || this.isBubbleTextActive(clean, agent.id)) return;
+    agent.bubbleText = clean;
+    agent.bubbleTone = tone;
+    agent.bubbleTimer = durationSec;
+  }
+
+  private sendAgentToBoard(agent: OfficeAgentRuntime) {
+    const spot = MARKET_BOARD_SPOTS[Math.floor(Math.random() * MARKET_BOARD_SPOTS.length)];
+    const cur = { col: Math.floor(agent.x), row: Math.floor(agent.y) };
+    agent.handoffTargetId = null;
+    agent.handoffReturnPending = false;
+    agent.carryingPacket = false;
+    agent.activity = "WALKING_TO_BOARD";
+    agent.path = findGridPath(OFFICE_WALKABLE_GRID, cur, { col: spot.col, row: spot.row });
+  }
+
+  private sendAgentToWander(agent: OfficeAgentRuntime) {
+    const spot = STUDIO_WANDER_SPOTS[Math.floor(Math.random() * STUDIO_WANDER_SPOTS.length)];
+    const cur = { col: Math.floor(agent.x), row: Math.floor(agent.y) };
+    agent.handoffTargetId = null;
+    agent.handoffReturnPending = false;
+    agent.carryingPacket = false;
+    agent.activity = "WANDERING";
+    agent.path = findGridPath(OFFICE_WALKABLE_GRID, cur, { col: spot.col, row: spot.row });
+  }
+
+  private startNextPersistedDebate(snapshot: OfficeTelemetrySnapshot) {
+    const debates = (snapshot.roundtableRows ?? []).filter(
+      (r) => r.entry_type === "DEBATE" && r.peer_agent_id && Array.isArray(r.debate_turns) && r.debate_turns.length > 0
+    );
+    if (debates.length === 0) return;
+    const picked = debates[this.debateIndex % debates.length];
+    this.debateIndex = (this.debateIndex + 1) % debates.length;
+    const initiator = this.agents.find((a) => a.id === picked.agent_id);
+    const peer = this.agents.find((a) => a.id === picked.peer_agent_id);
+    if (!initiator || !peer) return;
+
+    const targetCol = Math.max(2, Math.min(GRID_COLS - 3, Math.floor(peer.x) + (peer.x > STUDIO_SPLIT_COL ? -1 : 1)));
+    const targetRow = Math.max(3, Math.min(GRID_ROWS - 3, Math.floor(peer.y)));
+    const cur = { col: Math.floor(initiator.x), row: Math.floor(initiator.y) };
+    let path = findGridPath(OFFICE_WALKABLE_GRID, cur, { col: targetCol, row: targetRow });
+    if (path.length === 0) {
+      const peerDesk = DESK_BY_ID[peer.id];
+      path = findGridPath(OFFICE_WALKABLE_GRID, cur, peerDesk.handoffSpot);
+    }
+    initiator.handoffTargetId = peer.id;
+    initiator.activity = "WALKING_PEER_VISIT";
+    initiator.path = path;
+    this.setUniqueBubble(initiator, picked.short_bubble || "QUICK CHECK", "gold", 3.6);
+    this.activeDebate = {
+      initiatorId: initiator.id,
+      peerId: peer.id,
+      turns: picked.debate_turns,
+      turnIdx: 0,
+      turnTimer: 3.4,
+    };
   }
 
   public getHudSummaries(): OfficeAgentHudSummary[] {
@@ -466,9 +571,7 @@ export class OfficeEngine {
     if (!agent || !targetDesk) return;
 
     const bubble = buildHandoffBubble(fromId, ctx, snapshot);
-    agent.bubbleText = bubble.text;
-    agent.bubbleTone = bubble.tone;
-    agent.bubbleTimer = 4.2;
+    this.setUniqueBubble(agent, bubble.text, bubble.tone, 4.0);
     agent.handoffTargetId = toId;
     agent.handoffReturnPending = true;
     agent.carryingPacket = true;
@@ -531,7 +634,8 @@ export class OfficeEngine {
   }
 
   private applyModeTransition(nextMode: OfficeMode, ctx: OfficeDerivedContext, snapshot: OfficeTelemetrySnapshot) {
-    // Clear stale bubbles across all agents so transitions never stack overlapping labels.
+    // Clear stale bubbles and debate state across transitions.
+    this.activeDebate = null;
     for (const agent of this.agents) {
       agent.bubbleText = null;
       agent.bubbleTimer = 0;
@@ -544,9 +648,7 @@ export class OfficeEngine {
         this.sendAgentToDesk(agent);
         if (agent.id === "scout" || agent.id === "gatekeeper") {
           const b = buildHandoffBubble(agent.id, ctx, snapshot);
-          agent.bubbleText = b.text;
-          agent.bubbleTone = b.tone;
-          agent.bubbleTimer = 3.5;
+          this.setUniqueBubble(agent, b.text, b.tone, 3.5);
         }
       }
     } else if (nextMode === "POSITION_GUARD") {
@@ -554,23 +656,24 @@ export class OfficeEngine {
         if (agent.id === "risk_coach" || agent.id === "gap_sentinel") {
           this.sendAgentToDesk(agent);
           const b = buildHandoffBubble(agent.id, ctx, snapshot);
-          agent.bubbleText = b.text;
-          agent.bubbleTone = b.tone;
-          agent.bubbleTimer = 4.2;
+          this.setUniqueBubble(agent, b.text, b.tone, 4.2);
         } else {
           this.sendAgentToLounge(agent);
         }
       }
     } else {
-      // CASH_STANDBY or MARKET_CLOSED: emit one immediate priority bubble to keep Lounge clean.
+      // CASH_STANDBY or MARKET_CLOSED: organic goals with distinct role bubbles only.
+      this.debateTimer = 5.5;
       this.agents.forEach((agent, idx) => {
-        this.sendAgentToLounge(agent, idx % LOUNGE_SPOTS.length);
+        if (idx === 0) {
+          this.sendAgentToBoard(agent);
+        } else {
+          this.sendAgentToLounge(agent, idx % LOUNGE_SPOTS.length);
+        }
         agent.stateTimer = 3.0 + idx * 1.4;
         if (idx === 1) {
           const b = buildLoungeBubble(agent.id, ctx, snapshot);
-          agent.bubbleText = b.text;
-          agent.bubbleTone = b.tone;
-          agent.bubbleTimer = 4.8;
+          this.setUniqueBubble(agent, b.text, b.tone, 4.8);
         }
       });
     }
@@ -607,6 +710,15 @@ export class OfficeEngine {
         this.autoCascadeTimer = 4.8;
         this.triggerHandoff(this.autoCascadeStage, ctx, snapshot);
         this.autoCascadeStage = (this.autoCascadeStage + 1) % PIPELINE_ORDER.length;
+      }
+    } else if (!snapshot.isReplayMode) {
+      // Organic persisted peer debates in CASH_STANDBY / MARKET_CLOSED / POSITION_GUARD
+      if (this.activeDebate === null) {
+        this.debateTimer -= dt;
+        if (this.debateTimer <= 0) {
+          this.debateTimer = 11.5;
+          this.startNextPersistedDebate(snapshot);
+        }
       }
     }
 
@@ -679,17 +791,69 @@ export class OfficeEngine {
             this.sendAgentToLounge(agent);
           }
         }
+      } else if (agent.activity === "WALKING_TO_BOARD") {
+        agent.activity = "CHECKING_BOARD";
+        agent.facing = "up";
+        agent.stateTimer = 4.2;
+        const b = buildLoungeBubble(agent.id, ctx, snapshot);
+        this.setUniqueBubble(agent, b.text, b.tone, 3.8);
+      } else if (agent.activity === "CHECKING_BOARD") {
+        agent.stateTimer -= dt;
+        if (agent.stateTimer <= 0) {
+          this.sendAgentToLounge(agent, this.pickFreeLoungeSpot(agent));
+        }
+      } else if (agent.activity === "WALKING_PEER_VISIT") {
+        agent.activity = "DEBATING_PEER";
+        agent.stateTimer = 3.5;
+        const peer = agent.handoffTargetId
+          ? this.agents.find((a) => a.id === agent.handoffTargetId)
+          : undefined;
+        if (peer) {
+          agent.facing = getFacingFromDelta(peer.x - agent.x, peer.y - agent.y, agent.facing);
+          peer.facing = getFacingFromDelta(agent.x - peer.x, agent.y - peer.y, peer.facing);
+        }
+      } else if (agent.activity === "DEBATING_PEER") {
+        if (this.activeDebate && this.activeDebate.initiatorId === agent.id) {
+          this.activeDebate.turnTimer -= dt;
+          if (this.activeDebate.turnTimer <= 0) {
+            const turn = this.activeDebate.turns[this.activeDebate.turnIdx];
+            if (turn) {
+              const speaker = this.agents.find((a) => a.id === turn.speaker);
+              if (speaker) {
+                const snippet = turn.text.split(/[.!?]/)[0]?.slice(0, 30) || turn.text.slice(0, 30);
+                this.setUniqueBubble(speaker, snippet, speaker.id === agent.id ? "info" : "gold", 3.0);
+              }
+              this.activeDebate.turnIdx += 1;
+              this.activeDebate.turnTimer = 3.2;
+            } else {
+              this.activeDebate = null;
+              agent.handoffTargetId = null;
+              this.sendAgentToLounge(agent, this.pickFreeLoungeSpot(agent));
+            }
+          }
+        } else {
+          agent.handoffTargetId = null;
+          this.sendAgentToLounge(agent, this.pickFreeLoungeSpot(agent));
+        }
+      } else if (agent.activity === "WANDERING") {
+        agent.stateTimer = 2.8 + Math.random() * 2.5;
+        agent.activity = "IDLE_LOUNGE";
       } else if (agent.activity === "IDLE_LOUNGE" || agent.activity === "COFFEE_SIP") {
         agent.stateTimer -= dt;
         if (agent.stateTimer <= 0) {
-          // Periodically wander between coffee bar and sofa inside Lounge
-          const nextIdx = this.pickFreeLoungeSpot(agent);
-          this.sendAgentToLounge(agent, nextIdx);
-          if (Math.random() < 0.45) {
-            const b = buildLoungeBubble(agent.id, ctx, snapshot);
-            agent.bubbleText = b.text;
-            agent.bubbleTone = b.tone;
-            agent.bubbleTimer = 3.8;
+          // Organic weighted goals: coffee/sofa lounge, market board check, or brief studio wander
+          const roll = Math.random();
+          if (roll < 0.22) {
+            this.sendAgentToBoard(agent);
+          } else if (roll < 0.34) {
+            this.sendAgentToWander(agent);
+          } else {
+            const nextIdx = this.pickFreeLoungeSpot(agent);
+            this.sendAgentToLounge(agent, nextIdx);
+            if (Math.random() < 0.4) {
+              const b = buildLoungeBubble(agent.id, ctx, snapshot);
+              this.setUniqueBubble(agent, b.text, b.tone, 3.8);
+            }
           }
         }
       } else if (agent.activity === "TYPING_AT_DESK") {
@@ -698,9 +862,7 @@ export class OfficeEngine {
           agent.stateTimer = 5.5 + Math.random() * 4.0;
           if (Math.random() < 0.35 && !agent.bubbleText) {
             const b = buildHandoffBubble(agent.id, ctx, snapshot);
-            agent.bubbleText = b.text;
-            agent.bubbleTone = b.tone;
-            agent.bubbleTimer = 3.0;
+            this.setUniqueBubble(agent, b.text, b.tone, 3.0);
           }
         }
       }
@@ -808,19 +970,7 @@ export class OfficeEngine {
     ctx.fillRect(px + 5, DOORWAY_ROWS.min * TILE_SIZE - 4, TILE_SIZE - 10, 4);
     ctx.fillRect(px + 5, (DOORWAY_ROWS.max + 1) * TILE_SIZE, TILE_SIZE - 10, 4);
 
-    // Floor conduit traces connecting desks 01->04 and 05->08
-    ctx.strokeStyle = palette.conduitIdle;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(4.5 * TILE_SIZE, 8.5 * TILE_SIZE);
-    ctx.lineTo(19.5 * TILE_SIZE, 8.5 * TILE_SIZE);
-    ctx.lineTo(19.5 * TILE_SIZE, 11.5 * TILE_SIZE);
-    ctx.lineTo(4.5 * TILE_SIZE, 11.5 * TILE_SIZE);
-    ctx.lineTo(4.5 * TILE_SIZE, 16.5 * TILE_SIZE);
-    ctx.lineTo(19.5 * TILE_SIZE, 16.5 * TILE_SIZE);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    // Rigid conveyor/sequence floor lines removed in v1.1.0 (OB-11) for organic movement.
 
     // Zone labels on floor
     ctx.font = "600 10px monospace";
@@ -1182,9 +1332,16 @@ export class OfficeEngine {
       }
     }
 
-    // Speech Bubbles (rendered on top layer with AABB collision avoidance, max 3 visible)
+    // Speech Bubbles (deduplicated text, kept clear of ALL character sprites and each other)
+    const seenTexts = new Set<string>();
     const activeBubbles = sortedAgents
-      .filter((a) => Boolean(a.bubbleText))
+      .filter((a) => {
+        if (!a.bubbleText) return false;
+        const key = a.bubbleText.trim().toUpperCase();
+        if (seenTexts.has(key)) return false;
+        seenTexts.add(key);
+        return true;
+      })
       .sort((a, b) => {
         const aPrio = a.id === this.selectedId || a.id === this.hoveredId ? 1 : 0;
         const bPrio = b.id === this.selectedId || b.id === this.hoveredId ? 1 : 0;
@@ -1193,47 +1350,82 @@ export class OfficeEngine {
       })
       .slice(0, 3);
 
+    const spriteRects = sortedAgents.map((a) => {
+      const cx = a.x * TILE_SIZE;
+      const cy = a.y * TILE_SIZE;
+      return {
+        id: a.id,
+        x1: cx - 14,
+        y1: cy - 24,
+        x2: cx + 14,
+        y2: cy + 10,
+      };
+    });
+
     const placedRects: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
     const pad = 4;
-    const overlaps = (r1: { x1: number; y1: number; x2: number; y2: number }) =>
-      placedRects.some(
-        (r2) =>
-          !(
-            r1.x2 + pad <= r2.x1 ||
-            r1.x1 - pad >= r2.x2 ||
-            r1.y2 + pad <= r2.y1 ||
-            r1.y1 - pad >= r2.y2
-          )
+    const rectsOverlap = (
+      r1: { x1: number; y1: number; x2: number; y2: number },
+      r2: { x1: number; y1: number; x2: number; y2: number }
+    ) =>
+      !(
+        r1.x2 + pad <= r2.x1 ||
+        r1.x1 - pad >= r2.x2 ||
+        r1.y2 + pad <= r2.y1 ||
+        r1.y1 - pad >= r2.y2
       );
+    const hasCollision = (r: { x1: number; y1: number; x2: number; y2: number }, speakerId: AgentId) => {
+      if (placedRects.some((p) => rectsOverlap(r, p))) return true;
+      return spriteRects.some((s) => (s.id === speakerId ? rectsOverlap(r, s) : rectsOverlap(r, s)));
+    };
 
     for (const agent of activeBubbles) {
       const text = agent.bubbleText!;
       ctx.font = "600 9px monospace";
       const tw = ctx.measureText(text).width + 12;
       const th = 16;
-      const bx0 = Math.max(8, Math.min(LOGICAL_W - tw - 8, Math.round(agent.x * TILE_SIZE - tw / 2)));
-      let by0 = Math.max(44, Math.min(LOGICAL_H - th - 8, Math.round(agent.y * TILE_SIZE - 34 - th)));
+      const ax = agent.x * TILE_SIZE;
+      const ay = agent.y * TILE_SIZE;
 
-      let rect = { x1: bx0, y1: by0, x2: bx0 + tw, y2: by0 + th };
-      let attempts = 0;
-      while (overlaps(rect) && attempts < 2) {
-        attempts += 1;
-        by0 = Math.max(44, by0 - (th + pad));
-        rect = { x1: bx0, y1: by0, x2: bx0 + tw, y2: by0 + th };
+      const candidateCoords: Array<{ x: number; y: number; tickBelow: boolean }> = [
+        { x: ax - tw / 2, y: ay - 38 - th, tickBelow: true },
+        { x: ax - tw / 2, y: ay - 56 - th, tickBelow: true },
+        { x: ax - tw - 8, y: ay - 32 - th, tickBelow: true },
+        { x: ax + 8, y: ay - 32 - th, tickBelow: true },
+        { x: ax - tw / 2, y: ay + 16, tickBelow: false },
+      ];
+
+      let chosenRect: { x1: number; y1: number; x2: number; y2: number; tickBelow: boolean } | null = null;
+      for (const cand of candidateCoords) {
+        const bx0 = Math.max(8, Math.min(LOGICAL_W - tw - 8, Math.round(cand.x)));
+        const by0 = Math.max(46, Math.min(LOGICAL_H - th - 8, Math.round(cand.y)));
+        const rect = { x1: bx0, y1: by0, x2: bx0 + tw, y2: by0 + th };
+        if (!hasCollision(rect, agent.id)) {
+          chosenRect = { ...rect, tickBelow: cand.tickBelow };
+          break;
+        }
       }
-      if (overlaps(rect)) continue;
-      placedRects.push(rect);
+      if (!chosenRect) continue;
+      placedRects.push(chosenRect);
 
       const border = this.toneColor(agent.bubbleTone, palette);
       ctx.fillStyle = palette.bubbleBg;
-      ctx.fillRect(bx0, by0, tw, th);
+      ctx.fillRect(chosenRect.x1, chosenRect.y1, tw, th);
       ctx.strokeStyle = border;
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(bx0 + 0.5, by0 + 0.5, tw - 1, th - 1);
+      ctx.strokeRect(chosenRect.x1 + 0.5, chosenRect.y1 + 0.5, tw - 1, th - 1);
 
+      // Tiny 3px pointer tick toward speaker
+      const tx = Math.max(chosenRect.x1 + 6, Math.min(chosenRect.x2 - 6, Math.round(ax)));
       ctx.fillStyle = border;
+      if (chosenRect.tickBelow) {
+        ctx.fillRect(tx - 1, chosenRect.y2, 3, 3);
+      } else {
+        ctx.fillRect(tx - 1, chosenRect.y1 - 3, 3, 3);
+      }
+
       ctx.textAlign = "center";
-      ctx.fillText(text, bx0 + tw / 2, by0 + 11);
+      ctx.fillText(text, chosenRect.x1 + tw / 2, chosenRect.y1 + 11);
       ctx.textAlign = "left";
     }
   }

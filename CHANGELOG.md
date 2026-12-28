@@ -2,6 +2,21 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [1.1.0] - 2026-12-28
+
+Kairo v1.1.0 Living Minds release (OB-11): gives `/office` autonomous personas, Mistake Lab reflection memory, organic goal-driven floor movement, a scheduled GitHub Actions roundtable (Flash Lite only, 0 Railway RAM), and an optional on-demand 1:1 persona chat inside `AgentInspectorDrawer` while maintaining strict separation from the locked trading engine.
+
+### Living Minds Schema, Scheduled Roundtable & Free-Tier Routing
+- Added idempotent Supabase migration `supabase/migrations/016_kairo_v110_living_minds.sql` creating `kairo_agent_personas` (8 seeded personas), `kairo_agent_reflections` (20 real US Mistake Lab lessons distributed across all 8 agents with importance/recency scoring), and `kairo_office_roundtable` (baseline 8 thoughts + 3 debates), all with RLS read-only SELECT policies and Realtime publication.
+- Added `gemini_office_models` and `office_llm_min_interval_sec` in `backend/app/core/config.py` with `resolved_gemini_office_models` strictly enforcing `gemini-3.5-flash-lite` -> `gemini-3.1-flash-lite` (blocking 20-RPD models).
+- Added `backend/scripts/run_office_roundtable.py`, `backend/scripts/requirements-roundtable.txt`, and `.github/workflows/kairo-office-roundtable.yml` (20:30 ICT / 22:00 ICT weekday crons + NYSE holiday guard) with >= 4.5s pacing and fail-open deterministic templates.
+
+### Organic /office Floor, Bubble Polish & 1:1 Chat
+- Removed rigid dashed conveyor/sequence floor lines in `frontend/src/components/office/officeEngine.ts` and added organic goal-driven movement (`WALKING_TO_BOARD`, `CHECKING_BOARD`, `WALKING_PEER_VISIT`, `DEBATING_PEER`, `WANDERING`) replaying persisted roundtable thoughts and peer debates with 0 live API calls.
+- Fixed v1.0.0 speech bubble polish: eliminated 3 identical `STANDBY | FCD 4.50%` bubbles on initial load via deduplication and distinct role bubbles, and kept active bubbles clear of all 8 character sprites with a 3px speaker tick.
+- Added `frontend/src/app/api/office/chat/route.ts` (Flash Lite fallback chain, >= 4.5s pacing, graceful offline deterministic persona reply when key is absent) and upgraded `AgentInspectorDrawer.tsx` with Living Mind Profile, Mistake Lab reflections, and 1:1 Persona Chat UI.
+- Bumped single-source release version to `1.1.0`.
+
 ## [1.0.0] - 2026-12-28
 
 Kairo v1.0.0 production release (OB-09): promotes the verified Wave 5 winner (`HAA_Top2_PosFilter`) as an orthogonal sleeve alongside the locked SPY 2-State + `R5_CALM_PULLBACK_COMPOSITE` engine, adds deterministic clamp-to-cash sizing and an append-only SHA-256 hash-chained audit ledger, upgrades `/desk` Decision Cards with GHA enrichment intelligence, and replaces legacy `/monitor` with `/office`.

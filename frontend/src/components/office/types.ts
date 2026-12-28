@@ -1,4 +1,11 @@
 import type {
+  AgentMood,
+  AgentPersonaRow,
+  AgentReflectionRow,
+  HaaSleeveSnapshotRow,
+  OfficeRoundtableRow,
+} from "@/lib/livingMinds";
+import type {
   AgentId,
   AgentLiveStatus,
   AgentMemoryRow,
@@ -50,7 +57,12 @@ export type AgentActivity =
   | "TYPING_AT_DESK"
   | "WALKING_HANDOFF"
   | "DELIVERING_HANDOFF"
-  | "WALKING_TO_LOUNGE";
+  | "WALKING_TO_LOUNGE"
+  | "WALKING_TO_BOARD"
+  | "CHECKING_BOARD"
+  | "WALKING_PEER_VISIT"
+  | "DEBATING_PEER"
+  | "WANDERING";
 
 export type OfficeMode =
   | "CASH_STANDBY"
@@ -119,6 +131,10 @@ export interface OfficeTelemetrySnapshot {
   isReplayMode: boolean;
   activeEvent: AgentTelemetryEvent | null;
   scanningKey: string | null;
+  personas?: Partial<Record<AgentId, AgentPersonaRow>>;
+  reflections?: AgentReflectionRow[];
+  roundtableRows?: OfficeRoundtableRow[];
+  haaSnapshot?: HaaSleeveSnapshotRow | null;
 }
 
 export interface OfficeDerivedContext {
@@ -147,4 +163,6 @@ export interface OfficeAgentHudSummary {
   zone: OfficeZone;
   activity: AgentActivity;
   bubbleText: string | null;
+  mood?: AgentMood;
+  goalLabel?: string;
 }

@@ -184,6 +184,19 @@ export const LOUNGE_SPOTS: readonly LoungeSpot[] = [
   { id: "lounge-e2", col: 33, row: 6, facing: "left", kind: "rug" },
 ] as const;
 
+export const MARKET_BOARD_SPOTS: readonly LoungeSpot[] = [
+  { id: "board-1", col: 6, row: 3, facing: "up", kind: "rug" },
+  { id: "board-2", col: 10, row: 3, facing: "up", kind: "rug" },
+  { id: "board-3", col: 14, row: 3, facing: "up", kind: "rug" },
+] as const;
+
+export const STUDIO_WANDER_SPOTS: readonly LoungeSpot[] = [
+  { id: "studio-w1", col: 6, row: 10, facing: "right", kind: "rug" },
+  { id: "studio-w2", col: 11, row: 10, facing: "down", kind: "rug" },
+  { id: "studio-w3", col: 16, row: 10, facing: "left", kind: "rug" },
+  { id: "studio-w4", col: 21, row: 10, facing: "left", kind: "rug" },
+] as const;
+
 export function getZoneForCol(col: number): OfficeZone {
   return col >= STUDIO_SPLIT_COL ? "LOUNGE" : "STUDIO";
 }

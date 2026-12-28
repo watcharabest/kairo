@@ -21,6 +21,15 @@ import { useLiveTelemetry } from "@/hooks/useLiveTelemetry";
 import { usePatrolReplay } from "@/hooks/usePatrolReplay";
 import { computeMultiTierEdgeMetrics } from "@/lib/edgeAnalytics";
 import {
+  DEFAULT_AGENT_PERSONAS,
+  buildFallbackRoundtable,
+  moodToneClass,
+  type AgentPersonaRow,
+  type AgentReflectionRow,
+  type HaaSleeveSnapshotRow,
+  type OfficeRoundtableRow,
+} from "@/lib/livingMinds";
+import {
   applyLivePricesToRadarItems,
   deriveProximityFromSignals,
   mapRadarRowToItem,
@@ -115,6 +124,12 @@ function OfficePageInner() {
   const [openDeskPosition, setOpenDeskPosition] = useState<USDeskPositionRow | null>(null);
   const [dbRadarItems, setDbRadarItems] = useState<ProximityRadarItem[]>([]);
   const [memoryRows, setMemoryRows] = useState<AgentMemoryRow[]>([]);
+  const [personas, setPersonas] = useState<Partial<Record<AgentId, AgentPersonaRow>>>(
+    DEFAULT_AGENT_PERSONAS
+  );
+  const [reflections, setReflections] = useState<AgentReflectionRow[]>([]);
+  const [roundtableRows, setRoundtableRows] = useState<OfficeRoundtableRow[]>([]);
+  const [haaSnapshot, setHaaSnapshot] = useState<HaaSleeveSnapshotRow | null>(null);
   const [logs, setLogs] = useState<BotLog[]>([]);
   const [latestRun, setLatestRun] = useState<BotRun | null>(null);
   const [activePicks, setActivePicks] = useState<Partial<TradePick>[]>([]);
@@ -183,6 +198,10 @@ function OfficePageInner() {
       ledgerRes,
       shadowRes,
       riskRes,
+      personasRes,
+      reflectionsRes,
+      roundtableRes,
+      haaRes,
     ] = await Promise.all([
       supabase
         .from("kairo_us_desk_scans")
@@ -241,6 +260,24 @@ function OfficePageInner() {
         .order("created_at", { ascending: false })
         .limit(1000),
       supabase.from("kairo_risk_state").select("starting_equity").limit(1),
+      supabase.from("kairo_agent_personas").select("*").order("stage", { ascending: true }),
+      supabase
+        .from("kairo_agent_reflections")
+        .select("*")
+        .order("importance_score", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(120),
+      supabase
+        .from("kairo_office_roundtable")
+        .select("*")
+        .order("session_date", { ascending: false })
+        .order("sequence_no", { ascending: true })
+        .limit(33),
+      supabase
+        .from("kairo_haa_sleeve_snapshots")
+        .select("*")
+        .order("as_of_date", { ascending: false })
+        .limit(1),
     ]);
 
     if (scanRes.data && scanRes.data.length > 0) {
@@ -299,6 +336,22 @@ function OfficePageInner() {
         (riskRes.data[0] as { starting_equity?: number }).starting_equity ?? 10000
       );
       if (Number.isFinite(eq) && eq > 0) setStartingEquity(eq);
+    }
+    if (!personasRes.error && personasRes.data && personasRes.data.length > 0) {
+      const map: Partial<Record<AgentId, AgentPersonaRow>> = { ...DEFAULT_AGENT_PERSONAS };
+      for (const row of personasRes.data as AgentPersonaRow[]) {
+        map[row.agent_id] = row;
+      }
+      setPersonas(map);
+    }
+    if (!reflectionsRes.error && reflectionsRes.data) {
+      setReflections(reflectionsRes.data as AgentReflectionRow[]);
+    }
+    if (!roundtableRes.error && roundtableRes.data) {
+      setRoundtableRows(roundtableRes.data as OfficeRoundtableRow[]);
+    }
+    if (!haaRes.error && haaRes.data && haaRes.data.length > 0) {
+      setHaaSnapshot(haaRes.data[0] as HaaSleeveSnapshotRow);
     }
   }, []);
 
@@ -362,6 +415,11 @@ function OfficePageInner() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "kairo_agent_memory" },
+        () => void loadOfficeData()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kairo_office_roundtable" },
         () => void loadOfficeData()
       )
       .subscribe((status) => {
@@ -500,6 +558,13 @@ function OfficePageInner() {
       isReplayMode: replay.isReplayActive,
       activeEvent: replay.activeEvent,
       scanningKey: null,
+      personas,
+      reflections,
+      roundtableRows:
+        roundtableRows.length > 0
+          ? roundtableRows
+          : buildFallbackRoundtable(usDeskScan?.desk_status ?? "CASH", usDeskScan?.universe_count ?? 722),
+      haaSnapshot,
     }),
     [
       displayedAgents,
@@ -515,6 +580,10 @@ function OfficePageInner() {
       modeOverride,
       replay.isReplayActive,
       replay.activeEvent,
+      personas,
+      reflections,
+      roundtableRows,
+      haaSnapshot,
     ]
   );
 
@@ -529,6 +598,25 @@ function OfficePageInner() {
     selectedAgentId !== null
       ? displayedAgents.find((a) => a.agent_id === selectedAgentId) ?? null
       : null;
+
+  const effectiveRoundtable =
+    roundtableRows.length > 0
+      ? roundtableRows
+      : buildFallbackRoundtable(usDeskScan?.desk_status ?? "CASH", usDeskScan?.universe_count ?? 722);
+  const latestDebates = effectiveRoundtable.filter((r) => r.entry_type === "DEBATE").slice(0, 3);
+  const latestThoughtByAgent = useMemo(() => {
+    const map = new Map<AgentId, OfficeRoundtableRow>();
+    for (const row of effectiveRoundtable) {
+      if (row.entry_type === "THOUGHT" && !map.has(row.agent_id)) {
+        map.set(row.agent_id, row);
+      }
+    }
+    return map;
+  }, [effectiveRoundtable]);
+  const cashRadarSymbols = useMemo(
+    () => cashRadarCandidates.map((c) => c.symbol).filter(Boolean),
+    [cashRadarCandidates]
+  );
 
   const modeToneClass =
     derived.mode === "ACTIVE_SCAN"
@@ -722,13 +810,74 @@ function OfficePageInner() {
                 <span className="truncate text-kairo-ink-secondary">
                   {agent?.last_ticker ?? activityLabel(hud?.activity)}
                 </span>
-                <span className="shrink-0 text-kairo-ink-muted">
-                  {agent?.state ?? "IDLE"}
+                <span
+                  className={`shrink-0 rounded border px-1 py-0.5 text-[9px] font-semibold uppercase ${moodToneClass(
+                    latestThoughtByAgent.get(agentId)?.mood ?? personas[agentId]?.default_mood
+                  )}`}
+                >
+                  {latestThoughtByAgent.get(agentId)?.mood ?? personas[agentId]?.default_mood ?? "CALM"}
                 </span>
               </div>
             </button>
           );
         })}
+      </section>
+
+      {/* Persisted Daily Roundtable & Debates (0 Live API Calls) */}
+      <section
+        aria-label="Daily Roundtable and Debates"
+        data-testid="office-roundtable-section"
+        className="kairo-bento-card rounded-xl p-4 sm:p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kairo-border pb-2.5">
+          <div>
+            <h2 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-gold">
+              Daily Roundtable &amp; Debates
+            </h2>
+            <p className="mt-0.5 text-xs text-kairo-ink-muted">
+              Replaying persisted Flash Lite thoughts and peer debates with zero live API calls on page load.
+            </p>
+          </div>
+          <span className="rounded border border-kairo-border bg-kairo-elevated px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-kairo-ink-secondary">
+            PERSISTED · 0 LIVE CALLS
+          </span>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-3">
+          {(latestDebates.length > 0 ? latestDebates : effectiveRoundtable.slice(0, 3)).map((entry) => {
+            const speakerA = personas[entry.agent_id]?.display_name ?? AGENT_SPRITE_META[entry.agent_id].name;
+            const speakerB = entry.peer_agent_id
+              ? (personas[entry.peer_agent_id]?.display_name ?? AGENT_SPRITE_META[entry.peer_agent_id].name)
+              : null;
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                onClick={() => setSelectedAgentId(entry.agent_id)}
+                className="flex flex-col justify-between rounded-lg border border-kairo-border bg-kairo-canvas p-3 text-left transition-colors hover:border-kairo-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 font-mono text-[9px]">
+                    <span className="font-semibold uppercase text-kairo-info">
+                      {speakerB ? `${speakerA} vs ${speakerB}` : speakerA}
+                    </span>
+                    <span className="text-kairo-ink-muted">{entry.session_date}</span>
+                  </div>
+                  <p className="mt-1 text-xs font-semibold text-kairo-ink">
+                    {entry.topic}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-kairo-ink-secondary">
+                    {entry.journal_text}
+                  </p>
+                </div>
+                <div className="mt-2.5 flex items-center justify-between border-t border-kairo-border/60 pt-1.5 font-mono text-[9px] text-kairo-ink-muted">
+                  <span>{entry.short_bubble}</span>
+                  <span>{entry.model_used}</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </section>
 
       {error && (
@@ -773,6 +922,11 @@ function OfficePageInner() {
         memoryRows={memoryRows}
         funnel={activeFunnel}
         radarItems={radarItems}
+        persona={selectedAgent ? (personas[selectedAgent.agent_id] ?? DEFAULT_AGENT_PERSONAS[selectedAgent.agent_id]) : null}
+        reflections={reflections}
+        latestThought={selectedAgent ? (latestThoughtByAgent.get(selectedAgent.agent_id) ?? null) : null}
+        haaSnapshot={haaSnapshot}
+        cashRadarSymbols={cashRadarSymbols}
         onClose={() => setSelectedAgentId(null)}
       />
     </div>

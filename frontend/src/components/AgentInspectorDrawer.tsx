@@ -15,6 +15,17 @@ import { ShapDriversChart } from "@/components/ShapDriversChart";
 import { InvestmentCommitteePanel } from "@/components/InvestmentCommitteePanel";
 import { ChiefRiskCoachPanel } from "@/components/ChiefRiskCoachPanel";
 import { computePositionGuardMetrics } from "@/components/warroom/floorState";
+import {
+  DEFAULT_AGENT_PERSONAS,
+  moodToneClass,
+  scoreReflection,
+  type AgentPersonaRow,
+  type AgentReflectionRow,
+  type HaaSleeveSnapshotRow,
+  type OfficeChatMessage,
+  type OfficeChatResponse,
+  type OfficeRoundtableRow,
+} from "@/lib/livingMinds";
 import type { ProximityRadarItem } from "@/lib/proximityRadar";
 import type {
   AgentLiveStatus,
@@ -37,6 +48,11 @@ interface AgentInspectorDrawerProps {
   memoryRows?: AgentMemoryRow[];
   funnel?: ScanFunnelTelemetry | null;
   radarItems?: ProximityRadarItem[];
+  persona?: AgentPersonaRow | null;
+  reflections?: AgentReflectionRow[];
+  latestThought?: OfficeRoundtableRow | null;
+  haaSnapshot?: HaaSleeveSnapshotRow | null;
+  cashRadarSymbols?: string[];
   onClose: () => void;
 }
 
@@ -147,9 +163,17 @@ export function AgentInspectorDrawer({
   memoryRows = [],
   funnel = null,
   radarItems = [],
+  persona = null,
+  reflections = [],
+  latestThought = null,
+  haaSnapshot = null,
+  cashRadarSymbols = [],
   onClose,
 }: AgentInspectorDrawerProps) {
   const [isDesktop, setIsDesktop] = useState(false);
+  const [chatInput, setChatInput] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatThreads, setChatThreads] = useState<Partial<Record<string, OfficeChatMessage[]>>>({});
   const dragControls = useDragControls();
 
   useEffect(() => {
@@ -198,6 +222,87 @@ export function AgentInspectorDrawer({
 
   const displayName =
     agent?.agent_id === "risk_coach" ? "Risk & Coach" : (agent?.name ?? "");
+
+  const resolvedPersona = agent ? (persona ?? DEFAULT_AGENT_PERSONAS[agent.agent_id]) : null;
+  const agentReflections = agent
+    ? reflections
+        .filter((r) => r.agent_id === agent.agent_id)
+        .slice()
+        .sort((a, b) => scoreReflection(b) - scoreReflection(a))
+        .slice(0, 3)
+    : [];
+  const activeThread = agent ? (chatThreads[agent.agent_id] ?? []) : [];
+
+  async function handleSendChat(e: React.FormEvent) {
+    e.preventDefault();
+    if (!agent || chatBusy) return;
+    const text = chatInput.trim();
+    if (!text) return;
+
+    const agentId = agent.agent_id;
+    const userMsg: OfficeChatMessage = {
+      id: `u-${Date.now()}`,
+      role: "user",
+      content: text,
+      timestamp: new Date().toISOString(),
+    };
+    setChatInput("");
+    setChatBusy(true);
+    setChatThreads((prev) => ({
+      ...prev,
+      [agentId]: [...(prev[agentId] ?? []), userMsg],
+    }));
+
+    try {
+      const topRef = agentReflections[0]?.reflection_text ?? null;
+      const res = await fetch("/api/office/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agentId,
+          message: text,
+          context: {
+            deskStatus: usDeskScan?.desk_status ?? "CASH",
+            spyClose: usDeskScan?.spy_close ?? macroRegime?.us?.close ?? null,
+            spyEma90: usDeskScan?.spy_ema90 ?? macroRegime?.us?.ema90 ?? null,
+            universeCount: usDeskScan?.universe_count ?? funnel?.universe_screened ?? 722,
+            radarSymbols: cashRadarSymbols,
+            topReflection: topRef,
+            latestThought: latestThought?.journal_text ?? null,
+          },
+        }),
+      });
+      const data = (await res.json()) as OfficeChatResponse;
+      const assistantMsg: OfficeChatMessage = {
+        id: `a-${Date.now()}`,
+        role: "assistant",
+        content: data.reply || "No response received.",
+        modelUsed: data.model_used,
+        degraded: data.degraded,
+        notice: data.notice,
+        timestamp: new Date().toISOString(),
+      };
+      setChatThreads((prev) => ({
+        ...prev,
+        [agentId]: [...(prev[agentId] ?? []), assistantMsg],
+      }));
+    } catch {
+      const errMsg: OfficeChatMessage = {
+        id: `e-${Date.now()}`,
+        role: "assistant",
+        content: "Offline mode active: unable to reach /api/office/chat right now.",
+        modelUsed: "offline_error",
+        degraded: true,
+        timestamp: new Date().toISOString(),
+      };
+      setChatThreads((prev) => ({
+        ...prev,
+        [agentId]: [...(prev[agentId] ?? []), errMsg],
+      }));
+    } finally {
+      setChatBusy(false);
+    }
+  }
 
   return (
     <AnimatePresence>
@@ -331,6 +436,159 @@ export function AgentInspectorDrawer({
                   : "---"}
               </span>
             </div>
+          </div>
+
+          {/* Living Mind Persona, Thought Journal & Mistake Lab Reflections (OB-11) */}
+          {resolvedPersona && (
+            <div
+              data-testid="inspector-living-mind"
+              className="rounded-lg border border-kairo-border bg-kairo-canvas p-3.5 font-mono text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kairo-border pb-2">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-gold">
+                    Living Mind Profile
+                  </p>
+                  <p className="mt-0.5 text-xs font-semibold text-kairo-ink">
+                    {resolvedPersona.archetype}
+                  </p>
+                </div>
+                <span
+                  className={`rounded border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider ${moodToneClass(latestThought?.mood ?? resolvedPersona.default_mood)}`}
+                >
+                  {latestThought?.mood ?? resolvedPersona.default_mood}
+                </span>
+              </div>
+              <p className="mt-2 font-sans text-xs leading-relaxed text-kairo-ink-secondary">
+                {resolvedPersona.voice_style}
+              </p>
+              {haaSnapshot && (
+                <p className="mt-1.5 text-[10px] text-kairo-ink-muted tabular-nums">
+                  Orthogonal HAA: {haaSnapshot.canary_risk_on ? "RISK-ON" : "FCD 4.50%"} ({haaSnapshot.as_of_date})
+                </p>
+              )}
+
+              {latestThought && (
+                <div className="mt-3 rounded border border-kairo-border bg-kairo-card p-2.5">
+                  <div className="flex items-center justify-between gap-2 text-[9px] uppercase tracking-wider text-kairo-ink-muted">
+                    <span>Thought Journal · {latestThought.session_date}</span>
+                    <span>{latestThought.model_used}</span>
+                  </div>
+                  <p className="mt-1 font-sans text-xs leading-relaxed text-kairo-ink">
+                    {latestThought.journal_text}
+                  </p>
+                </div>
+              )}
+
+              <div className="mt-3">
+                <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-kairo-ink-muted">
+                  <span>Reflection Memory (Mistake Lab)</span>
+                  <span className="tabular-nums">{agentReflections.length}</span>
+                </div>
+                {agentReflections.length === 0 ? (
+                  <p className="mt-1.5 text-[11px] text-kairo-ink-muted">
+                    No reflections synced for this persona yet.
+                  </p>
+                ) : (
+                  <ul className="mt-1.5 space-y-1.5">
+                    {agentReflections.map((ref) => (
+                      <li
+                        key={ref.id}
+                        className="rounded border border-kairo-border bg-kairo-card px-2.5 py-2"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[9px] tabular-nums">
+                          <span className="flex items-center gap-1.5">
+                            {ref.symbol && (
+                              <span translate="no" className="font-semibold text-kairo-ink">
+                                {ref.symbol}
+                              </span>
+                            )}
+                            <span className="rounded border border-kairo-border bg-kairo-elevated px-1 py-0.5 text-kairo-ink-secondary">
+                              {ref.mistake_category}
+                            </span>
+                          </span>
+                          <span className="text-kairo-gold">
+                            IMP {ref.importance_score}/10
+                          </span>
+                        </div>
+                        <p className="mt-1 font-sans text-[11px] leading-snug text-kairo-ink-secondary">
+                          {ref.reflection_text}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Optional On-Demand 1:1 Persona Chat (Flash Lite fallback chain, observer only) */}
+          <div
+            data-testid="agent-chat-panel"
+            className="rounded-lg border border-kairo-border bg-kairo-canvas p-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-kairo-info">
+                1:1 Persona Chat
+              </h3>
+              <span className="rounded border border-kairo-border bg-kairo-elevated px-1.5 py-0.5 font-mono text-[9px] text-kairo-ink-muted">
+                Flash Lite Only
+              </span>
+            </div>
+            <p className="mt-1 font-mono text-[10px] text-kairo-ink-muted">
+              Persona chat only - never alters orders, sizing, stops, or SPY Gate.
+            </p>
+
+            <div
+              data-testid="agent-chat-messages"
+              className="mt-2.5 max-h-48 space-y-2 overflow-y-auto pr-1"
+            >
+              {activeThread.length === 0 ? (
+                <p className="rounded border border-dashed border-kairo-border px-3 py-2 font-mono text-[10px] text-kairo-ink-muted">
+                  Ask {displayName} about today&apos;s macro gate, Radar Preview, or Mistake Lab lessons.
+                </p>
+              ) : (
+                activeThread.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`rounded-md border px-3 py-2 text-xs leading-relaxed ${
+                      msg.role === "user"
+                        ? "ml-6 border-kairo-gold/40 bg-kairo-elevated text-kairo-ink"
+                        : "mr-4 border-kairo-border bg-kairo-card text-kairo-ink"
+                    }`}
+                  >
+                    <p>{msg.content}</p>
+                    {msg.role === "assistant" && (
+                      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[9px] text-kairo-ink-muted">
+                        <span>{msg.degraded ? "OFFLINE TEMPLATE" : msg.modelUsed}</span>
+                        {msg.notice && <span className="text-kairo-caution">{msg.notice}</span>}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+
+            <form onSubmit={handleSendChat} className="mt-2.5 flex items-center gap-2">
+              <input
+                type="text"
+                data-testid="agent-chat-input"
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder={`Message ${displayName}...`}
+                maxLength={500}
+                disabled={chatBusy}
+                className="min-h-[36px] flex-1 rounded-md border border-kairo-border bg-kairo-card px-2.5 text-xs text-kairo-ink placeholder:text-kairo-ink-muted focus:border-kairo-gold focus:outline-none focus:ring-1 focus:ring-kairo-gold disabled:opacity-60"
+              />
+              <button
+                type="submit"
+                data-testid="agent-chat-send"
+                disabled={chatBusy || !chatInput.trim()}
+                className="min-h-[36px] shrink-0 rounded-md border border-kairo-gold/60 bg-kairo-elevated px-3 font-mono text-[10px] font-semibold uppercase tracking-wider text-kairo-gold transition-colors hover:bg-kairo-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kairo-gold disabled:opacity-50"
+              >
+                {chatBusy ? "..." : "Send"}
+              </button>
+            </form>
           </div>
 
           {/* Role-Specific Live Domain Panel: 01 Scout */}
