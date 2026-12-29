@@ -95,6 +95,7 @@ def post_confirm_entry(
 def post_close_position(
     position_id: str,
     body: ClosePositionRequest,
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """Confirm Dime! sell execution, compute net PnL, and release the 1-slot."""
     db = get_supabase_admin()
@@ -107,6 +108,7 @@ def post_close_position(
             used_free_quota_leg=body.used_free_quota_leg,
             close_reason=body.close_reason,
             note=body.note,
+            settings=settings,
         )
     except USDeskNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

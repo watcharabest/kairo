@@ -2,6 +2,21 @@
 
 All notable changes to Kairo are documented in this file.
 
+## [1.2.0] - 2026-12-29
+
+LINE Trade Lifecycle Alerts, Clipboard Actions & Confirm Receipt release (OB-13): closes the Dime! mobile execution loop with 1-tap LINE Clipboard Actions, `/desk` deep-link pre-open, Entry Confirmed receipts, color-coded Exit Trigger Flex cards, and Position Closed receipts while preserving all locked trading math and CASH safety invariants.
+
+### LINE Flex Lifecycle Cards & Fail-Open Dispatch
+- Upgraded `build_trade_plan_flex()` in `backend/app/services/line_flex.py` to link directly to `/desk?symbol=<SYM>&action=confirm` ("Open Desk to Confirm") and added native LINE Messaging API Clipboard Action buttons (`type="clipboard"`, `clipboardText=...`) for 1-tap copy of Ticker, Stop-Loss, and Target prices directly into Dime! (zero emojis, dark obsidian `#09090B` styling).
+- Added `build_entry_confirmed_flex()`, `build_exit_trigger_flex()`, and `build_position_closed_flex()` in `backend/app/services/line_flex.py` for complete trade lifecycle coverage (Actual Entry, Shares & Notional, `-2.0 ATR` SL / `+5.0 ATR` TP with 1-tap Copy SL / Copy TP buttons, 25td Time-Stop date, color-coded `TP_HIT`/`SL_HIT`/`TIME_STOP_25TD` triggers with estimated PnL/R, and realized PnL + hold days receipt).
+- Added fail-open `dispatch_entry_confirmed_line_alert()`, `dispatch_exit_trigger_line_alert()`, and `dispatch_position_closed_line_alert()` in `backend/app/services/line_client.py` with CASH/radar-only BUY alert guard (`skipped_cash_regime`) and `kairo_notification_logs` audit logging.
+- Wired automatic fail-open LINE receipt dispatch into `confirm_us_desk_entry()`, `close_us_desk_position()`, and `check_us_desk_exits()` (upgrading exit triggers to Flex cards with idempotent `exit_alert_sent_at` dedupe) in `backend/app/services/us_desk_service.py` and `backend/app/routers/us_desk.py` (`0` bytes diff in `backend/app/engine/`).
+- Added idempotent Supabase migration `supabase/migrations/017_kairo_v120_line_lifecycle_logs.sql` supporting US Desk lifecycle audit rows in `kairo_notification_logs`.
+
+### /desk Query-Param Deep Links & Version Alignment
+- Added `/desk?symbol=<SYM>&action=confirm` (and `action=close`) deep-link handling in `frontend/src/app/desk/page.tsx` to scroll/highlight the target candidate and pre-open `ConfirmFillModal` only when actionable and 1-slot is free (respecting CASH watchlist-only and 1-slot lock safety).
+- Bumped single-source release version to `1.2.0` across backend, frontend, and tests.
+
 ## [1.1.1] - 2026-12-28
 
 Polish patch for `v1.1.0` Living Minds (`/office` & `/settings`):

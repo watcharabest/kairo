@@ -34,7 +34,11 @@ from app.engine.us_conviction_desk import (
 )
 from app.services.audit_ledger import append_audit_event
 from app.services.earnings_shield import fetch_us_desk_earnings_map
-from app.services.line_client import LinePushClient
+from app.services.line_client import (
+    dispatch_entry_confirmed_line_alert,
+    dispatch_exit_trigger_line_alert,
+    dispatch_position_closed_line_alert,
+)
 from app.services.market_data import (
     DEFAULT_US_WATCHLIST,
     _df_to_candles,
@@ -305,6 +309,7 @@ def confirm_us_desk_entry(
     entry_date: date | None = None,
     note: str | None = None,
     settings: Settings | None = None,
+    transport: httpx.BaseTransport | None = None,
 ) -> dict[str, Any]:
     """Confirm operator's actual Dime! fill price and open the strict 1-slot US Desk position."""
     cfg = settings or get_settings()
@@ -408,10 +413,22 @@ def confirm_us_desk_entry(
             "time_stop_date": levels.time_stop_date,
         },
     )
+    line_delivery: dict[str, Any] = {"status": "dry_run"}
+    try:
+        line_delivery = dispatch_entry_confirmed_line_alert(
+            created,
+            settings=cfg,
+            db=db,
+            transport=transport,
+        )
+    except Exception as exc:
+        logger.warning("Entry confirmed LINE receipt failed for %s: %s", clean_symbol, exc)
+        line_delivery = {"status": "failed", "error": str(exc)}
     return {
         "position": created,
         "chase_warning": levels.chase_warning,
         "entry_gap_pct": levels.entry_gap_pct,
+        "line_delivery": line_delivery,
     }
 
 
@@ -424,6 +441,8 @@ def close_us_desk_position(
     used_free_quota_leg: bool = False,
     close_reason: str | None = None,
     note: str | None = None,
+    settings: Settings | None = None,
+    transport: httpx.BaseTransport | None = None,
 ) -> dict[str, Any]:
     """Record operator's actual Dime! sell execution, compute net PnL, and free the 1-slot."""
     if db is None:
@@ -486,7 +505,24 @@ def close_us_desk_position(
             "dime_fee_usd": pnl["dime_fee_usd"],
         },
     )
-    return {"position": pos, "pnl": pnl}
+    cfg = settings or get_settings()
+    line_delivery: dict[str, Any] = {"status": "dry_run"}
+    try:
+        line_delivery = dispatch_position_closed_line_alert(
+            pos,
+            pnl=pnl,
+            settings=cfg,
+            db=db,
+            transport=transport,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Position closed LINE receipt failed for %s: %s",
+            pos.get("symbol"),
+            exc,
+        )
+        line_delivery = {"status": "failed", "error": str(exc)}
+    return {"position": pos, "pnl": pnl, "line_delivery": line_delivery}
 
 
 def build_us_desk_exit_line_text(
@@ -578,21 +614,15 @@ def check_us_desk_exits(
             results.append({"position_id": pos_id, "symbol": sym, "action": "hold", "live_price": live_price})
             continue
 
-        alert_text = build_us_desk_exit_line_text(pos, decision)
-        alert_status = "dry_run"
-        alert_err: str | None = None
-        try:
-            with LinePushClient(
-                channel_access_token=cfg.line_channel_access_token,
-                timeout=10.0,
-                transport=transport,
-            ) as client:
-                delivery = client.push_text(cfg.line_target_user_id, alert_text)
-            alert_status = str(delivery.get("status") or "dry_run")
-        except Exception as exc:
-            logger.warning("US Desk LINE exit push failed for %s: %s", sym, exc)
-            alert_status = "failed"
-            alert_err = str(exc)
+        delivery = dispatch_exit_trigger_line_alert(
+            pos,
+            decision,
+            settings=cfg,
+            db=db,
+            transport=transport,
+        )
+        alert_status = str(delivery.get("status") or "dry_run")
+        alert_err = str(delivery.get("error")) if delivery.get("error") else None
 
         update_payload = {
             "status": "EXIT_SIGNALED",

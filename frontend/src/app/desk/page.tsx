@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
@@ -507,6 +507,8 @@ function USConvictionDeskContent() {
     demoParam === "active" || demoParam === "cash" || demoParam === "open"
       ? demoParam
       : null;
+  const symbolParam = (searchParams.get("symbol") ?? "").toUpperCase().trim();
+  const actionParam = (searchParams.get("action") ?? "").toLowerCase().trim();
 
   const [slotUsd, setSlotUsd] = useState<number>(DEFAULT_SLOT_USD);
   const [latestScan, setLatestScan] = useState<USDeskScanRow | null>(null);
@@ -522,6 +524,8 @@ function USConvictionDeskContent() {
   const [confirmCandidate, setConfirmCandidate] = useState<USDeskCandidateRow | null>(null);
   const [showCloseModal, setShowCloseModal] = useState<boolean>(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [highlightedSymbol, setHighlightedSymbol] = useState<string | null>(null);
+  const handledDeepLinkRef = useRef<string | null>(null);
 
   useEffect(() => {
     try {
@@ -754,6 +758,72 @@ function USConvictionDeskContent() {
   const hasCashRadarPreview = isCash && radarPreviewCandidates.length > 0;
   const boardCandidates = isCash ? radarPreviewCandidates : actionableCandidates;
   const slotBusy = activePosition !== null;
+
+  // Deep-link handling for LINE Flex CTAs (/desk?symbol=<SYM>&action=confirm|close)
+  useEffect(() => {
+    if (loading || !symbolParam) return;
+    const key = `${symbolParam}:${actionParam}:${demoMode ?? "live"}`;
+    if (handledDeepLinkRef.current === key) return;
+
+    if (
+      actionParam === "close" &&
+      activePosition &&
+      activePosition.symbol.toUpperCase() === symbolParam
+    ) {
+      handledDeepLinkRef.current = key;
+      setHighlightedSymbol(symbolParam);
+      setShowCloseModal(true);
+      return;
+    }
+
+    const matched = boardCandidates.find(
+      (c) => c.symbol.toUpperCase() === symbolParam
+    );
+    handledDeepLinkRef.current = key;
+
+    if (matched) {
+      const upperSym = matched.symbol.toUpperCase();
+      setHighlightedSymbol(upperSym);
+      if (typeof document !== "undefined") {
+        const nodes = document.querySelectorAll<HTMLElement>(
+          `[data-desk-symbol="${upperSym}"]`
+        );
+        for (const el of Array.from(nodes)) {
+          if (el.offsetParent !== null) {
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            break;
+          }
+        }
+      }
+      if (actionParam === "confirm") {
+        if (!isCash && !hasCashRadarPreview && !slotBusy) {
+          setConfirmCandidate(matched);
+        } else if (isCash || hasCashRadarPreview) {
+          setStatusBanner(
+            `CASH regime active: ${upperSym} is watchlist only (BLOCKED BY GATE 2).`
+          );
+        } else if (slotBusy) {
+          setStatusBanner(
+            `1-Slot locked by ${activePosition?.symbol}. Close it before confirming ${upperSym}.`
+          );
+        }
+      }
+    } else {
+      setStatusBanner(
+        `Deep link: ${symbolParam} is not in the latest scan candidates.`
+      );
+    }
+  }, [
+    actionParam,
+    activePosition,
+    boardCandidates,
+    demoMode,
+    hasCashRadarPreview,
+    isCash,
+    loading,
+    slotBusy,
+    symbolParam,
+  ]);
   const tradingDaysHeld = activePosition
     ? countUsTradingDaysHeld(activePosition.entry_date)
     : 0;
@@ -1565,6 +1635,7 @@ function USConvictionDeskContent() {
             <div className="divide-y divide-kairo-border md:hidden">
               {boardCandidates.map((cand) => {
                 const isTop = cand.rank === 1 && !hasCashRadarPreview;
+                const isHighlighted = highlightedSymbol === cand.symbol.toUpperCase();
                 const liveQ = demoMode ? null : liveFeed.quotes[cand.symbol.toUpperCase()];
                 const refPrice = liveQ?.price ?? cand.close_price;
                 const sizing = computeCapRiskSizing(
@@ -1576,8 +1647,15 @@ function USConvictionDeskContent() {
                 return (
                   <article
                     key={cand.id}
-                    className={`space-y-3 p-4 ${
-                      hasCashRadarPreview ? "opacity-90" : isTop ? "bg-kairo-elevated/35" : ""
+                    data-desk-symbol={cand.symbol.toUpperCase()}
+                    className={`space-y-3 p-4 transition-colors ${
+                      isHighlighted
+                        ? "bg-kairo-elevated/50 ring-2 ring-inset ring-kairo-gold/80"
+                        : hasCashRadarPreview
+                          ? "opacity-90"
+                          : isTop
+                            ? "bg-kairo-elevated/35"
+                            : ""
                     }`}
                     style={isTop ? { boxShadow: "inset 3px 0 0 var(--kairo-gold)" } : undefined}
                   >
@@ -1707,6 +1785,7 @@ function USConvictionDeskContent() {
                 <tbody className="divide-y divide-kairo-border">
                   {boardCandidates.map((cand) => {
                     const isTop = cand.rank === 1 && !hasCashRadarPreview;
+                    const isHighlighted = highlightedSymbol === cand.symbol.toUpperCase();
                     const liveQ = demoMode ? null : liveFeed.quotes[cand.symbol.toUpperCase()];
                     const liveVal = liveQ?.price ?? cand.close_price;
                     const sizing = computeCapRiskSizing(
@@ -1718,8 +1797,15 @@ function USConvictionDeskContent() {
                     return (
                       <tr
                         key={cand.id}
+                        data-desk-symbol={cand.symbol.toUpperCase()}
                         className={`transition-colors duration-150 hover:bg-kairo-elevated/55 ${
-                          hasCashRadarPreview ? "opacity-90" : isTop ? "bg-kairo-elevated/25" : ""
+                          isHighlighted
+                            ? "bg-kairo-elevated/50 ring-2 ring-inset ring-kairo-gold/80"
+                            : hasCashRadarPreview
+                              ? "opacity-90"
+                              : isTop
+                                ? "bg-kairo-elevated/25"
+                                : ""
                         }`}
                         style={isTop ? { boxShadow: "inset 3px 0 0 var(--kairo-gold)" } : undefined}
                       >

@@ -89,12 +89,22 @@ def test_build_trade_plan_flex_structure() -> None:
     all_texts = _collect_texts(bubble)
     assert "Technical setup only (Catalyst unavailable)" in all_texts
 
-    # Verify CTA URI button points to ${FRONTEND_URL}/picks?symbol=<TICKER>
-    footer_btn = bubble["footer"]["contents"][0]
+    # Verify footer Clipboard Action row and primary /desk deep-link CTA button
+    clipboard_row = bubble["footer"]["contents"][0]
+    assert clipboard_row["type"] == "box"
+    assert clipboard_row["layout"] == "horizontal"
+    clip_actions = [btn["action"] for btn in clipboard_row["contents"]]
+    assert clip_actions == [
+        {"type": "clipboard", "label": "Copy Ticker", "clipboardText": "NVDA"},
+        {"type": "clipboard", "label": "Copy SL", "clipboardText": "129.50"},
+        {"type": "clipboard", "label": "Copy TP", "clipboardText": "152.25"},
+    ]
+
+    footer_btn = bubble["footer"]["contents"][1]
     assert footer_btn["type"] == "button"
     assert footer_btn["action"]["type"] == "uri"
-    assert footer_btn["action"]["label"] == "Inspect Full Math →"
-    assert footer_btn["action"]["uri"] == "https://kairo.example.com/picks?symbol=NVDA"
+    assert footer_btn["action"]["label"] == "Open Desk to Confirm"
+    assert footer_btn["action"]["uri"] == "https://kairo.example.com/desk?symbol=NVDA&action=confirm"
 
 
 def test_build_trade_plan_flex_high_level_actionable_strips_low_level_details() -> None:
